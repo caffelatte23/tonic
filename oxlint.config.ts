@@ -28,7 +28,16 @@ export default defineConfig({
     ],
   },
   overrides: [
-    { files: ['apps/mobile/**'], rules: REACT_NATIVE_RULES },
+    {
+      files: ['apps/mobile/**'],
+      rules: {
+        ...REACT_NATIVE_RULES,
+        // React Compiler (experiments.reactCompiler in app.config.ts) memoizes inline props
+        'react-doctor/jsx-no-new-object-as-prop': 'off',
+        'react-doctor/jsx-no-new-array-as-prop': 'off',
+        'react-doctor/jsx-no-new-function-as-prop': 'off',
+      },
+    },
     // Electron renderer: React never runs on a server, so browser globals are always there
     {
       files: ['apps/desktop/src/renderer/**'],
