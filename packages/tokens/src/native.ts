@@ -31,7 +31,7 @@ export function resolveTheme(
   return systemScheme === 'light' ? 'mono' : 'dark';
 }
 
-// shortcut: names follow @expo-google-fonts/ibm-plex-sans-jp and /ibm-plex-mono; confirm when the Expo app loads them.
+// The @expo-google-fonts file names; apps/mobile embeds those files, and on Android the file name is the family.
 // RN picks the weight by font file, so each weight is its own family.
 export const nativeFontFamily = {
   sans: {
