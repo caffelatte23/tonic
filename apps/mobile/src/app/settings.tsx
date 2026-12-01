@@ -52,7 +52,9 @@ export default function SettingsScreen() {
                     style={{
                       padding: space[1],
                       borderRadius: radii.pill,
-                      backgroundColor: checked ? colors.accent : 'transparent',
+                      backgroundColor: colors.accent,
+                      // toggling backgroundColor from transparent drops the rounding on Android
+                      opacity: checked ? 1 : 0,
                     }}
                   />
                 </View>
