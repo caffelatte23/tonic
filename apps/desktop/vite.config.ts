@@ -16,6 +16,8 @@ const external = (id: string) =>
 export default defineConfig({
   // the built renderer is loaded from file://, so asset URLs must be relative
   base: './',
+  // the hoisted root node_modules holds the mobile app's React; take this app's copy everywhere
+  resolve: { dedupe: ['react', 'react-dom'] },
   plugins: [
     react(),
     electron({
