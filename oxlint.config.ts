@@ -29,6 +29,15 @@ export default defineConfig({
   },
   overrides: [
     { files: ['apps/mobile/**'], rules: REACT_NATIVE_RULES },
+    // Electron renderer: React never runs on a server, so browser globals are always there
+    {
+      files: ['apps/desktop/src/renderer/**'],
+      rules: {
+        'react-doctor/no-unguarded-browser-global-at-module-scope': 'off',
+        'react-doctor/no-unguarded-browser-global-in-render-or-hook-init':
+          'off',
+      },
+    },
     {
       files: ['apps/desktop/src/ui/**'],
       rules: { 'no-restricted-imports': 'off' },
