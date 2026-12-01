@@ -1,9 +1,14 @@
 import { join } from 'node:path';
 
-import { resolveTheme, themes, type ThemePreference } from '@tonic/tokens';
+import {
+  isThemePreference,
+  resolveTheme,
+  themes,
+  type ThemePreference,
+} from '@tonic/tokens';
 import { app, BrowserWindow, ipcMain, nativeTheme } from 'electron';
 
-import { isThemePreference, loadSettings, saveSettings } from './settings.ts';
+import { loadSettings, saveSettings } from './settings.ts';
 
 // e2e runs each launch against its own throwaway profile
 if (process.env.TONIC_USER_DATA) {

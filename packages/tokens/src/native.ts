@@ -12,6 +12,16 @@ import {
 
 export type ThemePreference = 'system' | 'dark' | 'mono';
 
+const themePreferences: readonly unknown[] = [
+  'system',
+  'dark',
+  'mono',
+] satisfies ThemePreference[];
+
+export function isThemePreference(value: unknown): value is ThemePreference {
+  return themePreferences.includes(value);
+}
+
 /** "Follow the phone" maps light mode to the mono theme and dark mode to the dark theme. */
 export function resolveTheme(
   pref: ThemePreference,
