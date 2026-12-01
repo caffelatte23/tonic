@@ -31,17 +31,25 @@ const fonts = [
 // toolchain CMake never shortens object paths (its limit defaults to 1000), so native builds
 // of the codegen sources fail in a checkout this deep. Capping it makes CMake hash long object dirs.
 const cmakeObjectPathMax = '-DCMAKE_OBJECT_PATH_MAX=259';
+// the React Native root plugin evaluates :app right away, so the hook has to be registered before it
+const rootPlugin = 'apply plugin: "com.facebook.react.rootproject"';
 const withShortCMakeObjectPaths: ConfigPlugin = (expoConfig) =>
   withProjectBuildGradle(expoConfig, (mod) => {
-    if (!mod.modResults.contents.includes(cmakeObjectPathMax)) {
-      mod.modResults.contents += `
-allprojects {
+    const gradle = mod.modResults.contents;
+    if (gradle.includes(cmakeObjectPathMax)) return mod;
+    if (!gradle.includes(rootPlugin)) {
+      throw new Error(`android/build.gradle no longer has: ${rootPlugin}`);
+    }
+    mod.modResults.contents = gradle.replace(
+      rootPlugin,
+      `subprojects {
   afterEvaluate { project ->
     project.extensions.findByName('android')?.defaultConfig?.externalNativeBuild?.cmake?.arguments?.add('${cmakeObjectPathMax}')
   }
 }
-`;
-    }
+
+${rootPlugin}`,
+    );
     return mod;
   });
 
