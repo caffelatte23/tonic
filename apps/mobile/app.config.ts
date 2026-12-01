@@ -1,3 +1,7 @@
+/// <reference types="node" />
+// runs in Node at build time, not in the app
+import { createRequire } from 'node:module';
+
 import { nativeFontFamily, themes } from '@tonic/tokens';
 
 import type { ExpoConfig } from 'expo/config';
@@ -7,6 +11,8 @@ const fontPackages = {
   IBMPlexMono: 'ibm-plex-mono',
 } as const;
 
+const { resolve } = createRequire(import.meta.url);
+
 // Embedded at build time; on Android the file name becomes the fontFamily, so these are exactly the names in nativeFontFamily.
 const fonts = [
   ...new Set(Object.values(nativeFontFamily).flatMap(Object.values)),
@@ -15,7 +21,9 @@ const fonts = [
     keyof typeof fontPackages,
     string,
   ];
-  return `./node_modules/@expo-google-fonts/${fontPackages[family]}/${weight}/${name}.ttf`;
+  return resolve(
+    `@expo-google-fonts/${fontPackages[family]}/${weight}/${name}.ttf`,
+  );
 });
 
 const config: ExpoConfig = {
