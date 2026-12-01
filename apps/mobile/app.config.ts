@@ -3,6 +3,7 @@
 import { createRequire } from 'node:module';
 
 import { nativeFontFamily, themes } from '@tonic/tokens';
+import { withProjectBuildGradle, type ConfigPlugin } from 'expo/config-plugins';
 
 import type { ExpoConfig } from 'expo/config';
 
@@ -25,6 +26,24 @@ const fonts = [
     `@expo-google-fonts/${fontPackages[family]}/${weight}/${name}.ttf`,
   );
 });
+
+// The SDK's ninja cannot use paths over 259 characters on Windows, and under the Android
+// toolchain CMake never shortens object paths (its limit defaults to 1000), so native builds
+// of the codegen sources fail in a checkout this deep. Capping it makes CMake hash long object dirs.
+const cmakeObjectPathMax = '-DCMAKE_OBJECT_PATH_MAX=259';
+const withShortCMakeObjectPaths: ConfigPlugin = (expoConfig) =>
+  withProjectBuildGradle(expoConfig, (mod) => {
+    if (!mod.modResults.contents.includes(cmakeObjectPathMax)) {
+      mod.modResults.contents += `
+allprojects {
+  afterEvaluate { project ->
+    project.extensions.findByName('android')?.defaultConfig?.externalNativeBuild?.cmake?.arguments?.add('${cmakeObjectPathMax}')
+  }
+}
+`;
+    }
+    return mod;
+  });
 
 const config: ExpoConfig = {
   name: 'Tonic',
@@ -60,4 +79,4 @@ const config: ExpoConfig = {
   experiments: { reactCompiler: true },
 };
 
-export default config;
+export default withShortCMakeObjectPaths(config);
