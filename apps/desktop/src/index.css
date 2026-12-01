@@ -1,0 +1,2 @@
+/* Panda writes tokens, recipes and utilities into these layers (see panda.config.ts). */
+@layer reset, base, tokens, recipes, utilities;

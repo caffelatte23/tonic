@@ -1,0 +1,183 @@
+// Tonic design tokens: the single source for desktop (PandaCSS) and mobile (React Native).
+// Values come from the "案E 改善版" canvas and ux-design.md §8.
+
+export const palette = {
+  charcoal: {
+    950: '#0E0F10', // text/icons on the amber accent
+    900: '#141517', // desktop player bar
+    850: '#18191B', // background
+    800: '#202124', // input field
+    750: '#232528', // raised surface (mini player)
+    700: '#26282B', // selected row
+    600: '#303236', // divider
+    400: '#6E7175', // control border (3:1 on background)
+  },
+  sand: {
+    100: '#E8E6E1', // primary text on dark
+    400: '#9A9892', // secondary text on dark
+  },
+  gray: {
+    0: '#FFFFFF',
+    50: '#F2F2F2',
+    100: '#F0F0F0',
+    200: '#E3E3E3',
+    500: '#8A8A8A',
+    700: '#5C5C5C',
+    950: '#111111',
+  },
+  red: {
+    400: '#F2797B', // destructive on dark
+    700: '#B42318', // destructive on light
+  },
+  amber: {
+    500: '#F2A33A',
+    800: '#8A5300', // accent text on light toast
+  },
+} as const;
+
+/** Semantic colors. Every theme defines the same keys. */
+export type ColorRole =
+  | 'bg'
+  | 'surface'
+  | 'selected'
+  | 'field'
+  | 'bar'
+  | 'line'
+  | 'control'
+  | 'text'
+  | 'textSub'
+  | 'accent'
+  | 'onAccent'
+  | 'mark'
+  | 'focus'
+  | 'danger'
+  | 'onDanger'; // destructive actions only (delete, disconnect)
+
+export type ThemeName = 'dark' | 'mono';
+
+export const themes: Record<ThemeName, Record<ColorRole, string>> = {
+  dark: {
+    bg: palette.charcoal[850],
+    surface: palette.charcoal[750],
+    selected: palette.charcoal[700],
+    field: palette.charcoal[800],
+    bar: palette.charcoal[900],
+    line: palette.charcoal[600],
+    control: palette.charcoal[400],
+    text: palette.sand[100],
+    textSub: palette.sand[400],
+    accent: palette.amber[500],
+    onAccent: palette.charcoal[950],
+    mark: palette.amber[500],
+    focus: palette.sand[100],
+    danger: palette.red[400],
+    onDanger: palette.charcoal[950],
+  },
+  // album art is the only color on screen in this theme
+  mono: {
+    bg: palette.gray[0],
+    surface: palette.gray[50],
+    selected: palette.gray[100],
+    field: palette.gray[0],
+    bar: palette.gray[0],
+    line: palette.gray[200],
+    control: palette.gray[500],
+    text: palette.gray[950],
+    textSub: palette.gray[700],
+    accent: palette.gray[950],
+    onAccent: palette.gray[0],
+    mark: palette.gray[950],
+    focus: palette.gray[950],
+    danger: palette.red[700],
+    onDanger: palette.gray[0],
+  },
+};
+
+export const fonts = {
+  sans: "'IBM Plex Sans JP', system-ui, sans-serif",
+  // only for data: times, formats, paths, IP addresses, codes
+  mono: "'IBM Plex Mono', ui-monospace, monospace",
+} as const;
+
+export const fontSizes = {
+  11: 11,
+  12: 12,
+  13: 13,
+  14: 14,
+  15: 15,
+  16: 16,
+  17: 17,
+  18: 18,
+  22: 22,
+  24: 24,
+  32: 32,
+} as const;
+
+export const fontWeights = {
+  regular: 400,
+  medium: 500,
+  semibold: 600,
+} as const;
+
+/** Type roles. `size` in px, `lineHeight` as a ratio. */
+export const textStyles = {
+  display: { family: 'sans', size: 32, weight: 'semibold', lineHeight: 1.2 }, // PC art-led header
+  title: { family: 'sans', size: 24, weight: 'semibold', lineHeight: 1.3 }, // screen title
+  titleDetail: {
+    family: 'sans',
+    size: 22,
+    weight: 'semibold',
+    lineHeight: 1.3,
+  }, // phone detail pages
+  sheetTitle: { family: 'sans', size: 18, weight: 'semibold', lineHeight: 1.3 },
+  section: { family: 'sans', size: 15, weight: 'semibold', lineHeight: 1.5 },
+  bodyLg: { family: 'sans', size: 15, weight: 'regular', lineHeight: 1.8 },
+  body: { family: 'sans', size: 14, weight: 'regular', lineHeight: 1.7 },
+  label: { family: 'sans', size: 13, weight: 'medium', lineHeight: 1.5 },
+  caption: { family: 'sans', size: 12, weight: 'regular', lineHeight: 1.6 },
+  data: { family: 'mono', size: 12, weight: 'regular', lineHeight: 1.5 },
+} as const;
+
+export const radii = {
+  thumb: 4,
+  control: 4,
+  hero: 6,
+  toast: 8,
+  pill: 9999,
+} as const;
+
+export const space = {
+  1: 4,
+  2: 8,
+  3: 12,
+  4: 16,
+  5: 20,
+  6: 24,
+  7: 28,
+  8: 32,
+  9: 36,
+  10: 40,
+} as const;
+
+/** Control heights in px. */
+export const sizes = {
+  controlSm: 32, // PC inline selects inside sentences
+  control: 36, // PC buttons, inputs
+  touch: 44, // minimum touch target, phone chips
+  touchLg: 52, // phone primary / secondary buttons
+  rowPc: 52,
+  rowPhone: 60,
+  thumb: 44,
+  thumbPc: 36,
+} as const;
+
+export const icon = { stroke: 1.6, inline: 16, header: 20, tab: 22 } as const;
+
+export const layout = {
+  phonePaddingX: 20,
+  phonePaddingTop: 20,
+  phoneHeader: 44,
+  pcSidebar: 220,
+  pcPaddingX: 36,
+  pcPaddingY: 32,
+} as const;

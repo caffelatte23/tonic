@@ -1,0 +1,16 @@
+pre-commit:
+  parallel: true
+  jobs:
+    - name: format
+      glob: '*.{ts,tsx,js,mjs,cjs,json,jsonc}'
+      run: pnpm exec oxfmt --no-error-on-unmatched-pattern {staged_files}
+      stage_fixed: true
+    - name: lint
+      glob: '*.{ts,tsx,js,mjs,cjs}'
+      run: pnpm exec oxlint --deny-warnings {staged_files}
+    - name: typecheck
+      glob: '*.{ts,tsx}'
+      run: pnpm typecheck
+    - name: test
+      glob: '*.{ts,tsx}'
+      run: pnpm exec vitest related --run --passWithNoTests {staged_files}
