@@ -84,6 +84,18 @@ async function screenshot(page: Page, name: string) {
 test('端末に合わせる follows the system color scheme', async () => {
   const page = await launch();
   await page.getByText('まだ曲がありません').waitFor();
+  // fonts.check() is true when no face matches at all, so count faces that actually loaded
+  const loadedWeights = await page.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts]
+      .filter(
+        (f) =>
+          f.family.replaceAll('"', '') === 'IBM Plex Sans JP' &&
+          f.status === 'loaded',
+      )
+      .map((f) => f.weight);
+  });
+  expect(loadedWeights).toEqual(expect.arrayContaining(['400', '600']));
   await page.emulateMedia({ colorScheme: 'light' });
   await expect.poll(() => colors(page)).toEqual(tokenColors('mono'));
   await screenshot(page, '1-system-light');
