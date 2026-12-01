@@ -4,3 +4,6 @@ packages:
 onlyBuiltDependencies:
   - '@parcel/watcher'
   - lefthook
+# React Native's Android C++ builds break on Windows when paths pass 260 chars;
+# the isolated .pnpm/<name>@<version>_<hash>/node_modules/ segment pushes them over.
+nodeLinker: hoisted
