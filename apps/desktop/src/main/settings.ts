@@ -1,20 +1,11 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import type { ThemePreference } from '@tonic/tokens';
+import { isThemePreference, type ThemePreference } from '@tonic/tokens';
 
 export type Settings = { theme: ThemePreference };
 
 const defaults: Settings = { theme: 'system' };
-const themePreferences: readonly unknown[] = [
-  'system',
-  'dark',
-  'mono',
-] satisfies ThemePreference[];
-
-export function isThemePreference(value: unknown): value is ThemePreference {
-  return themePreferences.includes(value);
-}
 
 /** Missing, corrupt or unknown values fall back to the defaults instead of failing startup. */
 export function parseSettings(text: string): Settings {
