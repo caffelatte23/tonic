@@ -47,10 +47,10 @@ M6 往復する        PR-16 プレイリスト同期 ← 12, 14
 - 依存
   - [ ] なし（trunk から）
 - 触るファイル
-  - [ ] `apps/desktop/`（electron-vite の構成。`src/main/`、`src/preload/`、`src/renderer/`）
+  - [ ] `apps/desktop/`（Vite + vite-plugin-electron の構成。`vite.config.ts`、`src/main/`、`src/preload/`、`src/renderer/`）
   - [ ] 既存の `apps/desktop/src/theme.ts`、`src/index.css`、`panda.config.ts`（使うだけで値は変えない）
 - 作るもの
-  - [ ] electron-vite + React で、空のライブラリ画面を出すウィンドウ
+  - [ ] Vite + vite-plugin-electron + React で、空のライブラリ画面を出すウィンドウ。main のビルドでは、ネイティブのモジュール（better-sqlite3 など）を external にする
   - [ ] テーマ設定（端末に合わせる / ダーク / ライト）。既存の `applyTheme` と `resolveTheme` を使い、設定は保存して再起動後も残す
 - 見える結果
   - [ ] `pnpm --filter @tonic/desktop dev` でウィンドウが開き、設定を変えると画面全体の色が変わる
