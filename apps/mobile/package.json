@@ -7,7 +7,8 @@
     "start": "expo start",
     "android": "expo run:android",
     "typecheck": "tsc",
-    "test": "vitest run"
+    "test": "vitest run",
+    "verify:theme": "node scripts/verify-theme.mjs"
   },
   "dependencies": {
     "@expo-google-fonts/ibm-plex-mono": "^0.4.2",
