@@ -7,10 +7,11 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "e2e": "vite build && vitest run -c vitest.e2e.config.ts",
     "prepare": "panda codegen",
     "panda:codegen": "panda codegen",
     "test": "vitest run",
-    "typecheck": "tsc && tsc -p tsconfig.node.json"
+    "typecheck": "tsc && tsc -p tsconfig.node.json && tsc -p e2e"
   },
   "dependencies": {
     "@tonic/tokens": "workspace:*",

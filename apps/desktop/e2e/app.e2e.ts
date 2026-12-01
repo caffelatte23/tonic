@@ -1,0 +1,124 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { themes, type ThemeName } from '@tonic/tokens';
+import {
+  _electron,
+  type ElectronApplication,
+  type Page,
+} from 'playwright-core';
+import { afterAll, afterEach, expect, test } from 'vitest';
+
+const appDir = join(import.meta.dirname, '..');
+const executablePath = createRequire(import.meta.url)('electron') as string;
+// one profile for the whole file: the tests run in order and each restart reads what the last one saved
+const userData = mkdtempSync(join(tmpdir(), 'tonic-e2e-'));
+const screenshotDir = process.env.SCREENSHOT_DIR;
+const startupMs: number[] = [];
+
+let app: ElectronApplication | undefined;
+
+afterEach(async () => {
+  await app?.close();
+  app = undefined;
+});
+
+afterAll(() => {
+  rmSync(userData, { recursive: true, force: true });
+  console.log(`[e2e] launch to window visible: ${startupMs.join(', ')} ms`);
+});
+
+async function launch(): Promise<Page> {
+  const started = performance.now();
+  app = await _electron.launch({
+    executablePath,
+    args: [appDir],
+    env: { ...process.env, TONIC_USER_DATA: userData },
+  });
+  const page = await app.firstWindow();
+  const electronApp = app;
+  await expect
+    .poll(
+      () =>
+        electronApp.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows().some((w) => w.isVisible()),
+        ),
+      { interval: 5, timeout: 5000 },
+    )
+    .toBe(true);
+  const ms = Math.round(performance.now() - started);
+  startupMs.push(ms);
+  expect(ms).toBeLessThan(3000);
+  return page;
+}
+
+const rgb = (hex: string) =>
+  `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+
+const colors = (page: Page) =>
+  page.evaluate(() => {
+    const style = getComputedStyle(document.body);
+    return { bg: style.backgroundColor, text: style.color };
+  });
+
+const tokenColors = (name: ThemeName) => ({
+  bg: rgb(themes[name].bg),
+  text: rgb(themes[name].text),
+});
+
+async function openSettings(page: Page) {
+  await page.getByRole('button', { name: '設定' }).click();
+}
+
+const isChecked = async (page: Page, name: string) =>
+  (await page.getByRole('radio', { name, checked: true }).count()) === 1;
+
+async function screenshot(page: Page, name: string) {
+  if (!screenshotDir) return;
+  mkdirSync(screenshotDir, { recursive: true });
+  await page.screenshot({ path: join(screenshotDir, `${name}.png`) });
+}
+
+test('端末に合わせる follows the system color scheme', async () => {
+  const page = await launch();
+  await page.getByText('まだ曲がありません').waitFor();
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect.poll(() => colors(page)).toEqual(tokenColors('mono'));
+  await screenshot(page, '1-system-light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect.poll(() => colors(page)).toEqual(tokenColors('dark'));
+  await screenshot(page, '2-system-dark');
+});
+
+test('ダーク and ライト paint the token colors', async () => {
+  const page = await launch();
+  await openSettings(page);
+  await page.getByText('ダーク').click();
+  await expect.poll(() => colors(page)).toEqual(tokenColors('dark'));
+  await screenshot(page, '3-dark');
+  await page.getByText('ライト').click();
+  await expect.poll(() => colors(page)).toEqual(tokenColors('mono'));
+  await screenshot(page, '4-light');
+});
+
+test('ライト survives a restart, window background included', async () => {
+  const page = await launch();
+  await expect.poll(() => colors(page)).toEqual(tokenColors('mono'));
+  const windowBg = await app!.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]!.getBackgroundColor(),
+  );
+  expect(windowBg.toUpperCase()).toBe(themes.mono.bg.toUpperCase());
+  await openSettings(page);
+  expect(await isChecked(page, 'ライト')).toBe(true);
+  await screenshot(page, '5-light-after-restart');
+});
+
+test('a corrupt settings.json falls back to 端末に合わせる', async () => {
+  writeFileSync(join(userData, 'settings.json'), '{"theme":');
+  const page = await launch();
+  await openSettings(page);
+  expect(await isChecked(page, '端末に合わせる')).toBe(true);
+  await screenshot(page, '6-corrupt-fallback');
+});
