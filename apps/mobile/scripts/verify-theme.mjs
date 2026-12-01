@@ -2,8 +2,9 @@
 //
 //   pnpm --filter @tonic/mobile verify:theme
 //
-// Measure start time against a release build (cd android && gradlew assembleRelease, then
-// adb install); a debug build loads JS from Metro, so its start time is reported but not judged.
+// Run it against a release build (cd android && gradlew assembleRelease, then adb install).
+// A debug build loads JS from Metro, so its start time is reported but not judged, and after
+// am force-stop it reopens into the dev launcher, so the restart check fails there.
 // TotalTime ends at the app's first frame, which expo-splash-screen holds until React content appears.
 //
 // Env:
