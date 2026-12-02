@@ -44,17 +44,17 @@ const time = css({ textStyle: 'data', color: 'textSub', minW: '[5ch]' });
 
 export function PlayerBar({ tracks }: { tracks: TrackRow[] }) {
   const [view, setView] = useState(stopped);
-  const [held, setHeld] = useState<number | null>(null);
+  const [draggedTo, setDraggedTo] = useState<number | null>(null);
   useEffect(() => window.tonic.onPlayer(setView), []);
 
   const track = tracks.find((row) => row.id === view.trackId);
   const idle = view.trackId === null;
 
-  const hold = useCallback((seconds: number | number[]) => {
-    setHeld(Number(seconds));
+  const dragTo = useCallback((seconds: number | number[]) => {
+    setDraggedTo(Number(seconds));
   }, []);
   const seek = useCallback((seconds: number | number[]) => {
-    setHeld(null);
+    setDraggedTo(null);
     void window.tonic.seek(Number(seconds) * 1000);
   }, []);
   const prev = useCallback(() => void window.tonic.prev(), []);
@@ -158,17 +158,17 @@ export function PlayerBar({ tracks }: { tracks: TrackRow[] }) {
           })}
         >
           <span className={time} data-testid='elapsed'>
-            {clock(held === null ? view.positionMs : held * 1000)}
+            {clock(draggedTo === null ? view.positionMs : draggedTo * 1000)}
           </span>
           <Slider.Root
-            value={held ?? view.positionMs / 1000}
+            value={draggedTo ?? view.positionMs / 1000}
             min={0}
             max={Math.max(view.durationMs / 1000, 1)}
             step={1}
             largeStep={10}
             disabled={idle}
             format={readTime}
-            onValueChange={hold}
+            onValueChange={dragTo}
             onValueCommit={seek}
             className={css({ flex: '1' })}
           >
