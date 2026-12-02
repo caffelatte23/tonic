@@ -1,0 +1,35 @@
+import { join } from 'node:path';
+
+import {
+  formatOf,
+  toTrackTags,
+  type ReadFile,
+  type ScannedFile,
+} from '@tonic/core';
+import { parseFile } from 'music-metadata';
+
+/**
+ * Reads tags and duration only. For FLAC that is the metadata blocks at the head of the file, so
+ * registering a song costs a few KB of reading even on a slow drive. Null for a file that cannot be parsed.
+ */
+export async function readTags(
+  root: string,
+  file: ScannedFile,
+): Promise<ReadFile | null> {
+  const format = formatOf(file.relPath);
+  if (!format) return null;
+  try {
+    const meta = await parseFile(join(root, file.relPath), {
+      skipCovers: true,
+    });
+    return {
+      ...file,
+      format,
+      tags: toTrackTags(meta, file.relPath),
+      hash: null,
+    };
+  } catch (error) {
+    console.warn(`[library] cannot read ${file.relPath}:`, error);
+    return null;
+  }
+}

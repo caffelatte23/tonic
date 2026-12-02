@@ -6,8 +6,9 @@ import {
   themes,
   type ThemePreference,
 } from '@tonic/tokens';
-import { app, BrowserWindow, ipcMain, nativeTheme } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme } from 'electron';
 
+import { openLibrary } from './library/library.ts';
 import { loadSettings, saveSettings } from './settings.ts';
 
 // e2e runs each launch against its own throwaway profile
@@ -36,6 +37,14 @@ void app.whenReady().then(() => {
     nativeTheme.themeSource = themeSource[pref];
   });
 
+  const library = openLibrary(join(app.getPath('userData'), 'library.db'), () =>
+    BrowserWindow.getAllWindows().forEach((w) =>
+      w.webContents.send('library:changed'),
+    ),
+  );
+  app.on('will-quit', () => void library.close());
+  ipcMain.handle('library:get', () => library.view());
+
   const scheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
   const win = new BrowserWindow({
     title: 'Tonic',
@@ -48,6 +57,15 @@ void app.whenReady().then(() => {
       preload: join(import.meta.dirname, 'preload.mjs'),
       additionalArguments: [`--tonic-theme=${theme}`],
     },
+  });
+
+  ipcMain.handle('library:add-folder', async () => {
+    const picked = await dialog.showOpenDialog(win, {
+      title: '音楽フォルダを選ぶ',
+      properties: ['openDirectory'],
+    });
+    const [path] = picked.filePaths;
+    return picked.canceled || !path ? null : library.addRoot(path);
   });
 
   win.once('ready-to-show', () => {

@@ -14,4 +14,11 @@ contextBridge.exposeInMainWorld('tonic', {
   setTheme: async (pref) => {
     await ipcRenderer.invoke('theme:set', pref);
   },
+  library: () => ipcRenderer.invoke('library:get'),
+  addFolder: () => ipcRenderer.invoke('library:add-folder'),
+  onLibraryChanged(listener) {
+    const handler = () => listener();
+    ipcRenderer.on('library:changed', handler);
+    return () => ipcRenderer.off('library:changed', handler);
+  },
 } satisfies Bridge);
