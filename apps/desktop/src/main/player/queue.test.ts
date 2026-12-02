@@ -262,3 +262,22 @@ test('a finished song closed by the delay plays again from the start', () => {
     [load(13, 'replace'), { type: 'unpause' }],
   ]);
 });
+
+test('a song mpv cannot open is skipped to the one after it, and ends the queue when it is the last', () => {
+  const skipped = run([
+    ...started,
+    { type: 'end-file', entryId: entry(1), reason: 'eof' },
+    { type: 'start-file', entryId: entry(2) },
+    { type: 'loaded', entryId: entry(3) },
+    { type: 'end-file', entryId: entry(2), reason: 'error' },
+    { type: 'start-file', entryId: entry(3) },
+  ]);
+  expect(skipped.state.kind).toBe('playing');
+  expect(skipped.track).toBe(13);
+  expect(
+    run(
+      [{ type: 'end-file', entryId: entry(3), reason: 'error' }],
+      skipped.state,
+    ).state,
+  ).toEqual(idle);
+});

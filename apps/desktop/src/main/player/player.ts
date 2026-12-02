@@ -35,6 +35,8 @@ const closeDelayMs = () =>
 
 const viewIntervalMs = 250;
 
+const unopenablePath = '';
+
 type MpvMessage = {
   event?: string;
   request_id?: number;
@@ -314,7 +316,7 @@ export function createPlayer({ binary, pathOf, onView, args }: Options) {
             : [];
           const reply = (await m.command(
             'loadfile',
-            pathOf(command.trackId) ?? '',
+            pathOf(command.trackId) ?? unopenablePath,
             command.mode,
             ...options,
           )) as {
