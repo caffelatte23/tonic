@@ -379,9 +379,13 @@ export function createPlayer({ binary, pathOf, onView, args }: Options) {
      */
     release: (ids: readonly TrackId[]) =>
       enqueue(async (m) => {
+        // view.paused follows mpv's pause event, which comes after the toggle ahead of this in the queue
         if (
           state.kind !== 'ended' &&
-          !(state.kind === 'playing' && view.paused)
+          !(
+            state.kind === 'playing' &&
+            (view.paused || (await m.command('get_property', 'pause')))
+          )
         )
           return;
         const { list, current, next } = state;
