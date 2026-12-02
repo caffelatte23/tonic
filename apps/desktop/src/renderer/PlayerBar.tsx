@@ -1,12 +1,13 @@
 import { icon } from '@tonic/tokens';
 import { useCallback, useEffect, useState } from 'react';
 
-import { css } from '../../styled-system/css';
+import { css, cx } from '../../styled-system/css';
 import { iconButton } from '../../styled-system/recipes';
 import { Slider } from '../ui/slider.ts';
 import { clock } from './clock.ts';
+import { useQueue } from './useQueue.ts';
 
-import type { PlayerView, TrackRow } from '../preload/bridge.ts';
+import type { PlayerView, Repeat, TrackRow } from '../preload/bridge.ts';
 
 const stopped: PlayerView = {
   trackId: null,
@@ -21,7 +22,40 @@ const glyph = {
   play: 'M7 4.5v15L19.5 12z',
   pause: 'M8 5v14M16 5v14',
   next: 'M18 5v14M6 5l9 7-9 7z',
+  shuffle:
+    'M3 7h3c6 0 6 10 12 10h3M3 17h3c2 0 3.2-1.3 4.3-3M13.7 10c1.1-1.7 2.3-3 4.3-3h3M18 4l3 3-3 3M18 14l3 3-3 3',
+  repeat:
+    'M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3',
+  queue: 'M4 6h12M4 12h12M4 18h7M15 15l5 3-5 3z',
 };
+
+const nextRepeat: Record<Repeat, Repeat> = {
+  off: 'all',
+  all: 'one',
+  one: 'off',
+};
+const repeatLabel: Record<Repeat, string> = {
+  off: 'リピート：オフ',
+  all: 'リピート：すべて',
+  one: 'リピート：1曲',
+};
+// a pressed toggle takes the accent and a dot under it; the dot is what shows in the mono theme
+const toggled = css({
+  position: 'relative',
+  '&[aria-pressed=true]': {
+    color: 'accent',
+    _after: {
+      content: '""',
+      position: 'absolute',
+      bottom: '[2px]',
+      left: '[calc(50% - 2px)]',
+      w: '[4px]',
+      h: '[4px]',
+      rounded: 'pill',
+      bg: 'currentColor',
+    },
+  },
+});
 
 function Icon({ d }: { d: string }) {
   return (
@@ -42,8 +76,17 @@ function Icon({ d }: { d: string }) {
 
 const time = css({ textStyle: 'data', color: 'textSub', minW: '[5ch]' });
 
-export function PlayerBar({ tracks }: { tracks: TrackRow[] }) {
+export function PlayerBar({
+  tracks,
+  queueOpen,
+  onToggleQueue,
+}: {
+  tracks: TrackRow[];
+  queueOpen: boolean;
+  onToggleQueue: () => void;
+}) {
   const [view, setView] = useState(stopped);
+  const { repeat, shuffle } = useQueue();
   const [draggedTo, setDraggedTo] = useState<number | null>(null);
   useEffect(() => window.tonic.onPlayer(setView), []);
 
@@ -61,6 +104,14 @@ export function PlayerBar({ tracks }: { tracks: TrackRow[] }) {
   const toggle = useCallback(() => void window.tonic.toggle(), []);
   const next = useCallback(() => void window.tonic.next(), []);
   const readTime = useCallback((seconds: number) => clock(seconds * 1000), []);
+  const toggleShuffle = useCallback(
+    () => void window.tonic.setShuffle(!shuffle),
+    [shuffle],
+  );
+  const cycleRepeat = useCallback(
+    () => void window.tonic.setRepeat(nextRepeat[repeat]),
+    [repeat],
+  );
 
   return (
     <footer
@@ -213,7 +264,57 @@ export function PlayerBar({ tracks }: { tracks: TrackRow[] }) {
           <span className={time}>{clock(view.durationMs)}</span>
         </div>
       </div>
-      <div />
+      <div
+        className={css({
+          display: 'flex',
+          justifyContent: 'flex-end',
+          alignItems: 'center',
+          gap: '1',
+        })}
+      >
+        <button
+          type='button'
+          aria-label='シャッフル'
+          aria-pressed={shuffle}
+          onClick={toggleShuffle}
+          className={cx(iconButton(), toggled)}
+        >
+          <Icon d={glyph.shuffle} />
+        </button>
+        <button
+          type='button'
+          aria-label={repeatLabel[repeat]}
+          aria-pressed={repeat !== 'off'}
+          onClick={cycleRepeat}
+          className={cx(iconButton(), toggled)}
+        >
+          <Icon d={glyph.repeat} />
+          {repeat === 'one' && (
+            <span
+              aria-hidden
+              className={css({
+                position: 'absolute',
+                top: '[3px]',
+                right: '[3px]',
+                textStyle: 'data',
+                fontSize: '[10px]',
+                lineHeight: '[1]',
+              })}
+            >
+              1
+            </span>
+          )}
+        </button>
+        <button
+          type='button'
+          aria-label='キュー'
+          aria-pressed={queueOpen}
+          onClick={onToggleQueue}
+          className={cx(iconButton(), toggled)}
+        >
+          <Icon d={glyph.queue} />
+        </button>
+      </div>
     </footer>
   );
 }

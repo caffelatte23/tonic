@@ -5,6 +5,7 @@ import { button } from '../../styled-system/recipes';
 import { views, type BrowseView } from './browse.ts';
 import { Browse } from './Library.tsx';
 import { PlayerBar } from './PlayerBar.tsx';
+import { QueuePanel } from './Queue.tsx';
 import { Settings } from './Settings.tsx';
 import { applyTheme } from './theme.ts';
 
@@ -39,6 +40,8 @@ export function App() {
   const [screen, setScreen] = useState<Screen>('songs');
   const [theme, setTheme] = useState(window.tonic.initialTheme);
   const [library, reload] = useLibrary();
+  const [queueOpen, setQueueOpen] = useState(false);
+  const toggleQueue = useCallback(() => setQueueOpen((open) => !open), []);
 
   useEffect(() => {
     applyTheme(theme);
@@ -126,8 +129,13 @@ export function App() {
             <Browse view={screen} library={library} onAdded={reload} />
           )}
         </main>
+        {queueOpen && <QueuePanel tracks={library.tracks} />}
       </div>
-      <PlayerBar tracks={library.tracks} />
+      <PlayerBar
+        tracks={library.tracks}
+        queueOpen={queueOpen}
+        onToggleQueue={toggleQueue}
+      />
     </div>
   );
 }
