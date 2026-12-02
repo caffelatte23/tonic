@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type MouseEvent } from 'react';
 import { css, cx } from '../../styled-system/css';
 import { button } from '../../styled-system/recipes';
 import { Radio } from '../ui/radio.ts';
+import { Library } from './Library.tsx';
 import { applyTheme } from './theme.ts';
 
 import type { ThemePreference } from '@tonic/tokens';
@@ -81,7 +82,7 @@ export function App() {
           {screens[screen]}
         </h1>
         {screen === 'library' ? (
-          <p className={css({ color: 'textSub' })}>まだ曲がありません</p>
+          <Library />
         ) : (
           <section>
             <h2
