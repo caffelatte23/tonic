@@ -82,7 +82,7 @@ async function replace(from: string, to: string) {
       if (!inUse(error)) throw error;
       if (attempt === 5)
         throw new Error(
-          'ファイルが使用中か読み取り専用です。再生中なら止めてから、もう一度保存してください',
+          'ファイルが使用中か読み取り専用です。再生中・一時停止中の曲は、ほかの曲に切り替えてから保存し直してください',
         );
       await sleep(100);
     }
