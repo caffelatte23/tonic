@@ -43,12 +43,15 @@ function expected(before: IAudioMetadata, edit: TagEdit, name: string) {
 
 // loaded on the first edit: bundled, it would add its parse time to every startup
 async function tag(copy: string, format: AudioFormat | null, edit: TagEdit) {
-  const { ByteVector, File, Id3v2Settings, Picture, PictureType } =
+  const { ByteVector, File, Id3v2Settings, Picture, PictureType, TagTypes } =
     await import('node-taglib-sharp');
   // keep genres as the text they were, instead of rewriting them as ID3v1 numbers
   Id3v2Settings.useNumericGenres = false;
   const file = File.createFromPath(copy, `taglib/${format}`);
   try {
+    // taglib adds ID3v1 and ID3v2 to every MP3 that lacks them; one with no tag at all gets ID3v2 alone
+    if (format === 'mp3')
+      file.removeTags(file.tagTypes & ~(file.tagTypesOnDisk || TagTypes.Id3v2));
     const { tag } = file;
     if (edit.title !== undefined) tag.title = edit.title;
     if (edit.artist !== undefined)
