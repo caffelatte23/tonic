@@ -5,7 +5,7 @@ import {
   saveThemePreference,
   themeKey,
   type KeyValueStore,
-} from './preference.ts';
+} from '@/theme/preference';
 
 function memoryStore(): KeyValueStore {
   const map = new Map<string, string>();

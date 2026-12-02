@@ -21,7 +21,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { inflateSync } from 'node:zlib';
 
-import { themes } from '../../../packages/tokens/src/tokens.ts';
+import { themes } from '@tonic/tokens';
 
 const pkg = 'com.caffelatte23.tonic';
 const activity = `${pkg}/.MainActivity`;
