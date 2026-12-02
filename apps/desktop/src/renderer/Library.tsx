@@ -13,6 +13,7 @@ import { button, input } from '../../styled-system/recipes';
 import { Input } from '../ui/input.ts';
 import { browser, views, type BrowseView, type Group } from './browse.ts';
 import { clock } from './clock.ts';
+import { EditTags } from './TagEditor.tsx';
 import { WindowedList } from './WindowedList.tsx';
 
 import type { LibraryView, TrackRow } from '../preload/bridge.ts';
@@ -194,6 +195,7 @@ function SongTable({
             {chosen.length} 曲を選択中
           </span>
         )}
+        <EditTags tracks={chosen} />
       </div>
       <table
         aria-label={label}
