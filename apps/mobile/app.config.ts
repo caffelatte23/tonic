@@ -69,10 +69,17 @@ const config: ExpoConfig = {
       monochromeImage: './assets/images/android-icon-monochrome.png',
     },
     predictiveBackGestureEnabled: false,
+    // Android 17 asks before an app reaches the PC on the LAN (src/sync/pc.ts requests it)
+    permissions: ['android.permission.ACCESS_LOCAL_NETWORK'],
   },
   plugins: [
     'expo-router',
     'expo-sqlite',
+    'expo-secure-store',
+    // reads the pairing QR code; no video, so no microphone
+    ['expo-camera', { recordAudioAndroid: false }],
+    // the PC serves plain HTTP on the home LAN
+    ['expo-build-properties', { android: { usesCleartextTraffic: true } }],
     // without this, 3-button navigation gets a system scrim that ignores the app's theme
     ['expo-navigation-bar', { enforceContrast: false }],
     ['expo-font', { fonts }],

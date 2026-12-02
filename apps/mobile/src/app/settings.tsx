@@ -1,6 +1,7 @@
 import { Pressable, Text, View } from 'react-native';
 
 import { Screen } from '@/components/screen';
+import { PcSection } from '@/sync/pc-section';
 import { useAppTheme } from '@/theme/app-theme';
 
 import type { ThemePreference } from '@tonic/tokens';
@@ -16,6 +17,7 @@ export default function SettingsScreen() {
   const { colors, space, sizes, radii } = theme;
   return (
     <Screen title='設定'>
+      <PcSection />
       <View style={{ gap: space[1] }}>
         <Text
           accessibilityRole='header'
