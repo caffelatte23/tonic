@@ -78,6 +78,8 @@ async function startMpv(
   onGone: () => void,
 ) {
   const pipe = `\\\\.\\pipe\\tonic-mpv-${process.pid}-${++pipes}`;
+  // shortcut: if the main process crashes, mpv outlives it (Node cannot put it in a Windows job object);
+  // will-quit covers every normal exit. Upgrade with a job object from a native helper if orphans show up.
   const proc = spawn(
     binary,
     [...mpvArgs, ...args, `--input-ipc-server=${pipe}`],
