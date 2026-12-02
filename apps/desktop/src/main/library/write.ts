@@ -54,7 +54,11 @@ async function tag(copy: string, format: AudioFormat | null, edit: TagEdit) {
     if (edit.artist !== undefined)
       tag.performers = edit.artist ? [edit.artist] : [];
     if (edit.album !== undefined) tag.album = edit.album;
-    if (edit.trackNo !== undefined) tag.track = edit.trackNo ?? 0;
+    if (edit.trackNo !== undefined) {
+      tag.track = edit.trackNo ?? 0;
+      // ID3 and MP4 cannot hold a total without a number: with it, they write track 0
+      if (edit.trackNo === null) tag.trackCount = 0;
+    }
     if (edit.cover !== undefined) {
       const others = tag.pictures.filter(
         (p) => p.type !== PictureType.FrontCover,

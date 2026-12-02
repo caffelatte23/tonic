@@ -186,6 +186,25 @@ describe.each([
   });
 });
 
+describe.each(formats)('$ext with track 3 of 12', ({ ext }) => {
+  test('clearing the track number leaves no track number or total in the file', async () => {
+    const { path } = await remux(ext, [
+      ...['-map', '0:a', '-c', 'copy', '-metadata', 'track=3/12'],
+    ]);
+    expect((await parseFile(path)).common.trackNumber).toBe(3);
+
+    await writeTags(path, { trackNo: null });
+    const { common, native } = await parseFile(path);
+    expect(common.trackNumber).toBeUndefined();
+    expect(common.trackTotal).toBeUndefined();
+    expect(
+      Object.values(native)
+        .flat()
+        .filter(({ id }) => /^(TRCK|trkn|TRACK.*|TOTALTRACKS)$/i.test(id)),
+    ).toEqual([]);
+  });
+});
+
 describe('a write that fails leaves the original byte for byte, and no temp file', () => {
   test.each([
     ['the file is in use and cannot be replaced', 'rename', /使用中/],
