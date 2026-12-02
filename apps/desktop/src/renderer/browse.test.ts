@@ -97,7 +97,18 @@ test('an album is one album artist and lists disc, then track number', () => {
 
 test('search keeps only the groups that still have a match', () => {
   const groups = browse('folders', 'cover');
-  expect(groups.map((g) => [g.label, g.tracks.length])).toEqual([
-    ['D:\\Music\\VA', 1],
+  expect(groups.map((g) => [g.label, g.sub, g.tracks.length])).toEqual([
+    ['VA', 'D:\\Music', 1],
+  ]);
+});
+
+test('a folder shows its own name, and a drive root its whole path', () => {
+  const folders = browser([
+    track({ folder: 'E:\\' }),
+    track({ folder: '/home/me/Music/Live' }),
+  ])('folders', '');
+  expect(folders.map((g) => [g.label, g.sub])).toEqual([
+    ['E:\\', undefined],
+    ['Live', '/home/me/Music'],
   ]);
 });
