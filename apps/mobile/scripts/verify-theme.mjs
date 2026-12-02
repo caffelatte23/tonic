@@ -235,6 +235,11 @@ if (!shell('pm', 'path', pkg)) {
   console.error(`${pkg} is not installed on ${target}.`);
   process.exit(2);
 }
+shell('input', 'keyevent', 'KEYCODE_WAKEUP');
+if (/isKeyguardShowing=true/.test(shell('dumpsys', 'window'))) {
+  console.error(`${target} is locked; unlock it and run again.`);
+  process.exit(2);
+}
 const debuggable = /DEBUGGABLE/.test(shell('dumpsys', 'package', pkg));
 const originalNight = shell('cmd', 'uimode', 'night').match(
   /Night mode: (\w+)/,
