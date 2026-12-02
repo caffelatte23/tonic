@@ -496,3 +496,16 @@ test('songTurn: leaving by next, prev or a play; beginning on its own; a resume 
   ).toBeNull();
   expect(turn(started, { type: 'move', from: 2, to: 1 })).toBeNull();
 });
+
+test('play after the end goes on to a song queued since, instead of starting the last one over', () => {
+  const ended = run([...lastStarted, { type: 'eof' }]).state;
+  const queued = run(
+    [{ type: 'play-next', ids: [99] as TrackId[] }, { type: 'toggle' }],
+    ended,
+  );
+  expect(queued.commands).toEqual([
+    [],
+    [load(99, 'replace'), { type: 'unpause' }],
+  ]);
+  expect(queued.track).toBe(99);
+});
