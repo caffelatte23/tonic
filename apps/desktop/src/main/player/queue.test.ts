@@ -187,3 +187,88 @@ test('play can resume a song part way through', () => {
   const { commands } = run([{ type: 'play', ids, index: 2, startMs: 61_500 }]);
   expect(commands[0]?.[0]).toEqual({ ...load(13, 'replace'), startMs: 61_500 });
 });
+
+/** play(ids, 2), the last song, with its entry 1 started. */
+const lastStarted: QueueEvent[] = [
+  { type: 'play', ids, index: 2 },
+  { type: 'loaded', entryId: entry(1) },
+  { type: 'start-file', entryId: entry(1) },
+];
+
+test('the last song stops at its end and stays the current song', () => {
+  const { state, commands, track } = run([...lastStarted, { type: 'eof' }]);
+  expect(state.kind).toBe('ended');
+  expect(track).toBe(13);
+  expect(commands.at(-1)).toEqual([]);
+  // mpv's later idle or end-file do not take it away
+  expect(run([{ type: 'idle' }], state).state).toEqual(state);
+});
+
+test('eof is not the end while a next song is queued or the song has not started', () => {
+  expect(run([...started, { type: 'eof' }]).state.kind).toBe('playing');
+  const early = run([
+    { type: 'play', ids, index: 2 },
+    { type: 'loaded', entryId: entry(1) },
+    { type: 'eof' },
+  ]);
+  expect(early.state.kind).toBe('starting');
+});
+
+test('play after the end starts the last song over; a seek goes back into it paused', () => {
+  const ended = run([...lastStarted, { type: 'eof' }]).state;
+  expect(run([{ type: 'toggle' }], ended).commands).toEqual([
+    [load(13, 'replace'), { type: 'unpause' }],
+  ]);
+  const back = run([{ type: 'seek', ms: 1000 }], ended);
+  expect(back.state.kind).toBe('playing');
+  expect(back.commands).toEqual([[{ type: 'seek', ms: 1000 }]]);
+});
+
+test('close lets mpv go of the song, and play loads it again where it was', () => {
+  const closed = run([...started, { type: 'close', atMs: 42_000 }]);
+  expect(closed.commands.at(-1)).toEqual([{ type: 'stop' }]);
+  expect(closed.state).toMatchObject({ kind: 'closed', atMs: 42_000 });
+  expect(closed.track).toBe(11);
+
+  // the stop's own events change nothing
+  const after = run(
+    [
+      { type: 'end-file', entryId: entry(1), reason: 'stop' },
+      { type: 'idle' },
+      { type: 'close', atMs: 0 },
+    ],
+    closed.state,
+  );
+  expect(after.state).toEqual(closed.state);
+  expect(after.commands).toEqual([[], [], []]);
+
+  expect(run([{ type: 'toggle' }], closed.state).commands).toEqual([
+    [
+      { ...load(11, 'replace'), startMs: 42_000 },
+      load(12, 'append'),
+      { type: 'unpause' },
+    ],
+  ]);
+  // a seek while closed only moves where play will load it
+  const moved = run(
+    [{ type: 'seek', ms: 5000 }, { type: 'toggle' }],
+    closed.state,
+  );
+  expect(moved.commands[0]).toEqual([]);
+  expect(moved.commands[1]?.[0]).toEqual({
+    ...load(11, 'replace'),
+    startMs: 5000,
+  });
+});
+
+test('a finished song closed by the delay plays again from the start', () => {
+  const closed = run([
+    ...lastStarted,
+    { type: 'eof' },
+    { type: 'close', atMs: 3000 },
+  ]).state;
+  expect(closed).toMatchObject({ kind: 'closed', atMs: 0 });
+  expect(run([{ type: 'toggle' }], closed).commands).toEqual([
+    [load(13, 'replace'), { type: 'unpause' }],
+  ]);
+});

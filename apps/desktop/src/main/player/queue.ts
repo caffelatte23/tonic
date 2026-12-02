@@ -19,7 +19,22 @@ export type QueueState =
   | { kind: 'idle' }
   /** loadfile sent, the current song has not started yet: an `idle` from mpv still describes the time before */
   | (Queue & { kind: 'starting'; current: Slot })
-  | (Queue & { kind: 'playing'; current: { index: number; entryId: EntryId } });
+  | (Queue & { kind: 'playing'; current: { index: number; entryId: EntryId } })
+  /** the last song ran to its end and mpv keeps it loaded, paused there (--keep-open), so the sound device stays open */
+  | {
+      kind: 'ended';
+      list: readonly TrackId[];
+      current: { index: number; entryId: EntryId };
+      next: null;
+    }
+  /** mpv holds nothing (the close delay unloaded it, or a new mpv started); play loads the song again at `atMs` */
+  | {
+      kind: 'closed';
+      list: readonly TrackId[];
+      current: Slot;
+      next: null;
+      atMs: number;
+    };
 
 export type QueueEvent =
   | { type: 'play'; ids: readonly TrackId[]; index: number; startMs?: number }
@@ -31,7 +46,11 @@ export type QueueEvent =
   | { type: 'loaded'; entryId: EntryId }
   | { type: 'start-file'; entryId: EntryId }
   | { type: 'end-file'; entryId: EntryId; reason: string }
-  | { type: 'idle' };
+  | { type: 'idle' }
+  /** mpv's eof-reached turned true: with --keep-open, the last song stopped at its end */
+  | { type: 'eof' }
+  /** Lets mpv go of the song, so it closes the sound device; play loads it again at `atMs`. */
+  | { type: 'close'; atMs: number };
 
 export type MpvCommand =
   | {
@@ -44,7 +63,8 @@ export type MpvCommand =
   | { type: 'remove-finished' }
   | { type: 'unpause' }
   | { type: 'cycle-pause' }
-  | { type: 'seek'; ms: number };
+  | { type: 'seek'; ms: number }
+  | { type: 'stop' };
 
 export const idle: QueueState = { kind: 'idle' };
 
@@ -99,11 +119,37 @@ export function reduce(
     case 'prev':
       return current.index > 0
         ? play(list, current.index - 1)
-        : [state, [{ type: 'seek', ms: 0 }]];
+        : reduce(state, { type: 'seek', ms: 0 });
     case 'toggle':
+      // unpausing at the end would stop there again, so the last song starts over
+      if (state.kind === 'ended') return play(list, current.index);
+      if (state.kind === 'closed') return play(list, current.index, state.atMs);
       return [state, [{ type: 'cycle-pause' }]];
     case 'seek':
-      return [state, [{ type: 'seek', ms: event.ms }]];
+      if (state.kind === 'closed') return [{ ...state, atMs: event.ms }, []];
+      // seeking back from the end leaves mpv paused there, like any paused song
+      return [
+        state.kind === 'ended' ? { ...state, kind: 'playing' } : state,
+        [{ type: 'seek', ms: event.ms }],
+      ];
+    case 'eof':
+      return state.kind === 'playing' && !next
+        ? [{ ...state, kind: 'ended', next: null }, []]
+        : [state, []];
+    case 'close':
+      return state.kind === 'closed'
+        ? [state, []]
+        : [
+            {
+              kind: 'closed',
+              list,
+              current: { index: current.index, entryId: null },
+              next: null,
+              // a finished song plays again from the start
+              atMs: state.kind === 'ended' ? 0 : event.atMs,
+            },
+            [{ type: 'stop' }],
+          ];
     case 'loaded':
       if (state.kind === 'starting' && current.entryId === null)
         return [
