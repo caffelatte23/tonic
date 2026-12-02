@@ -3,7 +3,12 @@ import { basename } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 
-import { formatOf, toTrackTags, type TrackId } from '@tonic/core';
+import {
+  formatOf,
+  toTrackTags,
+  type AudioFormat,
+  type TrackId,
+} from '@tonic/core';
 import { parseFile, type IAudioMetadata } from 'music-metadata';
 
 import type { TagEdit } from '../../preload/bridge.ts';
@@ -29,16 +34,12 @@ function expected(before: IAudioMetadata, edit: TagEdit, name: string) {
 }
 
 // loaded on the first edit: bundled, it would add its parse time to every startup
-async function tag(path: string, edit: TagEdit) {
+async function tag(copy: string, format: AudioFormat | null, edit: TagEdit) {
   const { ByteVector, File, Id3v2Settings, Picture, PictureType } =
     await import('node-taglib-sharp');
   // keep genres as the text they were, instead of rewriting them as ID3v1 numbers
   Id3v2Settings.useNumericGenres = false;
-  // the temp file's extension says nothing, so the format comes from the song's own name
-  const file = File.createFromPath(
-    `${path}.tonic-tmp`,
-    `taglib/${formatOf(path)}`,
-  );
+  const file = File.createFromPath(copy, `taglib/${format}`);
   try {
     const { tag } = file;
     if (edit.title !== undefined) tag.title = edit.title;
@@ -94,7 +95,8 @@ export async function writeTags(path: string, edit: TagEdit) {
   try {
     const want = expected(await parseFile(path), edit, name);
     await copyFile(path, tmp);
-    await tag(path, edit);
+    // the copy's extension says nothing, so the format comes from the song's own name
+    await tag(tmp, formatOf(path), edit);
     if (!isDeepStrictEqual(shown(await parseFile(tmp), name), want))
       throw new Error('書いたタグを読み戻すと、違う値になっていました');
     await replace(tmp, path);
