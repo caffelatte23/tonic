@@ -158,23 +158,23 @@ type Options = {
   pathOf(id: TrackId): string | undefined;
   onView(view: PlayerView): void;
   /** Extra mpv options, for tests: `--ao=pcm` and the like. */
-  args?: string[];
+  args: string[];
 };
 
 /**
  * The adapter between the queue reducer and a running mpv: feeds mpv's events and the user's commands
  * through `reduce` one at a time, carries out the commands it returns, and reports a `PlayerView`.
  */
-export function createPlayer({ binary, pathOf, onView, args = [] }: Options) {
+export function createPlayer({ binary, pathOf, onView, args }: Options) {
   let state: QueueState = idle;
   let mpv: Mpv | null = null;
   let starting: Promise<Mpv | null> | null = null;
   let quitting = false;
-  const view = {
+  const view: Omit<PlayerView, 'trackId'> = {
     paused: false,
     positionMs: 0,
     durationMs: 0,
-    error: null as string | null,
+    error: null,
   };
 
   let lastPush = 0;
@@ -407,5 +407,3 @@ export function createPlayer({ binary, pathOf, onView, args = [] }: Options) {
     },
   };
 }
-
-export type Player = ReturnType<typeof createPlayer>;

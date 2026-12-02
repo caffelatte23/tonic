@@ -148,15 +148,13 @@ export async function makeTone(dir) {
       mkdirSync(join(dir, ext), { recursive: true });
       const encode = (filter, name) =>
         run(ffmpeg, [
-          ...[
-            '-y',
-            '-v',
-            'error',
-            '-f',
-            'lavfi',
-            '-i',
-            'sine=frequency=330:sample_rate=48000:duration=9.1',
-          ],
+          '-y',
+          '-v',
+          'error',
+          '-f',
+          'lavfi',
+          '-i',
+          'sine=frequency=330:sample_rate=48000:duration=9.1',
           ...(filter ? ['-af', filter] : []),
           ...codec,
           join(dir, ext, `${name}.${ext}`),

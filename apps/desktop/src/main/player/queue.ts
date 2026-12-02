@@ -77,7 +77,7 @@ function play(
   startMs?: number,
 ): [QueueState, MpvCommand[]] {
   const trackId = list[index];
-  if (trackId === undefined || index < 0) return [idle, []];
+  if (trackId === undefined) return [idle, []];
   const next = slot(list, index + 1);
   return [
     { kind: 'starting', list, current: { index, entryId: null }, next },
