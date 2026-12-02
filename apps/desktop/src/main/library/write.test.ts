@@ -1,0 +1,193 @@
+import { execFile } from 'node:child_process';
+import {
+  copyFileSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+
+import ffmpeg from 'ffmpeg-static';
+import { parseFile } from 'music-metadata';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+
+import {
+  fixtureTrack,
+  makeFixtureLibrary,
+} from '../../../scripts/make-fixture-library.ts';
+import { parseTagEdit, writeTags } from './write.ts';
+
+import type { Cover } from '../../preload/bridge.ts';
+
+const fail = vi.hoisted(() => ({ rename: false, verify: false }));
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...fs,
+    rename: (from: string, to: string) =>
+      fail.rename
+        ? Promise.reject(Object.assign(new Error('busy'), { code: 'EBUSY' }))
+        : fs.rename(from, to),
+  };
+});
+
+vi.mock('music-metadata', async (importOriginal) => {
+  const mm = await importOriginal<typeof import('music-metadata')>();
+  return {
+    ...mm,
+    parseFile: async (...args: Parameters<typeof mm.parseFile>) => {
+      const meta = await mm.parseFile(...args);
+      // a write that the reader sees differently from what was asked
+      if (fail.verify) meta.common.album = 'something else';
+      return meta;
+    },
+  };
+});
+
+const run = promisify(execFile);
+const work = mkdtempSync(join(tmpdir(), 'tonic-write-'));
+const source = join(work, 'source');
+const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+);
+const cover: Cover = { mime: 'image/png', data: new Uint8Array(png) };
+
+// tracks 0-3 of the fixture library are MP3, M4A, Opus and FLAC
+const formats = ['mp3', 'm4a', 'opus', 'flac'].map((ext, i) => ({
+  ext,
+  relPath: fixtureTrack(i).relPath,
+}));
+
+beforeAll(async () => {
+  await makeFixtureLibrary(source, { count: 4, seconds: 2 });
+}, 60_000);
+
+afterAll(() => rmSync(work, { recursive: true, force: true }));
+
+/** A hash of the audio packets only, so tag bytes moving around do not count. */
+async function audioMd5(path: string) {
+  const { stdout } = await run(ffmpeg as unknown as string, [
+    ...['-v', 'error', '-i', path, '-map', '0:a', '-c', 'copy'],
+    ...['-f', 'md5', '-'],
+  ]);
+  return stdout.trim();
+}
+
+let copies = 0;
+function copyOf(relPath: string) {
+  const dir = mkdtempSync(join(work, `copy-${copies++}-`));
+  const path = join(dir, relPath.slice(relPath.lastIndexOf('/') + 1));
+  copyFileSync(join(source, relPath), path);
+  return { dir, path };
+}
+
+describe.each(formats)('$ext', ({ relPath }) => {
+  test('writes every field and a cover, and leaves the audio as it was', async () => {
+    const { dir, path } = copyOf(relPath);
+    const audio = await audioMd5(path);
+    const before = await parseFile(path);
+
+    await writeTags(path, {
+      title: '新しい曲名',
+      artist: 'Artist B',
+      album: 'アルバム X',
+      trackNo: 7,
+      cover,
+    });
+
+    const after = await parseFile(path);
+    expect(after.common).toMatchObject({
+      title: '新しい曲名',
+      artist: 'Artist B',
+      album: 'アルバム X',
+      trackNumber: 7,
+      // untouched fields stay
+      albumArtist: before.common.albumArtist,
+      genres: before.common.genres,
+      year: before.common.year,
+    });
+    expect(after.common.picture).toHaveLength(1);
+    expect(after.common.picture![0]!.format).toBe('image/png');
+    expect(Buffer.from(after.common.picture![0]!.data)).toEqual(png);
+    expect(Math.round(after.format.duration! * 10)).toBe(
+      Math.round(before.format.duration! * 10),
+    );
+    expect(await audioMd5(path)).toBe(audio);
+    expect(readdirSync(dir)).toEqual([path.slice(dir.length + 1)]);
+
+    // clearing: the cover and the album go, the rest stays
+    await writeTags(path, { album: '', cover: null, trackNo: null });
+    const cleared = await parseFile(path);
+    expect(cleared.common.picture ?? []).toEqual([]);
+    expect(cleared.common.album).toBeUndefined();
+    expect(cleared.common.trackNumber).toBeUndefined();
+    expect(cleared.common.title).toBe('新しい曲名');
+    expect(await audioMd5(path)).toBe(audio);
+  });
+});
+
+describe('a write that fails leaves the original byte for byte, and no temp file', () => {
+  test.each([
+    ['the file is in use and cannot be replaced', 'rename', /使用中/],
+    ['the written file does not read back as asked', 'verify', /読み戻/],
+    ['the file cannot be parsed', 'parse', /書き込めません/],
+  ] as const)('when %s', async (_name, step, message) => {
+    const { dir, path } = copyOf(formats[3]!.relPath);
+    if (step === 'parse') writeFileSync(path, Buffer.alloc(4096, 7));
+    else fail[step] = true;
+    const original = readFileSync(path);
+    try {
+      await expect(writeTags(path, { album: 'X' })).rejects.toThrow(message);
+    } finally {
+      fail.rename = fail.verify = false;
+    }
+    expect(readFileSync(path).equals(original)).toBe(true);
+    expect(readdirSync(dir)).toEqual([path.slice(dir.length + 1)]);
+  });
+});
+
+describe('parseTagEdit', () => {
+  const id = 1;
+  test('keeps only the fields that are there, trimmed', () => {
+    expect(parseTagEdit([id, 2], { album: '  A  ', cover: null })).toEqual({
+      ids: [1, 2],
+      edit: { album: 'A', cover: null },
+    });
+    expect(parseTagEdit([id], { title: 'T', trackNo: 3, cover }).edit).toEqual({
+      title: 'T',
+      trackNo: 3,
+      cover,
+    });
+  });
+
+  test.each([
+    ['no songs', [], { album: 'A' }],
+    ['a song id that is not one', ['1'], { album: 'A' }],
+    ['the same song twice', [1, 1], { album: 'A' }],
+    ['nothing to change', [id], {}],
+    ['an unknown field', [id], { genre: 'Jazz' }],
+    ['a field of the wrong type', [id], { artist: 3 }],
+    ['a track number below 1', [id], { trackNo: 0 }],
+    ['a fractional track number', [id], { trackNo: 1.5 }],
+    [
+      'a cover that is not JPEG or PNG',
+      [id],
+      { cover: { ...cover, mime: 'image/gif' } },
+    ],
+    [
+      'cover bytes that are not bytes',
+      [id],
+      { cover: { ...cover, data: [1, 2] } },
+    ],
+    ['one title for several songs', [1, 2], { title: 'T' }],
+    ['one track number for several songs', [1, 2], { trackNo: 1 }],
+  ])('refuses %s', (_name, ids, edit) => {
+    expect(() => parseTagEdit(ids, edit)).toThrow(/library:edit-tags/);
+  });
+});

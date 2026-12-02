@@ -22,6 +22,20 @@ export type TrackRow = Pick<
 
 export type LibraryView = { roots: string[]; tracks: TrackRow[] };
 
+export type Cover = { mime: 'image/jpeg' | 'image/png'; data: Uint8Array };
+
+/** Only the fields the user changed: an absent field keeps each song's own value. `''` and null clear. */
+export type TagEdit = {
+  title?: string;
+  artist?: string;
+  album?: string;
+  trackNo?: number | null;
+  cover?: Cover | null;
+};
+
+/** A song whose file was left as it was, and why. */
+export type TagEditError = { id: TrackId; error: string };
+
 /** What the player reports; the position about four times a second while it moves. */
 export type PlayerView = {
   /** The song playing or about to, or null when nothing is queued. */
