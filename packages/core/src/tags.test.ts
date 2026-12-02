@@ -1,0 +1,94 @@
+import { describe, expect, test } from 'vitest';
+
+import { formatOf } from './model.ts';
+import { albumKey, toTrackTags } from './tags.ts';
+
+describe('toTrackTags', () => {
+  test('copies the tags a song shows', () => {
+    expect(
+      toTrackTags(
+        {
+          common: {
+            title: 'Blue',
+            artist: 'Ann',
+            albumArtist: 'Various',
+            album: 'Songs',
+            trackNumber: 3,
+            discNumber: 2,
+            year: 2019,
+            genres: ['Jazz', 'Pop'],
+          },
+          format: { duration: 201.4567 },
+        },
+        'Ann/Songs/03 Blue.flac',
+      ),
+    ).toEqual({
+      title: 'Blue',
+      artist: 'Ann',
+      albumArtist: 'Various',
+      album: 'Songs',
+      trackNo: 3,
+      discNo: 2,
+      year: 2019,
+      genre: 'Jazz',
+      durationMs: 201_457,
+    });
+  });
+
+  test('a file with no tags is titled by its name, everything else empty', () => {
+    expect(
+      toTrackTags({ common: {}, format: {} }, 'Unsorted/demo take.2.mp3'),
+    ).toEqual({
+      title: 'demo take.2',
+      artist: null,
+      albumArtist: null,
+      album: null,
+      trackNo: null,
+      discNo: null,
+      year: null,
+      genre: null,
+      durationMs: 0,
+    });
+  });
+
+  test('blank strings and zero numbers count as missing', () => {
+    const tags = toTrackTags(
+      {
+        common: { title: '  ', artist: '', trackNumber: 0, year: 0 },
+        format: {},
+      },
+      'x.opus',
+    );
+    expect(tags).toMatchObject({
+      title: 'x',
+      artist: null,
+      trackNo: null,
+      year: null,
+    });
+  });
+});
+
+describe('albumKey', () => {
+  test('the album artist wins over the track artist', () => {
+    const a = albumKey({ album: 'Hits', albumArtist: 'V.A.', artist: 'Ann' });
+    const b = albumKey({ album: 'Hits', albumArtist: 'V.A.', artist: 'Bob' });
+    expect(a).toBe(b);
+  });
+
+  test('the same album name by different artists is two albums', () => {
+    const a = albumKey({ album: 'Hits', albumArtist: null, artist: 'Ann' });
+    const b = albumKey({ album: 'Hits', albumArtist: null, artist: 'Bob' });
+    expect(a).not.toBe(b);
+  });
+
+  test('no album, no key', () => {
+    expect(albumKey({ album: null, albumArtist: 'x', artist: 'y' })).toBe(null);
+  });
+});
+
+test('formatOf reads the extension, case-insensitively', () => {
+  expect(formatOf('a/b.FLAC')).toBe('flac');
+  expect(formatOf('b.m4a')).toBe('m4a');
+  expect(formatOf('cover.jpg')).toBe(null);
+  expect(formatOf('noext')).toBe(null);
+});
