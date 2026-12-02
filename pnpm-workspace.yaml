@@ -7,3 +7,10 @@ onlyBuiltDependencies:
 # React Native's Android C++ builds break on Windows when paths pass 260 chars;
 # the isolated .pnpm/<name>@<version>_<hash>/node_modules/ segment pushes them over.
 nodeLinker: hoisted
+# one React for both apps: react-native pins it exactly, and two copies break the hoisted desktop renderer
+catalog:
+  react: 19.3.0
+  react-dom: 19.3.0
+overrides:
+  react: 'catalog:'
+  react-dom: 'catalog:'
