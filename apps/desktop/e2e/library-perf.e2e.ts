@@ -117,11 +117,11 @@ test.skipIf(!library)(
 
     const started = performance.now();
     await page.getByRole('button', { name: 'フォルダを追加' }).click();
+    // the list is virtual, so the song count is what says every file was listed
     await page
       .getByText(`${files.length} 曲`, { exact: true })
       .waitFor({ timeout: 120_000 });
     const listedMs = ms(started);
-    const rows = await page.locator('tbody tr').count();
 
     const db = new Database(join(userData, 'library.db'), { readonly: true });
     const unhashed = () =>
@@ -185,7 +185,6 @@ test.skipIf(!library)(
         `${Math.round(frameGapWhileHashing)} ms while hashing; while hashing, main round trip ` +
         `p50 ${p(mainLatency, 0.5)} / max ${p(mainLatency, 1)} ms, library IPC p50 ${p(ipcLatency, 0.5)} / max ${p(ipcLatency, 1)} ms (${mainLatency.length} samples)`,
     );
-    expect(rows).toBe(files.length);
     expect((listedMs / files.length) * 1000).toBeLessThan(30_000);
   },
   1_800_000,
