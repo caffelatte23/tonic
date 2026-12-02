@@ -18,6 +18,10 @@ export type TrackRow = Pick<
   root: string;
   /** The file's folder relative to `root`, `/`-separated; `''` for the root itself. */
   folder: string;
+  /** Plays recorded for the song; skips do not count. */
+  playCount: number;
+  /** epoch ms of the latest play, or null if never played. */
+  lastPlayedAt: number | null;
 };
 
 export type LibraryView = { roots: string[]; tracks: TrackRow[] };

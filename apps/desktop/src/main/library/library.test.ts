@@ -184,3 +184,40 @@ test('a folder inside an added one is refused', async () => {
   expect(await lib.addRoot(join(music, 'Moved'))).toMatch(/重なる/);
   expect(await lib.addRoot(work)).toMatch(/重なる/);
 });
+
+test('plays are counted per song with the latest time; skips and a resent play are not counted again', async () => {
+  let changes = 0;
+  library = openLibrary(dbFile, () => changes++);
+  await library.settled();
+  const [a, b, ...rest] = library.view().tracks;
+  const event = (
+    id: string,
+    trackId: TrackId,
+    kind: 'play' | 'skip',
+    at: number,
+  ) => ({ id, trackId, kind, at, source: 'pc' as const });
+  library.record(event('e1', a!.id, 'play', 1000));
+  library.record(event('e2', a!.id, 'play', 5000));
+  library.record(event('e2', a!.id, 'play', 5000));
+  library.record(event('e3', a!.id, 'skip', 9000));
+  library.record(event('e4', b!.id, 'skip', 2000));
+
+  const view = library.view().tracks;
+  const of = (id: TrackId) => view.find((track) => track.id === id)!;
+  expect(of(a!.id)).toMatchObject({ playCount: 2, lastPlayedAt: 5000 });
+  expect(of(b!.id)).toMatchObject({ playCount: 0, lastPlayedAt: null });
+  for (const track of rest)
+    expect(of(track.id)).toMatchObject({ playCount: 0, lastPlayedAt: null });
+  // the list reloads for a new play, not for a skip or a resend
+  expect(changes).toBe(2);
+  const db = new Database(dbFile, { readonly: true });
+  expect(
+    db.prepare('select id, kind from play_events order by at').all(),
+  ).toEqual([
+    { id: 'e1', kind: 'play' },
+    { id: 'e4', kind: 'skip' },
+    { id: 'e2', kind: 'play' },
+    { id: 'e3', kind: 'skip' },
+  ]);
+  db.close();
+});

@@ -19,6 +19,8 @@ const track = (tags: Partial<TrackRow>): TrackRow => ({
   format: 'flac',
   root: 'D:\\Music',
   folder: '',
+  playCount: 0,
+  lastPlayedAt: null,
   ...tags,
 });
 
