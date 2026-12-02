@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('tonic', {
   },
   library: () => ipcRenderer.invoke('library:get'),
   addFolder: () => ipcRenderer.invoke('library:add-folder'),
+  editTags: (ids, edit) => ipcRenderer.invoke('library:edit-tags', ids, edit),
+  pickCover: () => ipcRenderer.invoke('library:pick-cover'),
   onLibraryChanged(listener) {
     const handler = () => listener();
     ipcRenderer.on('library:changed', handler);

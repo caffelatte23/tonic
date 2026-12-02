@@ -1,4 +1,5 @@
-import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { extname, join } from 'node:path';
 
 import {
   isThemePreference,
@@ -17,9 +18,11 @@ import {
 } from 'electron';
 
 import { openLibrary } from './library/library.ts';
+import { parseTagEdit } from './library/write.ts';
 import { createPlayer } from './player/player.ts';
 import { loadSettings, saveSettings } from './settings.ts';
 
+import type { Cover } from '../preload/bridge.ts';
 import type { TrackId } from '@tonic/core';
 
 // e2e runs each launch against its own throwaway profile
@@ -55,6 +58,10 @@ void app.whenReady().then(() => {
   );
   app.on('will-quit', () => void library.close());
   ipcMain.handle('library:get', () => library.view());
+  ipcMain.handle('library:edit-tags', (_event, ids: unknown, edit: unknown) => {
+    const parsed = parseTagEdit(ids, edit);
+    return library.editTags(parsed.ids, parsed.edit);
+  });
 
   // mpv's output alone does not keep Windows awake (powercfg /requests lists nothing while it plays)
   let awake: number | null = null;
@@ -123,6 +130,20 @@ void app.whenReady().then(() => {
     });
     const [path] = picked.filePaths;
     return picked.canceled || !path ? null : library.addRoot(path);
+  });
+
+  ipcMain.handle('library:pick-cover', async (): Promise<Cover | null> => {
+    const picked = await dialog.showOpenDialog(win, {
+      title: 'ジャケットの画像を選ぶ',
+      properties: ['openFile'],
+      filters: [{ name: 'JPEG / PNG', extensions: ['jpg', 'jpeg', 'png'] }],
+    });
+    const [path] = picked.filePaths;
+    if (picked.canceled || !path) return null;
+    return {
+      mime: extname(path).toLowerCase() === '.png' ? 'image/png' : 'image/jpeg',
+      data: await readFile(path),
+    };
   });
 
   win.webContents.on('did-finish-load', () => player.resendView());
