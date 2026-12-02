@@ -17,7 +17,8 @@ const track = (tags: Partial<TrackRow>): TrackRow => ({
   genre: null,
   durationMs: 1000,
   format: 'flac',
-  folder: 'D:\\Music',
+  root: 'D:\\Music',
+  folder: '',
   ...tags,
 });
 
@@ -40,7 +41,7 @@ const library = [
     albumArtist: 'Various Artists',
     album: 'Blue',
     genre: 'Jazz',
-    folder: 'D:\\Music\\VA',
+    folder: 'VA',
   }),
   track({ title: 'Loose', genre: 'Jazz' }),
 ];
@@ -98,17 +99,21 @@ test('an album is one album artist and lists disc, then track number', () => {
 test('search keeps only the groups that still have a match', () => {
   const groups = browse('folders', 'cover');
   expect(groups.map((g) => [g.label, g.sub, g.tracks.length])).toEqual([
-    ['VA', 'D:\\Music', 1],
+    ['VA', 'Music', 1],
   ]);
 });
 
-test('a folder shows its own name, and a drive root its whole path', () => {
+test('a folder shows its own name, and where it sits under its music folder', () => {
   const folders = browser([
-    track({ folder: 'E:\\' }),
-    track({ folder: '/home/me/Music/Live' }),
+    track({ root: 'E:\\', folder: '' }),
+    track({ root: 'E:\\', folder: 'Live/2024' }),
+    track({ root: 'D:\\Music', folder: 'Live/2024' }),
+    track({ root: '/home/me/Music', folder: '' }),
   ])('folders', '');
   expect(folders.map((g) => [g.label, g.sub])).toEqual([
-    ['E:\\', undefined],
-    ['Live', '/home/me/Music'],
+    ['2024', 'Music\\Live'],
+    ['2024', 'E:\\Live'],
+    ['E:', 'E:\\'],
+    ['Music', '/home/me/Music'],
   ]);
 });
