@@ -2,6 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
   analyze,
@@ -16,6 +17,13 @@ const binary = join(import.meta.dirname, '..', 'resources', 'mpv', 'mpv.exe');
 const work = process.argv[2] ?? mkdtempSync(join(tmpdir(), 'tonic-gap-'));
 // the player lets mpv close its output right after the end, which writes the WAV's header
 process.env.TONIC_CLOSE_DELAY_MS = '1';
+
+async function closedWav(path) {
+  const bytes = await readFile(path);
+  if (bytes.readUInt32LE(4) === bytes.length - 8) return bytes;
+  await sleep(10);
+  return closedWav(path);
+}
 
 async function record(files, out) {
   let resolveDone;
@@ -36,9 +44,9 @@ async function record(files, out) {
     0,
   );
   await done;
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  const wav = await closedWav(out);
   player.quit();
-  return analyze(readWav(await readFile(out)));
+  return analyze(readWav(wav));
 }
 
 await makeTone(work);
