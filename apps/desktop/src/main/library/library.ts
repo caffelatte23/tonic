@@ -1,0 +1,300 @@
+import { statSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+
+import {
+  planScan,
+  resolveScan,
+  roots,
+  syncState,
+  tracks,
+  type IndexedTrack,
+  type LibraryOp,
+  type ReadFile,
+  type TrackId,
+} from '@tonic/core';
+import Database from 'better-sqlite3';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+
+import { createHasher, type Hashed } from './hash.ts';
+import { readTags } from './read.ts';
+import { isUnder, walk } from './scan.ts';
+import { watchRoot } from './watch.ts';
+
+import type { LibraryView } from '../../preload/bridge.ts';
+
+type Root = { id: number; path: string };
+
+// resolved at runtime, so it holds both for the TypeScript sources and for the bundled main
+const migrationsFolder = join(
+  dirname(createRequire(import.meta.url).resolve('@tonic/core/package.json')),
+  'drizzle',
+);
+
+const isDir = (path: string) => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+const columns = ({ relPath, size, mtimeMs, format, hash, tags }: ReadFile) => ({
+  relPath,
+  size,
+  mtimeMs,
+  format,
+  hash,
+  ...tags,
+});
+
+/**
+ * The library DB. The only module that writes to it. Every change, from the first scan, the watcher or the
+ * catch-up at startup, goes through `reconcile`: walk, plan, read, resolve, apply in one transaction.
+ */
+export function openLibrary(file: string, onChange: () => void) {
+  const sqlite = new Database(file);
+  sqlite.pragma('journal_mode = WAL');
+  sqlite.pragma('foreign_keys = ON');
+  const db = drizzle(sqlite);
+  migrate(db, { migrationsFolder });
+
+  const hasher = createHasher();
+  const unwatch = new Map<number, () => void>();
+  /** Files that could not be hashed this session; a scan that changes anything gives them another try. */
+  const unhashable = new Set<TrackId>();
+  let closed = false;
+  let hashRun: Promise<void> | undefined;
+  // scans run one at a time: two scans planned from the same DB state would both add a new file
+  let queue = Promise.resolve();
+  const serialize = (task: () => Promise<void>) => {
+    const run = queue.then(task);
+    queue = run.catch((error: unknown) =>
+      console.error('[library] scan failed:', error),
+    );
+    return run;
+  };
+
+  const nextSeq = () =>
+    db
+      .update(syncState)
+      .set({ seq: sql`${syncState.seq} + 1` })
+      .returning({ seq: syncState.seq })
+      .get().seq;
+
+  function apply(rootId: number, ops: LibraryOp[]) {
+    db.transaction(() => {
+      for (const op of ops) {
+        const where = op.type === 'add' ? undefined : eq(tracks.id, op.id);
+        switch (op.type) {
+          case 'add':
+            db.insert(tracks)
+              .values({
+                rootId,
+                ...columns(op.file),
+                seq: op.file.hash ? nextSeq() : undefined,
+              })
+              .run();
+            break;
+          case 'update':
+            // the old hash no longer describes the file; seq advances when the new one lands
+            db.update(tracks).set(columns(op.file)).where(where).run();
+            break;
+          case 'move':
+            db.update(tracks)
+              .set({ ...op.file, seq: nextSeq() })
+              .where(where)
+              .run();
+            break;
+          case 'remove':
+            db.update(tracks)
+              .set({ removedAt: Date.now(), seq: nextSeq() })
+              .where(where)
+              .run();
+            break;
+        }
+      }
+    });
+  }
+
+  /** Records a hash only if the row still describes the file that was hashed. */
+  function landHash(id: TrackId, { hash, size, mtimeMs }: Hashed) {
+    return db.transaction(() => {
+      const current = and(
+        eq(tracks.id, id),
+        isNull(tracks.hash),
+        isNull(tracks.removedAt),
+        eq(tracks.size, size),
+        eq(tracks.mtimeMs, mtimeMs),
+      );
+      if (!db.select({ id: tracks.id }).from(tracks).where(current).get())
+        return false;
+      db.update(tracks).set({ hash, seq: nextSeq() }).where(current).run();
+      return true;
+    });
+  }
+
+  /** Starts the background hashing, unless it runs already; it rereads the pending rows until none is left. */
+  function fillHashes() {
+    hashRun ??= hashPending().finally(() => {
+      hashRun = undefined;
+    });
+    return hashRun;
+  }
+
+  async function hashPending() {
+    for (;;) {
+      const pending = db
+        .select({ id: tracks.id, root: roots.path, relPath: tracks.relPath })
+        .from(tracks)
+        .innerJoin(roots, eq(roots.id, tracks.rootId))
+        .where(and(isNull(tracks.hash), isNull(tracks.removedAt)))
+        .orderBy(asc(tracks.id))
+        .all()
+        .filter((track) => !unhashable.has(track.id));
+      if (pending.length === 0) return;
+      for (const { id, root, relPath } of pending) {
+        if (closed) return;
+        if (!isDir(root)) {
+          unhashable.add(id);
+          continue;
+        }
+        // oxlint-disable-next-line react-doctor/async-await-in-loop -- one file at a time, see createHasher
+        const hashed = await hasher.hash(join(root, relPath));
+        if (!hashed || !landHash(id, hashed)) unhashable.add(id);
+      }
+    }
+  }
+
+  async function reconcile(root: Root, dirs: string[]) {
+    // an unplugged drive looks like a folder whose songs were all deleted: do nothing instead
+    if (!isDir(root.path)) return;
+    // also re-attaches the watch on a drive that came back
+    if (!unwatch.has(root.id)) watch(root);
+    const { files, skipped } = await walk(root.path, dirs);
+    const indexed: IndexedTrack[] = db
+      .select({
+        id: tracks.id,
+        relPath: tracks.relPath,
+        size: tracks.size,
+        mtimeMs: tracks.mtimeMs,
+        hash: tracks.hash,
+      })
+      .from(tracks)
+      .where(and(eq(tracks.rootId, root.id), isNull(tracks.removedAt)))
+      .all()
+      .filter(
+        (track) =>
+          isUnder(track.relPath, dirs) && !isUnder(track.relPath, skipped),
+      );
+    const plan = planScan(indexed, files);
+    const read: ReadFile[] = [];
+    for (const scanned of plan.toRead) {
+      // oxlint-disable-next-line react-doctor/async-await-in-loop -- reading in parallel only adds seeks on a hard disk
+      const file = await readTags(root.path, scanned);
+      if (!file) continue;
+      if (plan.toHash.has(file.relPath)) {
+        // oxlint-disable-next-line react-doctor/async-await-in-loop -- same disk as above
+        const hashed = await hasher.hash(join(root.path, file.relPath));
+        if (hashed?.size === file.size && hashed.mtimeMs === file.mtimeMs)
+          file.hash = hashed.hash;
+      }
+      read.push(file);
+    }
+    const ops = resolveScan(indexed, read, plan.missing);
+    // the drive may have gone while this scan was reading
+    if (ops.length === 0 || closed || !isDir(root.path)) return;
+    apply(root.id, ops);
+    unhashable.clear();
+    onChange();
+    void fillHashes();
+  }
+
+  function watch(root: Root) {
+    const stop = watchRoot(
+      root.path,
+      (dirs) => void serialize(() => reconcile(root, dirs)),
+      () => unwatch.delete(root.id),
+    );
+    if (stop) unwatch.set(root.id, stop);
+  }
+
+  // catch up with whatever changed while the app was closed; this also starts the watches
+  for (const root of db.select().from(roots).all()) {
+    void serialize(() => reconcile(root, ['']));
+  }
+  void fillHashes();
+
+  return {
+    /** Adds a folder and scans it. Resolves with an error message, or null once the songs are in. */
+    async addRoot(path: string): Promise<string | null> {
+      const target = resolve(path);
+      const all = db.select().from(roots).all();
+      const same = all.find((root) => relative(root.path, target) === '');
+      if (same) {
+        await serialize(() => reconcile(same, ['']));
+        return null;
+      }
+      const inside = (a: string, b: string) => {
+        const rel = relative(a, b);
+        return !rel.startsWith('..') && !isAbsolute(rel);
+      };
+      const overlap = all.find(
+        (root) => inside(root.path, target) || inside(target, root.path),
+      );
+      if (overlap) return `${overlap.path} と重なるフォルダは追加できません`;
+      const root = db.insert(roots).values({ path: target }).returning().get();
+      await serialize(() => reconcile(root, ['']));
+      return null;
+    },
+
+    view(): LibraryView {
+      return {
+        roots: db
+          .select({ path: roots.path })
+          .from(roots)
+          .orderBy(asc(roots.path))
+          .all()
+          .map((root) => root.path),
+        tracks: db
+          .select({
+            id: tracks.id,
+            title: tracks.title,
+            artist: tracks.artist,
+            album: tracks.album,
+            trackNo: tracks.trackNo,
+            durationMs: tracks.durationMs,
+            format: tracks.format,
+          })
+          .from(tracks)
+          .where(isNull(tracks.removedAt))
+          .orderBy(
+            sql`coalesce(${tracks.albumArtist}, ${tracks.artist}, '')`,
+            asc(tracks.album),
+            asc(tracks.discNo),
+            asc(tracks.trackNo),
+            asc(tracks.title),
+          )
+          .all(),
+      };
+    },
+
+    /** Resolves once queued scans finish and every reachable file has a hash. For tests and perf runs. */
+    async settled() {
+      await queue;
+      await hashRun;
+    },
+
+    async close() {
+      closed = true;
+      for (const stop of unwatch.values()) stop();
+      await queue;
+      await hasher.close();
+      sqlite.close();
+    },
+  };
+}
+
+export type Library = ReturnType<typeof openLibrary>;

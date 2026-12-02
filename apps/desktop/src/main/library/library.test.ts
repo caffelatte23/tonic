@@ -1,0 +1,177 @@
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  unlinkSync,
+  utimesSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import Database from 'better-sqlite3';
+import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
+
+import {
+  fixtureTrack,
+  makeFixtureLibrary,
+} from '../../../scripts/make-fixture-library.ts';
+import { openLibrary, type Library } from './library.ts';
+
+type Row = {
+  id: number;
+  relPath: string;
+  title: string;
+  hash: string | null;
+  seq: number;
+  removedAt: number | null;
+};
+
+const work = mkdtempSync(join(tmpdir(), 'tonic-library-'));
+const music = join(work, 'music');
+const dbFile = join(work, 'library.db');
+// tracks 0-5: one album; 0-2 are MP3, M4A and Opus, 3-5 FLAC
+const paths = Array.from({ length: 6 }, (_, i) => fixtureTrack(i).relPath);
+
+let library: Library | undefined;
+
+beforeAll(async () => {
+  await makeFixtureLibrary(music, { count: 6, seconds: 2 });
+}, 60_000);
+
+afterEach(async () => {
+  await library?.close();
+  library = undefined;
+});
+
+afterAll(() => rmSync(work, { recursive: true, force: true }));
+
+async function open() {
+  library = openLibrary(dbFile, () => {});
+  await library.settled();
+  return library;
+}
+
+/** Scans the folder again and waits for the hashes, as a rescan from the UI would. */
+async function rescan() {
+  await library!.addRoot(music);
+  await library!.settled();
+}
+
+function rows() {
+  const db = new Database(dbFile, { readonly: true });
+  try {
+    return {
+      seq: (db.prepare('select seq from sync_state').get() as { seq: number })
+        .seq,
+      tracks: db
+        .prepare(
+          'select id, relPath, title, hash, seq, removedAt from tracks order by id',
+        )
+        .all() as Row[],
+    };
+  } finally {
+    db.close();
+  }
+}
+
+const live = (state = rows()) =>
+  state.tracks.filter((track) => track.removedAt === null);
+const byPath = (relPath: string, state = rows()) =>
+  live(state).find((track) => track.relPath === relPath)!;
+
+test('the first scan lists every song, then hashes each one once', async () => {
+  const lib = await open();
+  expect(await lib.addRoot(music)).toBe(null);
+  expect(
+    lib
+      .view()
+      .tracks.map((t) => t.title)
+      .toSorted(),
+  ).toEqual(paths.map((_, i) => `Song ${i + 1}`).toSorted());
+  await lib.settled();
+  const state = rows();
+  expect(live(state)).toHaveLength(6);
+  expect(live(state).every((track) => track.hash?.length === 64)).toBe(true);
+  // one seq per hash that landed, nothing else
+  expect(state.seq).toBe(6);
+  expect(new Set(live(state).map((track) => track.seq))).toEqual(
+    new Set([1, 2, 3, 4, 5, 6]),
+  );
+});
+
+test('scanning the same folder again, or restarting, changes nothing', async () => {
+  const before = rows();
+  await open();
+  await rescan();
+  expect(rows()).toEqual(before);
+});
+
+test('a content change keeps the id and bumps seq by exactly one when the hash lands', async () => {
+  const before = rows();
+  const target = byPath(paths[3]!, before);
+  // another song's bytes under this path, as a tag editor rewriting the file would leave it
+  copyFileSync(join(music, paths[4]!), join(music, paths[3]!));
+  utimesSync(join(music, paths[3]!), new Date(), new Date());
+  await open();
+  await rescan();
+  const after = rows();
+  const changed = byPath(paths[3]!, after);
+  expect(changed).toMatchObject({ id: target.id, title: 'Song 5' });
+  expect(changed.hash).toBe(byPath(paths[4]!, after).hash);
+  expect(after.seq).toBe(before.seq + 1);
+  expect(changed.seq).toBe(after.seq);
+});
+
+test('a missing root removes nothing, at rescan or at startup', async () => {
+  const before = rows();
+  renameSync(music, `${music}-unplugged`);
+  try {
+    await open();
+    await rescan();
+    expect(library!.view().tracks).toHaveLength(6);
+    expect(rows()).toEqual(before);
+  } finally {
+    await library?.close();
+    library = undefined;
+    renameSync(`${music}-unplugged`, music);
+  }
+});
+
+test('a moved file keeps its id and bumps seq by one', async () => {
+  const before = rows();
+  const moved = byPath(paths[5]!, before);
+  mkdirSync(join(music, 'Moved'));
+  renameSync(join(music, paths[5]!), join(music, 'Moved/song.flac'));
+  await open();
+  await rescan();
+  const after = rows();
+  expect(byPath('Moved/song.flac', after)).toMatchObject({
+    id: moved.id,
+    hash: moved.hash,
+    seq: before.seq + 1,
+  });
+  expect(after.tracks).toHaveLength(before.tracks.length);
+  expect(after.seq).toBe(before.seq + 1);
+});
+
+test('a deleted file becomes a tombstone and bumps seq by one', async () => {
+  const before = rows();
+  const deleted = byPath(paths[0]!, before);
+  unlinkSync(join(music, paths[0]!));
+  await open();
+  await rescan();
+  const after = rows();
+  const tombstone = after.tracks.find((track) => track.id === deleted.id)!;
+  expect(tombstone.removedAt).not.toBe(null);
+  expect(tombstone.seq).toBe(before.seq + 1);
+  expect(after.seq).toBe(before.seq + 1);
+  expect(library!.view().tracks).toHaveLength(5);
+});
+
+test('a folder inside an added one is refused', async () => {
+  const lib = await open();
+  expect(await lib.addRoot(join(music, 'Moved'))).toMatch(/重なる/);
+  expect(await lib.addRoot(work)).toMatch(/重なる/);
+});
