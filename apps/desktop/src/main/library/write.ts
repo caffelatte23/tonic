@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { copyFile, rename, rm } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -110,7 +111,8 @@ async function replace(from: string, to: string) {
  * (and everything else as before) renames it over the song. On any failure the song is left as it was.
  */
 export async function writeTags(path: string, edit: TagEdit) {
-  const tmp = `${path}.tonic-tmp`;
+  // short whatever the song is called; the scan skips names starting with ".", and .tmp is no audio
+  const tmp = join(dirname(path), `.tonic-${randomUUID()}.tmp`);
   const name = basename(path);
   try {
     const want = expected(await parseFile(path), edit, name);

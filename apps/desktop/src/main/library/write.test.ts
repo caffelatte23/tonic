@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -235,6 +236,16 @@ describe('an MP3 keeps the kinds of tag it had', () => {
         native[type]!.find(({ id }) => /^(TALB|album)$/i.test(id))?.value,
       ).toBe('New');
   });
+});
+
+test('a song whose name is as long as a name can be', async () => {
+  const { dir, path } = copyOf(formats[3]!.relPath);
+  const long = join(dir, `${'a'.repeat(250)}.flac`);
+  renameSync(path, long);
+
+  await writeTags(long, { album: 'X' });
+  expect((await parseFile(long)).common.album).toBe('X');
+  expect(readdirSync(dir)).toEqual([long.slice(dir.length + 1)]);
 });
 
 describe('a write that fails leaves the original byte for byte, and no temp file', () => {
