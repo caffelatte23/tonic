@@ -58,10 +58,6 @@ void app.whenReady().then(() => {
   );
   app.on('will-quit', () => void library.close());
   ipcMain.handle('library:get', () => library.view());
-  ipcMain.handle('library:edit-tags', (_event, ids: unknown, edit: unknown) => {
-    const parsed = parseTagEdit(ids, edit);
-    return library.editTags(parsed.ids, parsed.edit);
-  });
 
   // mpv's output alone does not keep Windows awake (powercfg /requests lists nothing while it plays)
   let awake: number | null = null;
@@ -108,6 +104,15 @@ void app.whenReady().then(() => {
   });
   ipcMain.handle('player:next', () => player.next());
   ipcMain.handle('player:prev', () => player.prev());
+
+  ipcMain.handle(
+    'library:edit-tags',
+    async (_event, ids: unknown, edit: unknown) => {
+      const parsed = parseTagEdit(ids, edit);
+      await player.release(parsed.ids);
+      return library.editTags(parsed.ids, parsed.edit);
+    },
+  );
 
   const scheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
   const win = new BrowserWindow({

@@ -347,14 +347,17 @@ export function createPlayer({ binary, pathOf, onView, args }: Options) {
   }
 
   let chain = Promise.resolve();
-  function dispatch(event: QueueEvent) {
+  function enqueue(task: (m: Mpv) => Promise<void>) {
     chain = chain
       .then(async () => {
         const m = await runningMpv();
-        if (m) await step(m, event);
+        if (m) await task(m);
       })
       .catch((error: unknown) => console.error('[player]', error));
     return chain;
+  }
+  function dispatch(event: QueueEvent) {
+    return enqueue((m) => step(m, event));
   }
 
   void runningMpv();
@@ -369,6 +372,26 @@ export function createPlayer({ binary, pathOf, onView, args }: Options) {
     next: () => dispatch({ type: 'next' }),
     prev: () => dispatch({ type: 'prev' }),
     resendView: push,
+
+    /**
+     * Has mpv let go of any of `ids` it keeps open while paused or stopped at the end, so the files can be
+     * replaced; the bar keeps the song and its place, and play reloads it there. A song that is playing stays open.
+     */
+    release: (ids: readonly TrackId[]) =>
+      enqueue(async (m) => {
+        if (
+          state.kind !== 'ended' &&
+          !(state.kind === 'playing' && view.paused)
+        )
+          return;
+        const { list, current, next } = state;
+        if (
+          [current, next].some(
+            (slot) => slot && ids.includes(list[slot.index]!),
+          )
+        )
+          await step(m, { type: 'close', atMs: view.positionMs });
+      }),
 
     async recover() {
       if (mpv || quitting) return;
