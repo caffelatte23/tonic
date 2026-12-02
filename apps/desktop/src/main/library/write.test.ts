@@ -205,6 +205,38 @@ describe.each(formats)('$ext with track 3 of 12', ({ ext }) => {
   });
 });
 
+describe('an MP3 keeps the kinds of tag it had', () => {
+  const noId3v2 = ['-map', '0:a', '-c', 'copy', '-id3v2_version', '0'];
+  test.each([
+    ['ID3v2', ['-map', '0:a', '-c', 'copy'], ['ID3v2.4']],
+    [
+      'ID3v2 and ID3v1',
+      ['-map', '0:a', '-c', 'copy', '-write_id3v1', '1'],
+      ['ID3v2.4', 'ID3v1'],
+    ],
+    ['APEv2', noId3v2, ['APEv2']],
+    ['no tag at all, which gets ID3v2', noId3v2, ['ID3v2.3']],
+  ] as const)('%s', async (kind, args, after) => {
+    const { path } = await remux('mp3', [...args]);
+    if (kind === 'APEv2') {
+      const { File, TagTypes } = await import('node-taglib-sharp');
+      const file = File.createFromPath(path);
+      file.removeTags(file.tagTypes);
+      file.getTag(TagTypes.Ape, true).title = 'Song';
+      file.save();
+      file.dispose();
+    }
+
+    await writeTags(path, { album: 'New' });
+    const { format, native } = await parseFile(path);
+    expect(format.tagTypes).toEqual(after);
+    for (const type of after)
+      expect(
+        native[type]!.find(({ id }) => /^(TALB|album)$/i.test(id))?.value,
+      ).toBe('New');
+  });
+});
+
 describe('a write that fails leaves the original byte for byte, and no temp file', () => {
   test.each([
     ['the file is in use and cannot be replaced', 'rename', /使用中/],
