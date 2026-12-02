@@ -22,7 +22,17 @@ const mpvArgs = [
   '--load-scripts=no',
   '--prefetch-playlist=yes',
   '--gapless-audio=yes',
+  // the last song stays loaded, paused at its end, so the sound device stays open for the next play
+  '--keep-open=yes',
 ];
+
+/**
+ * How long a paused or finished song keeps the sound device open. Opening it again costs about 300 ms in
+ * WASAPI's IAudioClient::Initialize, so a play within this time starts at once; after it, mpv lets go of
+ * the device so the PC can sleep. TONIC_CLOSE_DELAY_MS is for tests.
+ */
+const closeDelayMs = () =>
+  Number(process.env.TONIC_CLOSE_DELAY_MS) || 5 * 60_000;
 
 type MpvMessage = {
   event?: string;
@@ -134,7 +144,7 @@ async function startMpv(
       }),
   };
   await Promise.all(
-    ['pause', 'duration', 'time-pos'].map((name, i) =>
+    ['pause', 'duration', 'time-pos', 'eof-reached'].map((name, i) =>
       mpv.command('observe_property', i + 1, name),
     ),
   );
@@ -173,7 +183,14 @@ export function createPlayer({ binary, pathOf, onView, args = [] }: Options) {
     clearTimeout(timer);
     timer = undefined;
     lastPush = performance.now();
-    onView({ ...view, trackId: currentTrack(state) });
+    onView({
+      ...view,
+      // mpv holds nothing then: the bar shows the song paused where play will load it
+      ...(state.kind === 'closed'
+        ? { paused: true, positionMs: state.atMs }
+        : {}),
+      trackId: currentTrack(state),
+    });
   };
   // the position changes with every audio buffer; the bar needs about four a second
   const pushSoon = () => {
@@ -216,13 +233,20 @@ export function createPlayer({ binary, pathOf, onView, args = [] }: Options) {
         }
         return;
       case 'property-change':
+        // unavailable while nothing is loaded: the bar keeps the last song's times
+        if (message.data === undefined || message.data === null) return;
+        if (message.name === 'eof-reached')
+          return void (message.data === true && dispatch({ type: 'eof' }));
         if (message.name === 'time-pos') {
-          view.positionMs = Math.round(Number(message.data ?? 0) * 1000);
+          view.positionMs = Math.round(Number(message.data) * 1000);
           return pushSoon();
         }
-        if (message.name === 'pause') view.paused = message.data === true;
+        if (message.name === 'pause') {
+          view.paused = message.data === true;
+          armClose();
+        }
         if (message.name === 'duration')
-          view.durationMs = Math.round(Number(message.data ?? 0) * 1000);
+          view.durationMs = Math.round(Number(message.data) * 1000);
         return push();
     }
   }
@@ -235,6 +259,17 @@ export function createPlayer({ binary, pathOf, onView, args = [] }: Options) {
     if (quitting) return;
     view.error = 'mpv が止まりました';
     push();
+  }
+
+  let closeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Paused, or stopped at the end (which mpv shows as paused): let mpv close the sound device after the delay. */
+  function armClose() {
+    clearTimeout(closeTimer);
+    if (view.paused && (state.kind === 'playing' || state.kind === 'ended'))
+      closeTimer = setTimeout(
+        () => void dispatch({ type: 'close', atMs: view.positionMs }),
+        closeDelayMs(),
+      );
   }
 
   /** The running mpv, started on first use and again after it stopped; a new mpv starts from an empty queue. */
@@ -255,7 +290,8 @@ export function createPlayer({ binary, pathOf, onView, args = [] }: Options) {
           () => started && gone(started),
         );
         mpv = started;
-        state = idle;
+        // a new mpv holds nothing: the song waits where it was, for play to load it again
+        [state] = reduce(state, { type: 'close', atMs: view.positionMs });
         view.error = null;
         push();
         return mpv;
@@ -272,12 +308,14 @@ export function createPlayer({ binary, pathOf, onView, args = [] }: Options) {
 
   async function step(m: Mpv, event: QueueEvent): Promise<void> {
     const before = currentTrack(state);
+    // the song plays on from where the bar showed it
+    if (state.kind === 'closed') view.positionMs = state.atMs;
     const [next, commands] = reduce(state, event);
     state = next;
     if (currentTrack(state) !== before) {
       view.positionMs = event.type === 'play' ? (event.startMs ?? 0) : 0;
       push();
-    }
+    } else if (state.kind === 'closed') push();
     for (const command of commands) {
       switch (command.type) {
         case 'load': {
@@ -314,8 +352,14 @@ export function createPlayer({ binary, pathOf, onView, args = [] }: Options) {
           // oxlint-disable-next-line react-doctor/async-await-in-loop -- in order, as above
           await m.command('seek', command.ms / 1000, 'absolute');
           break;
+        case 'stop':
+          // oxlint-disable-next-line react-doctor/async-await-in-loop -- in order, as above
+          await m.command('stop');
+          break;
       }
     }
+    // any play, seek or song change starts the wait again, or ends it
+    armClose();
   }
 
   // one event at a time, its commands and their replies included, so a reply is never reduced after a later event
@@ -345,27 +389,20 @@ export function createPlayer({ binary, pathOf, onView, args = [] }: Options) {
     /** Sends the current view again, to a window that just loaded. */
     push,
 
-    /** After sleep: if mpv or its pipe is gone, starts a new one and reloads the song where it was. */
+    /** After sleep: if mpv or its pipe is gone, starts a new one, and plays the song on from where it was if it was playing. */
     async recover() {
       if (mpv || quitting) return;
-      if (state.kind === 'idle') return void (await ensure());
-      const { list, current } = state;
-      const { positionMs, paused } = view;
-      await dispatch({
-        type: 'play',
-        ids: list,
-        index: current.index,
-        startMs: positionMs,
-      });
-      // narrowed to null above, but dispatch started a new mpv
-      if (paused)
-        await (mpv as Mpv | null)?.command('set_property', 'pause', true);
+      const playing =
+        (state.kind === 'starting' || state.kind === 'playing') && !view.paused;
+      await ensure();
+      if (playing) await dispatch({ type: 'toggle' });
     },
 
     /** Stops mpv with the app. Synchronous, so it runs to the end inside `will-quit`. */
     quit() {
       quitting = true;
       clearTimeout(timer);
+      clearTimeout(closeTimer);
       mpv?.proc.kill();
     },
   };

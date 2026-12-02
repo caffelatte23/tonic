@@ -20,6 +20,8 @@ import { createPlayer } from '../src/main/player/player.ts';
 
 const binary = join(import.meta.dirname, '..', 'resources', 'mpv', 'mpv.exe');
 const work = process.argv[2] ?? mkdtempSync(join(tmpdir(), 'tonic-gap-'));
+// the player lets mpv close its output right after the end, which writes the WAV's header
+process.env.TONIC_CLOSE_DELAY_MS = '1';
 
 /** Plays `files` in order through the player and returns what mpv wrote. */
 async function record(files, out) {
@@ -32,8 +34,9 @@ async function record(files, out) {
     args: ['--ao=pcm', `--ao-pcm-file=${out}`],
     onView: (view) => {
       if (view.error) console.error(view.error);
-      if (view.trackId !== null) started = true;
-      else if (started) resolveDone();
+      // the last song stops paused at its end, or the queue empties when a file fails
+      if (started && (view.paused || view.trackId === null)) resolveDone();
+      else if (view.trackId !== null) started = true;
     },
   });
   await player.play(
@@ -41,7 +44,7 @@ async function record(files, out) {
     0,
   );
   await done;
-  // the last buffers reach the file just after mpv reports idle
+  // the close delay, then mpv closes the output and writes the last buffers
   await new Promise((resolve) => setTimeout(resolve, 300));
   player.quit();
   return analyze(readWav(await readFile(out)));

@@ -114,7 +114,7 @@ test('double-clicking a song plays it, the album rolls on, and quitting leaves n
   expect(mpvPids().filter((pid) => ours.includes(pid))).toEqual([]);
 });
 
-test('after mpv dies, a resume from sleep starts it again and reloads the song', async () => {
+test('after mpv dies, a resume from sleep starts it again and the song plays on from where it was', async () => {
   const before = mpvPids();
   const page = await launch();
   await page.getByRole('cell', { name: 'Song 3' }).dblclick();
@@ -174,4 +174,33 @@ test('double-click to playback start (perf)', async () => {
     `[perf] dblclick to playback-restart (ao=${process.env.TONIC_MPV_AO ?? 'null'}): ${runs.map((ms) => ms.toFixed(1)).join(', ')} ms; median ${median.toFixed(1)} ms`,
   );
   expect(median).toBeLessThan(300);
+});
+
+test('the last song stops at its end, and plays again after the close delay let mpv go of it', async () => {
+  process.env.TONIC_CLOSE_DELAY_MS = '2000';
+  const page = await launch().finally(
+    () => delete process.env.TONIC_CLOSE_DELAY_MS,
+  );
+  await page.getByRole('cell', { name: 'Song 3' }).dblclick();
+  await expect
+    .poll(() => page.getByRole('button', { name: '一時停止' }).count())
+    .toBe(1);
+
+  // three seconds later it is paused at its end, still in the bar
+  await expect
+    .poll(() => page.getByRole('button', { name: '再生' }).count(), {
+      timeout: 6000,
+    })
+    .toBe(1);
+  expect(await bar(page).getByText('Song 3').count()).toBe(1);
+  expect(await elapsedMs(page)).toBeGreaterThanOrEqual(2000);
+
+  // the close delay unloads it: it waits at the start for play
+  await expect.poll(() => elapsedMs(page), { timeout: 5000 }).toBe(0);
+  expect(await bar(page).getByText('Song 3').count()).toBe(1);
+  await page.getByRole('button', { name: '再生' }).click();
+  await expect
+    .poll(() => elapsedMs(page), { timeout: 5000 })
+    .toBeGreaterThan(0);
+  expect(await bar(page).getByText('Song 3').count()).toBe(1);
 });
