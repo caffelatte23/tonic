@@ -1,4 +1,5 @@
 import { nativeTheme, resolveTheme } from '@tonic/tokens';
+import { NavigationBar } from 'expo-navigation-bar';
 import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
 import { NativeTabs } from 'expo-router/native-tabs';
 import Storage from 'expo-sqlite/kv-store';
@@ -50,6 +51,7 @@ export default function RootLayout() {
     <AppThemeContext value={appTheme}>
       <ThemeProvider value={navigationTheme}>
         <StatusBar style={dark ? 'light' : 'dark'} />
+        <NavigationBar style={dark ? 'light' : 'dark'} />
         <NativeTabs
           backgroundColor={colors.bar}
           indicatorColor={colors.selected}
