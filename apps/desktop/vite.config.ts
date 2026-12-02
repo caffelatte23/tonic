@@ -2,16 +2,12 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import electron from 'vite-plugin-electron/simple';
 
-import pkg from './package.json' with { type: 'json' };
-
-// The plugin only externalizes electron and node builtins. Runtime npm packages
-// (better-sqlite3 and other native modules) must load from node_modules, while
-// workspace packages are TypeScript source and have to be bundled.
-const runtimeDeps = Object.entries(pkg.dependencies)
-  .filter(([, version]) => !version.startsWith('workspace:'))
-  .map(([name]) => name);
+// The plugin only externalizes electron and node builtins. Native modules must load
+// from node_modules; everything else is bundled, because loading drizzle-orm and
+// music-metadata as hundreds of separate ESM files cost about 1 s at startup.
+const nativeDeps = ['better-sqlite3'];
 const external = (id: string) =>
-  runtimeDeps.some((name) => id === name || id.startsWith(`${name}/`));
+  nativeDeps.some((name) => id === name || id.startsWith(`${name}/`));
 
 export default defineConfig({
   // the built renderer is loaded from file://, so asset URLs must be relative
