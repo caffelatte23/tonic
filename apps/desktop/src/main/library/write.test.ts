@@ -132,6 +132,60 @@ describe.each(formats)('$ext', ({ relPath }) => {
   });
 });
 
+/** A copy of a fixture song with whatever ffmpeg `args` add: pictures, tags the fixture library does not have. */
+async function remux(ext: string, args: string[]) {
+  const { dir, path } = copyOf(formats.find((f) => f.ext === ext)!.relPath);
+  const out = join(dir, `out.${ext}`);
+  await run(ffmpeg as unknown as string, [
+    ...['-v', 'error', '-i', path, ...args, out],
+  ]);
+  rmSync(path);
+  return { dir, path: out };
+}
+
+const back = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mNgYGAAAAAEAAEnNCcKAAAAAElFTkSuQmCC',
+  'base64',
+);
+const pictures = (meta: Awaited<ReturnType<typeof parseFile>>) =>
+  (meta.common.picture ?? []).map(({ type, data }) => [
+    type,
+    Buffer.from(data).toString('base64'),
+  ]);
+
+describe.each([
+  ['mp3', ['-id3v2_version', '3']],
+  ['flac', []],
+])('%s with a front and a back cover', (ext, extra) => {
+  test('a new cover replaces only the front one, and removing it keeps the back one', async () => {
+    writeFileSync(join(work, 'front.png'), png);
+    writeFileSync(join(work, 'back.png'), back);
+    const { path } = await remux(ext, [
+      ...['-i', join(work, 'front.png'), '-i', join(work, 'back.png')],
+      ...['-map', '0:a', '-map', '1', '-map', '2', '-c', 'copy'],
+      ...['-disposition:v', 'attached_pic'],
+      ...['-metadata:s:v:0', 'comment=Cover (front)'],
+      ...['-metadata:s:v:1', 'comment=Cover (back)', ...extra],
+    ]);
+    expect(pictures(await parseFile(path))).toEqual([
+      ['Cover (front)', png.toString('base64')],
+      ['Cover (back)', back.toString('base64')],
+    ]);
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+
+    await writeTags(path, { cover: { mime: 'image/jpeg', data: jpeg } });
+    expect(pictures(await parseFile(path))).toEqual([
+      ['Cover (front)', jpeg.toString('base64')],
+      ['Cover (back)', back.toString('base64')],
+    ]);
+
+    await writeTags(path, { cover: null });
+    expect(pictures(await parseFile(path))).toEqual([
+      ['Cover (back)', back.toString('base64')],
+    ]);
+  });
+});
+
 describe('a write that fails leaves the original byte for byte, and no temp file', () => {
   test.each([
     ['the file is in use and cannot be replaced', 'rename', /使用中/],
