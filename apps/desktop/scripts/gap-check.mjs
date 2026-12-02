@@ -18,11 +18,13 @@ const work = process.argv[2] ?? mkdtempSync(join(tmpdir(), 'tonic-gap-'));
 // the player lets mpv close its output right after the end, which writes the WAV's header
 process.env.TONIC_CLOSE_DELAY_MS = '1';
 
-async function closedWav(path) {
+async function closedWav(path, deadline = performance.now() + 10_000) {
   const bytes = await readFile(path);
   if (bytes.readUInt32LE(4) === bytes.length - 8) return bytes;
+  if (performance.now() > deadline)
+    throw new Error(`mpv never finished writing ${path}`);
   await sleep(10);
-  return closedWav(path);
+  return closedWav(path, deadline);
 }
 
 async function record(files, out) {
