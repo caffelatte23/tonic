@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { join } from 'node:path';
 
 import {
   isThemePreference,
@@ -18,7 +18,7 @@ import {
 } from 'electron';
 
 import { openLibrary } from './library/library.ts';
-import { parseTagEdit } from './library/write.ts';
+import { coverOf, parseTagEdit } from './library/write.ts';
 import { createPlayer } from './player/player.ts';
 import { loadSettings, saveSettings } from './settings.ts';
 
@@ -137,19 +137,23 @@ void app.whenReady().then(() => {
     return picked.canceled || !path ? null : library.addRoot(path);
   });
 
-  ipcMain.handle('library:pick-cover', async (): Promise<Cover | null> => {
-    const picked = await dialog.showOpenDialog(win, {
-      title: 'ジャケットの画像を選ぶ',
-      properties: ['openFile'],
-      filters: [{ name: 'JPEG / PNG', extensions: ['jpg', 'jpeg', 'png'] }],
-    });
-    const [path] = picked.filePaths;
-    if (picked.canceled || !path) return null;
-    return {
-      mime: extname(path).toLowerCase() === '.png' ? 'image/png' : 'image/jpeg',
-      data: await readFile(path),
-    };
-  });
+  ipcMain.handle(
+    'library:pick-cover',
+    async (): Promise<Cover | string | null> => {
+      const picked = await dialog.showOpenDialog(win, {
+        title: 'ジャケットの画像を選ぶ',
+        properties: ['openFile'],
+        filters: [{ name: 'JPEG / PNG', extensions: ['jpg', 'jpeg', 'png'] }],
+      });
+      const [path] = picked.filePaths;
+      if (picked.canceled || !path) return null;
+      try {
+        return coverOf(await readFile(path));
+      } catch (error) {
+        return (error as Error).message;
+      }
+    },
+  );
 
   win.webContents.on('did-finish-load', () => player.resendView());
 

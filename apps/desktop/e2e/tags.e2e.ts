@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,7 +18,9 @@ const appDir = join(import.meta.dirname, '..');
 const executablePath = createRequire(import.meta.url)('electron') as string;
 const work = mkdtempSync(join(tmpdir(), 'tonic-e2e-tags-'));
 const music = join(work, 'music');
+// a PNG named .jpg, and a GIF: the bytes decide, not the name
 const cover = join(work, 'cover.jpg');
+const gif = join(work, 'animated.jpg');
 const screenshotDir = process.env.SCREENSHOT_DIR;
 // songs 1-10 are one album; 11 to 13 are another, and 13 is long enough to edit while it plays
 const edited = Array.from({ length: 10 }, (_, i) => i);
@@ -31,8 +33,9 @@ beforeAll(async () => {
   // a cover the size of a real one, not a few bytes
   execFileSync(ffmpeg as unknown as string, [
     ...['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1000x1000'],
-    ...['-frames:v', '1', '-q:v', '3', cover],
+    ...['-frames:v', '1', '-c:v', 'png', cover],
   ]);
+  writeFileSync(gif, 'GIF89a');
 }, 120_000);
 
 afterAll(async () => {
@@ -50,19 +53,20 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
       TONIC_MPV_AO: process.env.TONIC_MPV_AO ?? 'null',
     },
   });
-  // both pickers are native: the folder one gets the music, the image one the cover
+  // both pickers are native: the folder one gets the music, the image one the GIF first, then the cover
   await app.evaluate(
     ({ dialog }, paths) => {
+      const images = [paths.gif];
       dialog.showOpenDialog = async (...args: unknown[]) => {
         const options = args.at(-1) as Electron.OpenDialogOptions;
         const folder = options.properties?.includes('openDirectory');
         return {
           canceled: false,
-          filePaths: [folder ? paths.music : paths.cover],
+          filePaths: [folder ? paths.music : (images.shift() ?? paths.cover)],
         };
       };
     },
-    { music, cover },
+    { music, cover, gif },
   );
   const page = await app.firstWindow();
   await page.getByRole('button', { name: 'フォルダを追加' }).click();
@@ -91,6 +95,12 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
     album = `E2E Album ${run}`;
     await page.getByRole('button', { name: 'タグを編集' }).click();
     await dialog.getByLabel('アルバム').fill(album);
+    if (run === 1) {
+      await dialog.getByRole('button', { name: '画像を選ぶ…' }).click();
+      await dialog
+        .getByText('ジャケットは JPEG か PNG の画像にしてください')
+        .waitFor();
+    }
     await dialog.getByRole('button', { name: '画像を選ぶ…' }).click();
     await dialog.getByRole('img', { name: '新しいジャケット' }).waitFor();
     if (run === 1 && screenshotDir)
@@ -118,6 +128,7 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
     expect(meta.common.album).toBe(album);
     expect(meta.common.title).toBe(`Song ${i + 1}`);
     expect(meta.common.picture).toHaveLength(1);
+    expect(meta.common.picture![0]!.format).toBe('image/png');
     expect(Buffer.from(meta.common.picture![0]!.data).equals(image)).toBe(true);
   }
 
