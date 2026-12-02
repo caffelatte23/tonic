@@ -125,7 +125,7 @@ void app.whenReady().then(() => {
     return picked.canceled || !path ? null : library.addRoot(path);
   });
 
-  win.webContents.on('did-finish-load', () => player.push());
+  win.webContents.on('did-finish-load', () => player.resendView());
 
   win.once('ready-to-show', () => {
     win.show();

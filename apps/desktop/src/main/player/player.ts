@@ -33,6 +33,8 @@ const mpvArgs = [
 const closeDelayMs = () =>
   Number(process.env.TONIC_CLOSE_DELAY_MS) || 5 * 60_000;
 
+const viewIntervalMs = 250;
+
 type MpvMessage = {
   event?: string;
   request_id?: number;
@@ -186,7 +188,7 @@ export function createPlayer({ binary, pathOf, onView, args }: Options) {
   const pushSoon = () => {
     timer ??= setTimeout(
       push,
-      Math.max(0, 250 - (performance.now() - lastPush)),
+      Math.max(0, viewIntervalMs - (performance.now() - lastPush)),
     );
   };
 
@@ -262,7 +264,7 @@ export function createPlayer({ binary, pathOf, onView, args }: Options) {
       );
   }
 
-  function ensure() {
+  function runningMpv() {
     if (mpv) return Promise.resolve(mpv);
     starting ??= (async () => {
       if (!existsSync(binary)) {
@@ -346,14 +348,14 @@ export function createPlayer({ binary, pathOf, onView, args }: Options) {
   function dispatch(event: QueueEvent) {
     chain = chain
       .then(async () => {
-        const m = await ensure();
+        const m = await runningMpv();
         if (m) await step(m, event);
       })
       .catch((error: unknown) => console.error('[player]', error));
     return chain;
   }
 
-  void ensure();
+  void runningMpv();
 
   return {
     play(ids: readonly TrackId[], index: number) {
@@ -364,13 +366,13 @@ export function createPlayer({ binary, pathOf, onView, args }: Options) {
     seek: (ms: number) => dispatch({ type: 'seek', ms }),
     next: () => dispatch({ type: 'next' }),
     prev: () => dispatch({ type: 'prev' }),
-    push,
+    resendView: push,
 
     async recover() {
       if (mpv || quitting) return;
       const playing =
         (state.kind === 'starting' || state.kind === 'playing') && !view.paused;
-      await ensure();
+      await runningMpv();
       if (playing) await dispatch({ type: 'toggle' });
     },
 
