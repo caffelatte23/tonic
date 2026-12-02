@@ -209,4 +209,14 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   await page.getByRole('button', { name: '再生' }).click();
   await expect.poll(elapsedMs, { timeout: 5000 }).toBeGreaterThan(at);
   expect(await bar.getByText('Song 13').count()).toBe(1);
+
+  // saved the moment it is paused, before mpv has reported the pause, it is let go just the same
+  const failed = await page.evaluate(async () => {
+    const { tracks } = await window.tonic.library();
+    const id = tracks.find((track) => track.title === 'Song 13')!.id;
+    void window.tonic.toggle();
+    return window.tonic.editTags([id], { artist: 'Right After Pause' });
+  });
+  expect(failed).toEqual([]);
+  expect((await parseFile(long)).common.artist).toBe('Right After Pause');
 }, 150_000);
