@@ -11,6 +11,7 @@ import {
   app,
   BrowserWindow,
   dialog,
+  globalShortcut,
   ipcMain,
   nativeTheme,
   powerMonitor,
@@ -145,6 +146,18 @@ void app.whenReady().then(() => {
       return library.editTags(parsed.ids, parsed.edit);
     },
   );
+
+  // the keyboard's media keys, wherever the focus is
+  const mediaKeys = {
+    MediaPlayPause: player.toggle,
+    MediaNextTrack: player.next,
+    MediaPreviousTrack: player.prev,
+  };
+  for (const [key, run] of Object.entries(mediaKeys)) {
+    if (!globalShortcut.register(key, () => void run()))
+      console.warn(`[player] ${key} is held by another app`);
+  }
+  app.on('will-quit', () => globalShortcut.unregisterAll());
 
   const scheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
   const win = new BrowserWindow({
