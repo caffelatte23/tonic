@@ -22,8 +22,13 @@ import { createHasher, type Hashed } from './hash.ts';
 import { readTags } from './read.ts';
 import { isUnder, walk } from './scan.ts';
 import { watchRoot } from './watch.ts';
+import { writeTags } from './write.ts';
 
-import type { LibraryView } from '../../preload/bridge.ts';
+import type {
+  LibraryView,
+  TagEdit,
+  TagEditError,
+} from '../../preload/bridge.ts';
 
 type Root = { id: number; path: string };
 
@@ -293,6 +298,47 @@ export function openLibrary(file: string, onChange: () => void) {
         .where(eq(tracks.id, id))
         .get();
       return row && join(row.root, row.relPath);
+    },
+
+    /**
+     * Writes `edit` into each song's file, then rescans their folders right away, so the list changes
+     * without waiting for the watcher. Queued with the scans, which never see a file halfway replaced.
+     * Resolves with the songs whose files were left as they were.
+     */
+    async editTags(ids: TrackId[], edit: TagEdit): Promise<TagEditError[]> {
+      const errors: TagEditError[] = [];
+      await serialize(async () => {
+        const changed = new Map<number, { root: Root; dirs: Set<string> }>();
+        for (const id of ids) {
+          const row = db
+            .select({ id: roots.id, path: roots.path, relPath: tracks.relPath })
+            .from(tracks)
+            .innerJoin(roots, eq(roots.id, tracks.rootId))
+            .where(and(eq(tracks.id, id), isNull(tracks.removedAt)))
+            .get();
+          if (!row) {
+            errors.push({ id, error: '曲が見つかりません' });
+            continue;
+          }
+          const { relPath, ...root } = row;
+          try {
+            // oxlint-disable-next-line react-doctor/async-await-in-loop -- one file at a time, as the scans read
+            await writeTags(join(root.path, relPath), edit);
+          } catch (error) {
+            errors.push({ id, error: (error as Error).message });
+            continue;
+          }
+          const entry = changed.get(root.id) ?? { root, dirs: new Set() };
+          entry.dirs.add(
+            relPath.slice(0, Math.max(0, relPath.lastIndexOf('/'))),
+          );
+          changed.set(root.id, entry);
+        }
+        for (const { root, dirs } of changed.values())
+          // oxlint-disable-next-line react-doctor/async-await-in-loop -- reconcile runs one root at a time
+          await reconcile(root, [...dirs]);
+      });
+      return errors;
     },
 
     /** Resolves once queued scans finish and every reachable file has a hash. For tests and perf runs. */
