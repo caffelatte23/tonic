@@ -97,15 +97,53 @@ function SongTable({
     () => window.tonic.onPlayer((player) => setPlaying(player.trackId)),
     [],
   );
+  const [selected, setSelected] = useState<ReadonlySet<TrackId>>(new Set());
+  const [anchor, setAnchor] = useState(0);
   const playRow = useCallback(
-    (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
-      if ('key' in event && event.key !== 'Enter') return;
+    (event: MouseEvent<HTMLElement>) =>
       void window.tonic.play(
         tracks.map((track) => track.id),
         Number(event.currentTarget.dataset.index),
-      );
+      ),
+    [tracks],
+  );
+  const onKey = useCallback(
+    (event: KeyboardEvent<HTMLElement>) => {
+      if (event.key === 'Enter')
+        void window.tonic.play(
+          tracks.map((track) => track.id),
+          Number(event.currentTarget.dataset.index),
+        );
+      if (event.key === 'a' && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        setSelected(new Set(tracks.map((track) => track.id)));
+      }
     },
     [tracks],
+  );
+  // click picks one song, Ctrl+click adds or removes one, Shift+click takes the run from the last click
+  const selectRow = useCallback(
+    (event: MouseEvent<HTMLElement>) => {
+      const index = Number(event.currentTarget.dataset.index);
+      const { id } = tracks[index]!;
+      if (event.shiftKey) {
+        const [from, to] = [Math.min(anchor, index), Math.max(anchor, index)];
+        setSelected(new Set(tracks.slice(from, to + 1).map((t) => t.id)));
+        return;
+      }
+      setAnchor(index);
+      if (!event.ctrlKey && !event.metaKey) return setSelected(new Set([id]));
+      setSelected((prev) => {
+        const next = new Set(prev);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      });
+    },
+    [tracks, anchor],
+  );
+  const chosen = useMemo(
+    () => tracks.filter((track) => selected.has(track.id)),
+    [tracks, selected],
   );
   const row = useCallback(
     (track: TrackRow, index: number) => (
@@ -114,15 +152,19 @@ function SongTable({
         data-index={index}
         tabIndex={0}
         aria-current={track.id === playing ? 'true' : undefined}
+        aria-selected={selected.has(track.id)}
+        onClick={selectRow}
         onDoubleClick={playRow}
-        onKeyDown={playRow}
+        onKeyDown={onKey}
         className={cx(
           grid,
           css({
             h: 'rowPc',
             cursor: 'default',
+            userSelect: 'none',
             _hover: { bg: 'surface' },
-            '&[aria-current=true]': { bg: 'selected', color: 'mark' },
+            '&[aria-selected=true]': { bg: 'selected' },
+            '&[aria-current=true]': { color: 'mark' },
           }),
         )}
       >
@@ -133,41 +175,58 @@ function SongTable({
         <td className={data}>{clock(track.durationMs)}</td>
       </tr>
     ),
-    [grid, numbered, playing, playRow],
+    [grid, numbered, playing, selected, selectRow, playRow, onKey],
   );
 
   return (
-    <table
-      aria-label={label}
-      className={css({
-        display: 'grid',
-        gridTemplateRows: '[auto minmax(0, 1fr)]',
-        flex: '1',
-        minH: '[0]',
-      })}
-    >
-      <thead className={cx(gutter, css({ display: 'block' }))}>
-        <tr
-          className={cx(
-            grid,
-            css({ py: '2', color: 'textSub', textStyle: 'label' }),
-          )}
-        >
-          {numbered && <th aria-label='曲番号'>#</th>}
-          <th>タイトル</th>
-          <th>アーティスト</th>
-          <th>アルバム</th>
-          <th>時間</th>
-        </tr>
-      </thead>
-      <WindowedList
-        as='tbody'
-        items={tracks}
-        rowHeight={sizes.rowPc}
-        row={row}
-        className={gutter}
-      />
-    </table>
+    <>
+      <div
+        className={css({
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'flex-end',
+          gap: '3',
+          mb: '2',
+        })}
+      >
+        {chosen.length > 0 && (
+          <span className={cx(sub, css({ textStyle: 'label' }))}>
+            {chosen.length} 曲を選択中
+          </span>
+        )}
+      </div>
+      <table
+        aria-label={label}
+        className={css({
+          display: 'grid',
+          gridTemplateRows: '[auto minmax(0, 1fr)]',
+          flex: '1',
+          minH: '[0]',
+        })}
+      >
+        <thead className={cx(gutter, css({ display: 'block' }))}>
+          <tr
+            className={cx(
+              grid,
+              css({ py: '2', color: 'textSub', textStyle: 'label' }),
+            )}
+          >
+            {numbered && <th aria-label='曲番号'>#</th>}
+            <th>タイトル</th>
+            <th>アーティスト</th>
+            <th>アルバム</th>
+            <th>時間</th>
+          </tr>
+        </thead>
+        <WindowedList
+          as='tbody'
+          items={tracks}
+          rowHeight={sizes.rowPc}
+          row={row}
+          className={gutter}
+        />
+      </table>
+    </>
   );
 }
 
