@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { parsePairingOffer, type PairResponse } from '@tonic/core/sync';
 import { themes, type ThemeName } from '@tonic/tokens';
 import {
   _electron,
@@ -133,4 +134,39 @@ test('a corrupt settings.json falls back to 端末に合わせる', async () => 
   await openSettings(page);
   expect(await isChecked(page, '端末に合わせる')).toBe(true);
   await screenshot(page, '6-corrupt-fallback');
+});
+
+test('a phone pairs through the QR code, and stays paired after a restart', async () => {
+  let page = await launch();
+  await openSettings(page);
+  await page.getByRole('button', { name: 'QRコードを表示' }).click();
+  await page.getByRole('img', { name: 'ペアリング用のQRコード' }).waitFor();
+  await screenshot(page, '7-pairing-qr');
+  // a second code replaces the shown one; the e2e needs its URL, which the image does not expose
+  const { url } = await page.evaluate(() => window.tonic.pairingQr());
+  const offer = parsePairingOffer(url)!;
+  const base = `http://127.0.0.1:${offer.port}/v1`;
+  const paired = await fetch(`${base}/pair`, {
+    method: 'POST',
+    body: JSON.stringify({ code: offer.code, deviceName: 'e2e phone' }),
+  });
+  const { token } = (await paired.json()) as PairResponse;
+  await page.getByText('ペアリング済み：e2e phone').waitFor();
+  await expect
+    .poll(() =>
+      page.getByRole('img', { name: 'ペアリング用のQRコード' }).count(),
+    )
+    .toBe(0);
+  await screenshot(page, '8-paired');
+
+  await app!.close();
+  page = await launch();
+  await openSettings(page);
+  await page.getByText('ペアリング済み：e2e phone').waitFor();
+  const hello = (authorization: string) =>
+    fetch(`${base}/hello`, { headers: { authorization } }).then(
+      (r) => r.status,
+    );
+  await expect.poll(() => hello(`Bearer ${token}`)).toBe(200);
+  expect(await hello('Bearer wrong')).toBe(401);
 });

@@ -32,6 +32,9 @@ export type PlayerView = {
   error: string | null;
 };
 
+/** A one-time pairing code: `url` is what the QR code holds, `svg` draws it. */
+export type PairingQr = { url: string; svg: string; expiresAt: number };
+
 /** What the preload exposes to the renderer as `window.tonic`. */
 export type Bridge = {
   initialTheme: ThemePreference;
@@ -49,6 +52,13 @@ export type Bridge = {
   prev(): Promise<void>;
   /** Calls `listener` with the latest view now (if any) and on every change; returns the unsubscribe. */
   onPlayer(listener: (view: PlayerView) => void): () => void;
+
+  /** Names of the paired phones. */
+  pairedDevices(): Promise<string[]>;
+  /** Issues a new pairing code; the one shown before stops working. */
+  pairingQr(): Promise<PairingQr>;
+  /** Calls `listener` when a phone pairs; returns the unsubscribe. */
+  onPaired(listener: () => void): () => void;
 };
 
 declare global {

@@ -38,4 +38,11 @@ contextBridge.exposeInMainWorld('tonic', {
     viewListeners.add(listener);
     return () => viewListeners.delete(listener);
   },
+  pairedDevices: () => ipcRenderer.invoke('sync:devices'),
+  pairingQr: () => ipcRenderer.invoke('sync:offer'),
+  onPaired(listener) {
+    const handler = () => listener();
+    ipcRenderer.on('sync:paired', handler);
+    return () => ipcRenderer.off('sync:paired', handler);
+  },
 } satisfies Bridge);

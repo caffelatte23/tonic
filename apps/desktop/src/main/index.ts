@@ -136,6 +136,20 @@ void app.whenReady().then(() => {
     }
   });
 
+  // started once the window is up, so the phone's server never delays it
+  const sync = new Promise<void>((resolve) =>
+    win.once('ready-to-show', () => resolve()),
+  )
+    .then(() => import('./sync/server.ts'))
+    .then(({ startSync }) =>
+      startSync(join(app.getPath('userData'), 'pairing.json'), () =>
+        win.webContents.send('sync:paired'),
+      ),
+    );
+  sync.catch((error: unknown) => console.error('[sync] not started', error));
+  ipcMain.handle('sync:devices', async () => (await sync).devices());
+  ipcMain.handle('sync:offer', async () => (await sync).offer());
+
   void (process.env.VITE_DEV_SERVER_URL
     ? win.loadURL(process.env.VITE_DEV_SERVER_URL)
     : win.loadFile(join(import.meta.dirname, '../dist/index.html')));
