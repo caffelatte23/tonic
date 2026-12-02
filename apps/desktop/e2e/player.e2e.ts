@@ -1,0 +1,177 @@
+// Plays through mpv without a sound device. TONIC_MPV_AO=wasapi measures the start time on the real one.
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import {
+  _electron,
+  type ElectronApplication,
+  type Page,
+} from 'playwright-core';
+import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
+
+import { makeFixtureLibrary } from '../scripts/make-fixture-library.ts';
+
+const appDir = join(import.meta.dirname, '..');
+const executablePath = createRequire(import.meta.url)('electron') as string;
+const work = mkdtempSync(join(tmpdir(), 'tonic-e2e-player-'));
+const userData = join(work, 'profile');
+const music = join(work, 'music');
+const screenshotDir = process.env.SCREENSHOT_DIR;
+
+let app: ElectronApplication | undefined;
+/** The main process's `[player] playback started` lines: epoch ms at playback-restart. */
+let started: number[] = [];
+
+beforeAll(async () => {
+  // one album, Song 1 to 3, three seconds each
+  await makeFixtureLibrary(music, { count: 3, seconds: 3 });
+}, 120_000);
+
+afterEach(async () => {
+  await app?.close();
+  app = undefined;
+});
+
+afterAll(() => rmSync(work, { recursive: true, force: true }));
+
+const mpvPids = () =>
+  execFileSync(
+    'tasklist',
+    ['/FI', 'IMAGENAME eq mpv.exe', '/FO', 'CSV', '/NH'],
+    { encoding: 'utf8' },
+  )
+    .split('\n')
+    .filter((line) => line.startsWith('"mpv.exe"'))
+    .map((line) => Number(line.split('","')[1]));
+
+async function launch(): Promise<Page> {
+  started = [];
+  app = await _electron.launch({
+    executablePath,
+    args: [appDir],
+    env: {
+      ...process.env,
+      TONIC_USER_DATA: userData,
+      TONIC_MPV_AO: process.env.TONIC_MPV_AO ?? 'null',
+    },
+  });
+  app.process().stdout?.on('data', (chunk: Buffer) => {
+    for (const match of String(chunk).matchAll(
+      /\[player\] playback started .* at ([\d.]+)/g,
+    ))
+      started.push(Number(match[1]));
+  });
+  await app.evaluate(({ dialog }, dir) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
+  }, music);
+  const page = await app.firstWindow();
+  if ((await page.locator('tbody tr').count()) === 0) {
+    await page.getByRole('button', { name: 'フォルダを追加' }).click();
+  }
+  await expect.poll(() => page.locator('tbody tr').count()).toBe(3);
+  return page;
+}
+
+const bar = (page: Page) => page.getByRole('contentinfo', { name: '再生' });
+const elapsedMs = async (page: Page) => {
+  const [m = 0, s = 0] = (await page.getByTestId('elapsed').textContent())!
+    .split(':')
+    .map(Number);
+  return (m * 60 + s) * 1000;
+};
+
+test('double-clicking a song plays it, the album rolls on, and quitting leaves no mpv', async () => {
+  const before = mpvPids();
+  const page = await launch();
+  await page.getByRole('cell', { name: 'Song 1' }).dblclick();
+  await expect.poll(() => bar(page).getByText('Song 1').count()).toBe(1);
+  await expect
+    .poll(() => elapsedMs(page), { timeout: 5000 })
+    .toBeGreaterThan(0);
+  expect(await page.locator('tr[aria-current=true]').textContent()).toContain(
+    'Song 1',
+  );
+  if (screenshotDir) {
+    mkdirSync(screenshotDir, { recursive: true });
+    await page.screenshot({ path: join(screenshotDir, 'pr05-bar.png') });
+  }
+
+  // three-second songs: the second one takes over by itself
+  await expect
+    .poll(() => bar(page).getByText('Song 2').count(), { timeout: 6000 })
+    .toBe(1);
+  expect(await page.locator('tr[aria-current=true]').textContent()).toContain(
+    'Song 2',
+  );
+
+  const ours = mpvPids().filter((pid) => !before.includes(pid));
+  expect(ours).toHaveLength(1);
+  await app!.close();
+  app = undefined;
+  expect(mpvPids().filter((pid) => ours.includes(pid))).toEqual([]);
+});
+
+test('after mpv dies, a resume from sleep starts it again and reloads the song', async () => {
+  const before = mpvPids();
+  const page = await launch();
+  await page.getByRole('cell', { name: 'Song 3' }).dblclick();
+  await expect
+    .poll(() => elapsedMs(page), { timeout: 5000 })
+    .toBeGreaterThan(0);
+  await page.getByRole('button', { name: '一時停止' }).click();
+  await expect
+    .poll(() => page.getByRole('button', { name: '再生' }).count())
+    .toBe(1);
+
+  for (const pid of mpvPids().filter((id) => !before.includes(id)))
+    execFileSync('taskkill', ['/F', '/PID', String(pid)]);
+  await expect
+    .poll(() => bar(page).getByRole('alert').textContent())
+    .toContain('mpv が止まりました');
+
+  await app!.evaluate(({ powerMonitor }) => powerMonitor.emit('resume'));
+  await expect.poll(() => bar(page).getByText('Song 3').count()).toBe(1);
+  // it comes back paused where it was, and plays on from there
+  await expect
+    .poll(() => page.getByRole('button', { name: '再生' }).count())
+    .toBe(1);
+  const at = await elapsedMs(page);
+  await page.getByRole('button', { name: '再生' }).click();
+  await expect
+    .poll(() => elapsedMs(page), { timeout: 5000 })
+    .toBeGreaterThan(at);
+});
+
+test('double-click to playback start (perf)', async () => {
+  const page = await launch();
+  await page.evaluate(() => {
+    document.addEventListener(
+      'dblclick',
+      () => {
+        (window as unknown as { dblclickAt: number }).dblclickAt =
+          performance.timeOrigin + performance.now();
+      },
+      true,
+    );
+  });
+  const runs: number[] = [];
+  for (let i = 0; i < 9; i++) {
+    const seen = started.length;
+    await page.getByRole('cell', { name: `Song ${(i % 3) + 1}` }).dblclick();
+    await expect.poll(() => started.length, { timeout: 5000 }).toBe(seen + 1);
+    const clicked = await page.evaluate(
+      () => (window as unknown as { dblclickAt: number }).dblclickAt,
+    );
+    runs.push(started[seen]! - clicked);
+    await page.waitForTimeout(300);
+  }
+  const sorted = runs.toSorted((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)]!;
+  console.log(
+    `[perf] dblclick to playback-restart (ao=${process.env.TONIC_MPV_AO ?? 'null'}): ${runs.map((ms) => ms.toFixed(1)).join(', ')} ms; median ${median.toFixed(1)} ms`,
+  );
+  expect(median).toBeLessThan(300);
+});
