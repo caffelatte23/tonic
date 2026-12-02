@@ -2,10 +2,14 @@ import { useCallback, useId, useMemo, useState, type FormEvent } from 'react';
 
 import { css, cx } from '../../styled-system/css';
 import { button, input } from '../../styled-system/recipes';
+import {
+  maxTrackNo,
+  type Cover,
+  type TagEdit,
+  type TrackRow,
+} from '../preload/bridge.ts';
 import { Dialog } from '../ui/dialog.ts';
 import { Input } from '../ui/input.ts';
-
-import type { Cover, TagEdit, TrackRow } from '../preload/bridge.ts';
 
 type Text = 'title' | 'artist' | 'album' | 'trackNo';
 const fields: [Text, string][] = [
@@ -108,7 +112,9 @@ function TagForm({
       setValues((prev) => ({ ...prev, [field]: value })),
     [],
   );
-  const badTrackNo = !/^([1-9]\d*)?$/.test(values.trackNo.trim());
+  const badTrackNo =
+    !/^([1-9]\d*)?$/.test(values.trackNo.trim()) ||
+    Number(values.trackNo) > maxTrackNo;
   const edit = useMemo(
     () => toEdit(values, initial, cover),
     [values, initial, cover],
@@ -248,7 +254,7 @@ function TextField({
       />
       {invalid && (
         <p className={css({ color: 'danger', textStyle: 'caption' })}>
-          1 以上の数字を入れてください
+          1〜{maxTrackNo} の数字を入れてください
         </p>
       )}
     </div>
