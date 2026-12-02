@@ -13,6 +13,7 @@ import {
   ipcMain,
   nativeTheme,
   powerMonitor,
+  powerSaveBlocker,
 } from 'electron';
 
 import { openLibrary } from './library/library.ts';
@@ -55,15 +56,26 @@ void app.whenReady().then(() => {
   app.on('will-quit', () => void library.close());
   ipcMain.handle('library:get', () => library.view());
 
+  // mpv's output alone does not keep Windows awake (powercfg /requests lists nothing while it plays)
+  let awake: number | null = null;
   const player = createPlayer({
     // shortcut: mpv.exe is looked up in the app folder, where `pnpm --filter @tonic/desktop fetch-mpv` puts it;
     // packaging (out of scope) must ship it in the resources and look in process.resourcesPath
     binary: join(app.getAppPath(), 'resources', 'mpv', 'mpv.exe'),
     pathOf: (id) => library.pathOf(id),
-    onView: (view) =>
+    onView: (view) => {
+      const playing =
+        view.trackId !== null && !view.paused && view.error === null;
+      if (playing && awake === null)
+        awake = powerSaveBlocker.start('prevent-app-suspension');
+      if (!playing && awake !== null) {
+        powerSaveBlocker.stop(awake);
+        awake = null;
+      }
       BrowserWindow.getAllWindows().forEach((w) =>
         w.webContents.send('player:view', view),
-      ),
+      );
+    },
     // e2e plays without a sound device
     args: process.env.TONIC_MPV_AO ? [`--ao=${process.env.TONIC_MPV_AO}`] : [],
   });

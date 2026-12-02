@@ -82,6 +82,13 @@ const elapsedMs = async (page: Page) => {
     .map(Number);
   return (m * 60 + s) * 1000;
 };
+/** Whether the app keeps Windows from suspending it (Electron numbers its blockers from 0). */
+const keepsAwake = () =>
+  app!.evaluate(({ powerSaveBlocker }) =>
+    Array.from({ length: 50 }, (_, id) => powerSaveBlocker.isStarted(id)).some(
+      Boolean,
+    ),
+  );
 
 test('double-clicking a song plays it, the album rolls on, and quitting leaves no mpv', async () => {
   const before = mpvPids();
@@ -121,10 +128,12 @@ test('after mpv dies, a resume from sleep starts it again and the song plays on 
   await expect
     .poll(() => elapsedMs(page), { timeout: 5000 })
     .toBeGreaterThan(0);
+  expect(await keepsAwake()).toBe(true);
   await page.getByRole('button', { name: '一時停止' }).click();
   await expect
     .poll(() => page.getByRole('button', { name: '再生' }).count())
     .toBe(1);
+  await expect.poll(keepsAwake).toBe(false);
 
   for (const pid of mpvPids().filter((id) => !before.includes(id)))
     execFileSync('taskkill', ['/F', '/PID', String(pid)]);
