@@ -24,7 +24,7 @@ import { parseTagEdit, writeTags } from './write.ts';
 
 import type { Cover } from '../../preload/bridge.ts';
 
-const fail = vi.hoisted(() => ({ rename: false, verify: false }));
+const fail = vi.hoisted(() => ({ rename: false, readBackDiffers: false }));
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>();
@@ -43,7 +43,7 @@ vi.mock('music-metadata', async (importOriginal) => {
     ...mm,
     parseFile: async (...args: Parameters<typeof mm.parseFile>) => {
       const meta = await mm.parseFile(...args);
-      if (fail.verify) meta.common.album = 'something else';
+      if (fail.readBackDiffers) meta.common.album = 'something else';
       return meta;
     },
   };
@@ -58,10 +58,7 @@ const png = Buffer.from(
 );
 const cover: Cover = { mime: 'image/png', data: new Uint8Array(png) };
 
-const formats = ['mp3', 'm4a', 'opus', 'flac'].map((ext, i) => ({
-  ext,
-  relPath: fixtureTrack(i).relPath,
-}));
+const formats = Array.from({ length: 4 }, (_, i) => fixtureTrack(i));
 
 beforeAll(async () => {
   await makeFixtureLibrary(source, { count: 4, seconds: 2 });
@@ -251,7 +248,11 @@ test('a song whose name is as long as a name can be', async () => {
 describe('a write that fails leaves the original byte for byte, and no temp file', () => {
   test.each([
     ['the file is in use and cannot be replaced', 'rename', /使用中/],
-    ['the written file does not read back as asked', 'verify', /読み戻/],
+    [
+      'the written file does not read back as asked',
+      'readBackDiffers',
+      /読み戻/,
+    ],
     ['the file cannot be parsed', 'parse', /書き込めません/],
   ] as const)('when %s', async (_name, step, message) => {
     const { dir, path } = copyOf(formats[3]!.relPath);
@@ -261,7 +262,7 @@ describe('a write that fails leaves the original byte for byte, and no temp file
     try {
       await expect(writeTags(path, { album: 'X' })).rejects.toThrow(message);
     } finally {
-      fail.rename = fail.verify = false;
+      fail.rename = fail.readBackDiffers = false;
     }
     expect(readFileSync(path).equals(original)).toBe(true);
     expect(readdirSync(dir)).toEqual([path.slice(dir.length + 1)]);

@@ -18,21 +18,22 @@ const appDir = join(import.meta.dirname, '..');
 const executablePath = createRequire(import.meta.url)('electron') as string;
 const work = mkdtempSync(join(tmpdir(), 'tonic-e2e-tags-'));
 const music = join(work, 'music');
-const cover = join(work, 'cover.jpg');
-const gif = join(work, 'animated.jpg');
+const pngNamedJpg = join(work, 'cover.jpg');
+const gifNamedJpg = join(work, 'animated.jpg');
 const screenshotDir = process.env.SCREENSHOT_DIR;
-const edited = Array.from({ length: 10 }, (_, i) => i);
+const firstAlbum = Array.from({ length: 10 }, (_, i) => i);
+const longSong = 12;
 
 let app: ElectronApplication | undefined;
 
 beforeAll(async () => {
   await makeFixtureLibrary(music, { count: 12, seconds: 3 });
-  await makeFixtureLibrary(music, { count: 1, seconds: 60, from: 12 });
+  await makeFixtureLibrary(music, { count: 1, seconds: 60, from: longSong });
   execFileSync(ffmpeg as unknown as string, [
     ...['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1000x1000'],
-    ...['-frames:v', '1', '-c:v', 'png', cover],
+    ...['-frames:v', '1', '-c:v', 'png', pngNamedJpg],
   ]);
-  writeFileSync(gif, 'GIF89a');
+  writeFileSync(gifNamedJpg, 'GIF89a');
 }, 120_000);
 
 afterAll(async () => {
@@ -52,23 +53,25 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   });
   await app.evaluate(
     ({ dialog }, paths) => {
-      const images = [paths.gif];
+      const images = [paths.gifNamedJpg];
       dialog.showOpenDialog = async (...args: unknown[]) => {
         const options = args.at(-1) as Electron.OpenDialogOptions;
         const folder = options.properties?.includes('openDirectory');
         return {
           canceled: false,
-          filePaths: [folder ? paths.music : (images.shift() ?? paths.cover)],
+          filePaths: [
+            folder ? paths.music : (images.shift() ?? paths.pngNamedJpg),
+          ],
         };
       };
     },
-    { music, cover, gif },
+    { music, pngNamedJpg, gifNamedJpg },
   );
   const page = await app.firstWindow();
   await page.getByRole('button', { name: 'フォルダを追加' }).click();
   await expect.poll(() => page.locator('tbody tr').count()).toBe(13);
 
-  for (const i of edited)
+  for (const i of firstAlbum)
     await page
       .getByRole('cell', { name: `Song ${i + 1}`, exact: true })
       .click({ modifiers: ['Control'] });
@@ -117,8 +120,8 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   );
   expect(median).toBeLessThan(5000);
 
-  const image = readFileSync(cover);
-  for (const i of edited) {
+  const image = readFileSync(pngNamedJpg);
+  for (const i of firstAlbum) {
     const meta = await parseFile(join(music, fixtureTrack(i).relPath));
     expect(meta.common.album).toBe(album);
     expect(meta.common.title).toBe(`Song ${i + 1}`);
@@ -173,8 +176,8 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
     .getByRole('navigation')
     .getByRole('button', { name: '曲', exact: true })
     .click();
-  const long = join(music, fixtureTrack(12).relPath);
-  const before = readFileSync(long);
+  const longPath = join(music, fixtureTrack(longSong).relPath);
+  const before = readFileSync(longPath);
   await page.getByRole('cell', { name: 'Song 13', exact: true }).dblclick();
   await expect.poll(elapsedMs, { timeout: 5000 }).toBeGreaterThan(0);
   await saveArtist('Song 13', 'Never Written');
@@ -184,7 +187,7 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   console.log(
     `[e2e] playing file: ${await dialog.getByRole('alert').textContent()}`,
   );
-  expect(readFileSync(long).equals(before)).toBe(true);
+  expect(readFileSync(longPath).equals(before)).toBe(true);
   expect(await pauseButton()).toBe(1);
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
@@ -194,7 +197,7 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   const at = await elapsedMs();
   await saveArtist('Song 13', 'Paused Edit');
   await dialog.waitFor({ state: 'hidden', timeout: 5000 });
-  expect((await parseFile(long)).common.artist).toBe('Paused Edit');
+  expect((await parseFile(longPath)).common.artist).toBe('Paused Edit');
   expect(await bar.getByText('Song 13').count()).toBe(1);
   expect(await elapsedMs()).toBeGreaterThanOrEqual(at);
   await page.getByRole('button', { name: '再生' }).click();
@@ -208,5 +211,5 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
     return window.tonic.editTags([id], { artist: 'Right After Pause' });
   });
   expect(failed).toEqual([]);
-  expect((await parseFile(long)).common.artist).toBe('Right After Pause');
+  expect((await parseFile(longPath)).common.artist).toBe('Right After Pause');
 }, 150_000);
