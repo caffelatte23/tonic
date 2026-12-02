@@ -184,3 +184,36 @@ test('a folder inside an added one is refused', async () => {
   expect(await lib.addRoot(join(music, 'Moved'))).toMatch(/重なる/);
   expect(await lib.addRoot(work)).toMatch(/重なる/);
 });
+
+test('a tag edit lists the new tags at once, keeps the ids and bumps seq by one per song when the hashes land', async () => {
+  const before = rows();
+  const edited = [paths[1]!, paths[2]!].map((path) => byPath(path, before));
+  const ids = edited.map((track) => track.id as TrackId);
+  const lib = await open();
+  expect(
+    await lib.editTags([...ids, 9999 as TrackId], { album: '新しいアルバム' }),
+  ).toEqual([{ id: 9999, error: expect.stringMatching(/見つかりません/) }]);
+  expect(
+    lib
+      .view()
+      .tracks.filter((track) => track.album === '新しいアルバム')
+      .map((track) => track.id)
+      .toSorted(),
+  ).toEqual(ids.toSorted());
+  await lib.settled();
+  const after = rows();
+  expect(after.seq).toBe(before.seq + 2);
+  expect(after.tracks).toHaveLength(before.tracks.length);
+  const now = edited.map(({ id }) => after.tracks.find((t) => t.id === id)!);
+  expect(now.map((track) => track.relPath)).toEqual(
+    edited.map((track) => track.relPath),
+  );
+  expect(now.map((track) => track.seq).toSorted()).toEqual([
+    before.seq + 1,
+    before.seq + 2,
+  ]);
+  for (const [i, track] of now.entries()) {
+    expect(track.hash).toHaveLength(64);
+    expect(track.hash).not.toBe(edited[i]!.hash);
+  }
+});
