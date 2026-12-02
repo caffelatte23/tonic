@@ -1,19 +1,29 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { connect, type Socket } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import {
+  listen,
+  startListen,
+  type Listen,
+  type ListenEvent,
+  type PlayEvent,
+  type TrackId,
+} from '@tonic/core';
+
+import {
   currentTrack,
   idle,
   reduce,
+  songTurn,
   type EntryId,
   type QueueEvent,
   type QueueState,
 } from './queue.ts';
 
-import type { PlayerView } from '../../preload/bridge.ts';
-import type { TrackId } from '@tonic/core';
+import type { PlayerView, QueueView, Repeat } from '../../preload/bridge.ts';
 
 const mpvArgs = [
   '--idle=yes',
@@ -157,12 +167,68 @@ async function startMpv(
 type Options = {
   binary: string;
   pathOf(id: TrackId): string | undefined;
+  /** From the tags, so the PC and the phone count a play at the same point. */
+  durationOf(id: TrackId): number;
   onView(view: PlayerView): void;
+  onQueue(view: QueueView): void;
+  onPlayEvent(event: PlayEvent): void;
   args: string[];
 };
 
-export function createPlayer({ binary, pathOf, onView, args }: Options) {
+const noTracks: readonly TrackId[] = [];
+
+export function createPlayer({
+  binary,
+  pathOf,
+  durationOf,
+  onView,
+  onQueue,
+  onPlayEvent,
+  args,
+}: Options) {
   let state: QueueState = idle;
+  /** The song being listened to, for the play and skip rule. */
+  let heard: Listen | null = null;
+  const hear = (event: ListenEvent) => {
+    if (!heard) return;
+    const [next, kind] = listen(heard, event);
+    heard = next;
+    if (kind)
+      onPlayEvent({
+        id: randomUUID(),
+        trackId: next.trackId,
+        kind,
+        at: Date.now(),
+        source: 'pc',
+      });
+  };
+
+  let queue: QueueView | undefined;
+  const pushQueue = () => {
+    const next: QueueView =
+      state.kind === 'idle'
+        ? {
+            list: noTracks,
+            index: -1,
+            repeat: state.repeat,
+            shuffle: state.shuffle,
+          }
+        : {
+            list: state.list,
+            index: state.current.index,
+            repeat: state.repeat,
+            shuffle: state.shuffle,
+          };
+    if (
+      queue &&
+      (Object.keys(next) as (keyof QueueView)[]).every(
+        (key) => next[key] === queue![key],
+      )
+    )
+      return;
+    queue = next;
+    onQueue(queue);
+  };
   let mpv: Mpv | null = null;
   let starting: Promise<Mpv | null> | null = null;
   let quitting = false;
@@ -214,6 +280,8 @@ export function createPlayer({ binary, pathOf, onView, args }: Options) {
         });
       case 'idle':
         return void dispatch({ type: 'idle' });
+      case 'seek':
+        return hear({ type: 'seek' });
       case 'playback-restart':
         if (playAt !== undefined) {
           console.log(
@@ -232,6 +300,7 @@ export function createPlayer({ binary, pathOf, onView, args }: Options) {
         if (message.name === 'eof-reached')
           return void (message.data === true && dispatch({ type: 'eof' }));
         if (message.name === 'time-pos') {
+          hear({ type: 'position', ms: Number(message.data) * 1000 });
           view.positionMs = Math.round(Number(message.data) * 1000);
           return pushSoon();
         }
@@ -299,11 +368,19 @@ export function createPlayer({ binary, pathOf, onView, args }: Options) {
   }
 
   async function step(m: Mpv, event: QueueEvent): Promise<void> {
-    const before = currentTrack(state);
+    const before = state;
     if (state.kind === 'closed') view.positionMs = state.atMs;
     const [next, commands] = reduce(state, event);
     state = next;
-    if (currentTrack(state) !== before) {
+    const turn = songTurn(before, state, event);
+    if (turn === 'left') hear({ type: 'leave' });
+    const trackId = currentTrack(state);
+    if (turn && trackId !== null)
+      heard = startListen(trackId, durationOf(trackId));
+    // a stop records nothing
+    if (trackId === null) heard = null;
+    pushQueue();
+    if (trackId !== currentTrack(before)) {
       view.positionMs = event.type === 'play' ? (event.startMs ?? 0) : 0;
       push();
     } else if (state.kind === 'closed') push();
@@ -328,6 +405,19 @@ export function createPlayer({ binary, pathOf, onView, args }: Options) {
         case 'remove-finished':
           await m.command('playlist-remove', 0);
           break;
+        case 'remove': {
+          const playlist = (await m.command('get_property', 'playlist')) as {
+            id: number;
+            current?: boolean;
+          }[];
+          // shortcut: if mpv moved on to the entry an instant ago, it stays and plays once; the queue
+          // catches up at the next song change. A real fix needs mpv to remove by entry id atomically.
+          const at = playlist.findIndex(
+            (entry) => entry.id === command.entryId && !entry.current,
+          );
+          if (at >= 0) await m.command('playlist-remove', at);
+          break;
+        }
         case 'unpause':
           await m.command('set_property', 'pause', false);
           break;
@@ -371,7 +461,15 @@ export function createPlayer({ binary, pathOf, onView, args }: Options) {
     seek: (ms: number) => dispatch({ type: 'seek', ms }),
     next: () => dispatch({ type: 'next' }),
     prev: () => dispatch({ type: 'prev' }),
-    resendView: push,
+    playNext: (ids: readonly TrackId[]) => dispatch({ type: 'play-next', ids }),
+    move: (from: number, to: number) => dispatch({ type: 'move', from, to }),
+    remove: (index: number) => dispatch({ type: 'remove', index }),
+    setRepeat: (repeat: Repeat) => dispatch({ type: 'repeat', repeat }),
+    setShuffle: (on: boolean) => dispatch({ type: 'shuffle', on }),
+    resendView() {
+      push();
+      if (queue) onQueue(queue);
+    },
 
     /**
      * Has mpv let go of any of `ids` it keeps open while paused or stopped at the end, so the files can be

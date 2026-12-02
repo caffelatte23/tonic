@@ -53,6 +53,18 @@ export type PlayerView = {
   error: string | null;
 };
 
+export const repeats = ['off', 'all', 'one'] as const;
+export type Repeat = (typeof repeats)[number];
+
+/** The play queue, sent when it changes. */
+export type QueueView = {
+  list: readonly TrackId[];
+  /** Where the current song is in `list`; -1 when nothing is queued. */
+  index: number;
+  repeat: Repeat;
+  shuffle: boolean;
+};
+
 /** A one-time pairing code: `url` is what the QR code holds, `svg` draws it. */
 export type PairingQr = { url: string; svg: string; expiresAt: number };
 
@@ -69,14 +81,24 @@ export type Bridge = {
   pickCover(): Promise<Cover | string | null>;
   /** Calls `listener` whenever songs were added, changed or removed; returns the unsubscribe. */
   onLibraryChanged(listener: () => void): () => void;
-  /** Plays `ids[index]`, then the rest of `ids` in order. */
+  /** Plays `ids[index]`, then the rest of `ids` in order, or shuffled when shuffle is on. */
   play(ids: TrackId[], index: number): Promise<void>;
   toggle(): Promise<void>;
   seek(ms: number): Promise<void>;
   next(): Promise<void>;
   prev(): Promise<void>;
+  /** Puts the songs right after the current one; with nothing playing, plays them. */
+  playNext(ids: TrackId[]): Promise<void>;
+  /** Moves the queue entry at `from` to `to`. */
+  moveInQueue(from: number, to: number): Promise<void>;
+  /** Takes the entry at `index` out of the queue; the current song stays. */
+  removeFromQueue(index: number): Promise<void>;
+  setRepeat(repeat: Repeat): Promise<void>;
+  setShuffle(on: boolean): Promise<void>;
   /** Calls `listener` with the latest view now (if any) and on every change; returns the unsubscribe. */
   onPlayer(listener: (view: PlayerView) => void): () => void;
+  /** Same, for the queue. */
+  onQueue(listener: (view: QueueView) => void): () => void;
 
   /** Names of the paired phones. */
   pairedDevices(): Promise<string[]>;
