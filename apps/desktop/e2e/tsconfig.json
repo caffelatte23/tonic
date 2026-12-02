@@ -2,5 +2,5 @@
   "extends": "../../../tsconfig.base.json",
   // node for the test runner, dom for the callbacks page.evaluate runs in the window
   "compilerOptions": { "lib": ["es2024", "dom"], "types": ["node"] },
-  "include": ["."]
+  "include": [".", "../src/preload/bridge.ts"]
 }
