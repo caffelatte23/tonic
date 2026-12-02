@@ -187,6 +187,12 @@ describe.each([
   });
 });
 
+test.each(formats)('$ext reads back track number 255', async ({ relPath }) => {
+  const { path } = copyOf(relPath);
+  await writeTags(path, { trackNo: 255 });
+  expect((await parseFile(path)).common.trackNumber).toBe(255);
+});
+
 describe.each(formats)('$ext with track 3 of 12', ({ ext }) => {
   test('clearing the track number leaves no track number or total in the file', async () => {
     const { path } = await remux(ext, [
@@ -300,6 +306,13 @@ describe('parseTagEdit', () => {
     ['one track number for several songs', [1, 2], { trackNo: 1 }],
   ])('refuses %s', (_name, ids, edit) => {
     expect(() => parseTagEdit(ids, edit)).toThrow(/library:edit-tags/);
+  });
+
+  test('takes track numbers up to 255, the most every format reads back', () => {
+    expect(parseTagEdit([id], { trackNo: 255 }).edit).toEqual({ trackNo: 255 });
+    expect(() => parseTagEdit([id], { trackNo: 256 })).toThrow(
+      '曲番号は 1〜255 にしてください',
+    );
   });
 
   test('tells a JPEG or PNG cover by its bytes, whatever type it claims', () => {

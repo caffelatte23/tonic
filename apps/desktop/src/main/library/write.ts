@@ -12,7 +12,7 @@ import {
 } from '@tonic/core';
 import { parseFile, type IAudioMetadata } from 'music-metadata';
 
-import type { Cover, TagEdit } from '../../preload/bridge.ts';
+import { maxTrackNo, type Cover, type TagEdit } from '../../preload/bridge.ts';
 
 /** What the library would show for the file, plus its pictures: everything a write must get right. */
 function shown(meta: IAudioMetadata, name: string) {
@@ -176,7 +176,9 @@ export function parseTagEdit(
           )
         )
           throw invalid('trackNo is not a positive integer');
-        edit.trackNo = field as number | null;
+        if (field !== null && field > maxTrackNo)
+          throw new Error(`曲番号は 1〜${maxTrackNo} にしてください`);
+        edit.trackNo = field;
         break;
       case 'cover': {
         if (field === null) {

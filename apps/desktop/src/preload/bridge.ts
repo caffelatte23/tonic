@@ -24,6 +24,9 @@ export type LibraryView = { roots: string[]; tracks: TrackRow[] };
 
 export type Cover = { mime: 'image/jpeg' | 'image/png'; data: Uint8Array };
 
+/** The highest track number a tag edit takes: music-metadata reads only the low byte of an M4A one. */
+export const maxTrackNo = 255;
+
 /** Only the fields the user changed: an absent field keeps each song's own value. `''` and null clear. */
 export type TagEdit = {
   title?: string;
