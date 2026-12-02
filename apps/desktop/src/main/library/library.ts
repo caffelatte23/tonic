@@ -4,12 +4,14 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import {
   planScan,
+  playEvents,
   resolveScan,
   roots,
   syncState,
   tracks,
   type IndexedTrack,
   type LibraryOp,
+  type PlayEvent,
   type ReadFile,
   type TrackId,
 } from '@tonic/core';
@@ -255,7 +257,28 @@ export function openLibrary(file: string, onChange: () => void) {
       return null;
     },
 
+    /** Appends one play or skip; a resent event (same id) is kept once. */
+    record(event: PlayEvent) {
+      const { changes } = db
+        .insert(playEvents)
+        .values(event)
+        .onConflictDoNothing()
+        .run();
+      // a skip changes nothing the song list shows
+      if (changes > 0 && event.kind === 'play') onChange();
+    },
+
     view(): LibraryView {
+      const plays = db
+        .select({
+          trackId: playEvents.trackId,
+          count: sql<number>`count(*)`.as('count'),
+          last: sql<number>`max(${playEvents.at})`.as('last'),
+        })
+        .from(playEvents)
+        .where(eq(playEvents.kind, 'play'))
+        .groupBy(playEvents.trackId)
+        .as('plays');
       return {
         roots: db
           .select({ path: roots.path })
@@ -277,9 +300,12 @@ export function openLibrary(file: string, onChange: () => void) {
             format: tracks.format,
             root: roots.path,
             relPath: tracks.relPath,
+            playCount: sql<number>`coalesce(${plays.count}, 0)`,
+            lastPlayedAt: plays.last,
           })
           .from(tracks)
           .innerJoin(roots, eq(roots.id, tracks.rootId))
+          .leftJoin(plays, eq(plays.trackId, tracks.id))
           .where(isNull(tracks.removedAt))
           .all()
           // unordered: each browse view sorts its own way in the renderer
