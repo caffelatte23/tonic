@@ -263,21 +263,25 @@ export function openLibrary(file: string, onChange: () => void) {
             id: tracks.id,
             title: tracks.title,
             artist: tracks.artist,
+            albumArtist: tracks.albumArtist,
             album: tracks.album,
             trackNo: tracks.trackNo,
+            discNo: tracks.discNo,
+            genre: tracks.genre,
             durationMs: tracks.durationMs,
             format: tracks.format,
+            root: roots.path,
+            relPath: tracks.relPath,
           })
           .from(tracks)
+          .innerJoin(roots, eq(roots.id, tracks.rootId))
           .where(isNull(tracks.removedAt))
-          .orderBy(
-            sql`coalesce(${tracks.albumArtist}, ${tracks.artist}, '')`,
-            asc(tracks.album),
-            asc(tracks.discNo),
-            asc(tracks.trackNo),
-            asc(tracks.title),
-          )
-          .all(),
+          .all()
+          // unordered: each browse view sorts its own way in the renderer
+          .map(({ root, relPath, ...track }) => ({
+            ...track,
+            folder: join(root, dirname(relPath)),
+          })),
       };
     },
 
