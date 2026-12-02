@@ -266,9 +266,12 @@ function CoverField({
   onChange: (cover: Cover | null | undefined) => void;
 }) {
   const [preview, setPreview] = useState<string>();
+  const [refused, setRefused] = useState<string>();
   const pick = useCallback(async () => {
     const picked = await window.tonic.pickCover();
     if (!picked) return;
+    if (typeof picked === 'string') return setRefused(picked);
+    setRefused(undefined);
     const reader = new FileReader();
     reader.onload = () => setPreview(reader.result as string);
     reader.readAsDataURL(
@@ -278,10 +281,12 @@ function CoverField({
   }, [onChange]);
   const remove = useCallback(() => {
     setPreview(undefined);
+    setRefused(undefined);
     onChange(null);
   }, [onChange]);
   const keep = useCallback(() => {
     setPreview(undefined);
+    setRefused(undefined);
     onChange(undefined);
   }, [onChange]);
 
@@ -323,6 +328,11 @@ function CoverField({
           {cover === undefined ? '削除' : '元に戻す'}
         </button>
       </div>
+      {refused && (
+        <p className={css({ color: 'danger', textStyle: 'caption' })}>
+          {refused}
+        </p>
+      )}
     </div>
   );
 }

@@ -281,11 +281,6 @@ describe('parseTagEdit', () => {
     ['a track number below 1', [id], { trackNo: 0 }],
     ['a fractional track number', [id], { trackNo: 1.5 }],
     [
-      'a cover that is not JPEG or PNG',
-      [id],
-      { cover: { ...cover, mime: 'image/gif' } },
-    ],
-    [
       'cover bytes that are not bytes',
       [id],
       { cover: { ...cover, data: [1, 2] } },
@@ -294,5 +289,25 @@ describe('parseTagEdit', () => {
     ['one track number for several songs', [1, 2], { trackNo: 1 }],
   ])('refuses %s', (_name, ids, edit) => {
     expect(() => parseTagEdit(ids, edit)).toThrow(/library:edit-tags/);
+  });
+
+  test('tells a JPEG or PNG cover by its bytes, whatever type it claims', () => {
+    const named = (mime: string, data: Uint8Array) =>
+      parseTagEdit([id], { cover: { mime, data } }).edit.cover;
+    expect(named('image/jpeg', cover.data)).toEqual(cover);
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]);
+    expect(named('image/png', jpeg)).toEqual({
+      mime: 'image/jpeg',
+      data: jpeg,
+    });
+    for (const data of [
+      new Uint8Array([1, 2, 3]),
+      new Uint8Array(),
+      new TextEncoder().encode('GIF89a'),
+      new TextEncoder().encode('RIFF\0\0\0\0WEBPVP8 '),
+    ])
+      expect(() => named('image/jpeg', data)).toThrow(
+        'ジャケットは JPEG か PNG の画像にしてください',
+      );
   });
 });

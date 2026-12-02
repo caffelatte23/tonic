@@ -58,8 +58,8 @@ export type Bridge = {
   addFolder(): Promise<string | null>;
   /** Writes `edit` into each song's file; resolves with the songs left as they were. The list follows through onLibraryChanged. */
   editTags(ids: TrackId[], edit: TagEdit): Promise<TagEditError[]>;
-  /** Opens the image picker (JPEG or PNG). Null when cancelled. */
-  pickCover(): Promise<Cover | null>;
+  /** Opens the image picker. Null when cancelled, a message when the image is not a JPEG or PNG. */
+  pickCover(): Promise<Cover | string | null>;
   /** Calls `listener` whenever songs were added, changed or removed; returns the unsubscribe. */
   onLibraryChanged(listener: () => void): () => void;
   /** Plays `ids[index]`, then the rest of `ids` in order. */

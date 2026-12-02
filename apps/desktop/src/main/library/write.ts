@@ -11,7 +11,7 @@ import {
 } from '@tonic/core';
 import { parseFile, type IAudioMetadata } from 'music-metadata';
 
-import type { TagEdit } from '../../preload/bridge.ts';
+import type { Cover, TagEdit } from '../../preload/bridge.ts';
 
 /** What the library would show for the file, plus its pictures: everything a write must get right. */
 function shown(meta: IAudioMetadata, name: string) {
@@ -128,6 +128,17 @@ export async function writeTags(path: string, edit: TagEdit) {
   }
 }
 
+const starts = (data: Uint8Array, magic: number[]) =>
+  magic.every((byte, i) => data[i] === byte);
+
+/** A JPEG or PNG told by its bytes: the file's name, or the type the renderer claims, can be wrong. */
+export function coverOf(data: Uint8Array): Cover {
+  if (starts(data, [0xff, 0xd8, 0xff])) return { mime: 'image/jpeg', data };
+  if (starts(data, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    return { mime: 'image/png', data };
+  throw new Error('ジャケットは JPEG か PNG の画像にしてください');
+}
+
 const invalid = (what: string) => new Error(`library:edit-tags: ${what}`);
 
 /** Checks what the renderer sent. Text is trimmed; title and track number only make sense for one song. */
@@ -170,13 +181,9 @@ export function parseTagEdit(
           edit.cover = null;
           break;
         }
-        const { mime, data } = field as Record<string, unknown>;
-        if (
-          (mime !== 'image/jpeg' && mime !== 'image/png') ||
-          !(data instanceof Uint8Array)
-        )
-          throw invalid('cover is not a JPEG or PNG');
-        edit.cover = { mime, data };
+        const { data } = field as Record<string, unknown>;
+        if (!(data instanceof Uint8Array)) throw invalid('cover is not bytes');
+        edit.cover = coverOf(data);
         break;
       }
       default:
