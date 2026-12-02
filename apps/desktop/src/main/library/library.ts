@@ -311,6 +311,16 @@ export function openLibrary(file: string, onChange: () => void) {
       };
     },
 
+    durationOf(id: TrackId): number {
+      return (
+        db
+          .select({ durationMs: tracks.durationMs })
+          .from(tracks)
+          .where(eq(tracks.id, id))
+          .get()?.durationMs ?? 0
+      );
+    },
+
     pathOf(id: TrackId): string | undefined {
       const row = db
         .select({ root: roots.path, relPath: tracks.relPath })

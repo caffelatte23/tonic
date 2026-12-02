@@ -16,6 +16,7 @@ import {
   powerSaveBlocker,
 } from 'electron';
 
+import { repeats, type Repeat } from '../preload/bridge.ts';
 import { openLibrary } from './library/library.ts';
 import { createPlayer } from './player/player.ts';
 import { loadSettings, saveSettings } from './settings.ts';
@@ -63,6 +64,12 @@ void app.whenReady().then(() => {
     // packaging (out of scope) must ship it in the resources and look in process.resourcesPath
     binary: join(app.getAppPath(), 'resources', 'mpv', 'mpv.exe'),
     pathOf: (id) => library.pathOf(id),
+    durationOf: (id) => library.durationOf(id),
+    onPlayEvent: (event) => library.record(event),
+    onQueue: (queue) =>
+      BrowserWindow.getAllWindows().forEach((w) =>
+        w.webContents.send('player:queue', queue),
+      ),
     onView: (view) => {
       const playing =
         view.trackId !== null && !view.paused && view.error === null;
@@ -101,6 +108,31 @@ void app.whenReady().then(() => {
   });
   ipcMain.handle('player:next', () => player.next());
   ipcMain.handle('player:prev', () => player.prev());
+  ipcMain.handle('player:play-next', async (_event, ids: unknown) => {
+    if (!Array.isArray(ids) || !ids.every(isTrackId))
+      throw new Error('player:play-next wants song ids');
+    await player.playNext(ids);
+  });
+  ipcMain.handle('player:move', async (_event, from: unknown, to: unknown) => {
+    if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to))
+      throw new Error('player:move wants two queue positions');
+    await player.move(from as number, to as number);
+  });
+  ipcMain.handle('player:remove', async (_event, index: unknown) => {
+    if (!Number.isSafeInteger(index))
+      throw new Error('player:remove wants a queue position');
+    await player.remove(index as number);
+  });
+  ipcMain.handle('player:repeat', async (_event, repeat: unknown) => {
+    if (!repeats.includes(repeat as Repeat))
+      throw new Error(`unknown repeat: ${String(repeat)}`);
+    await player.setRepeat(repeat as Repeat);
+  });
+  ipcMain.handle('player:shuffle', async (_event, on: unknown) => {
+    if (typeof on !== 'boolean')
+      throw new Error('player:shuffle wants a boolean');
+    await player.setShuffle(on);
+  });
 
   const scheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
   const win = new BrowserWindow({

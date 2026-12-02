@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
-import type { Bridge, PlayerView } from './bridge.ts';
+import type { Bridge, PlayerView, QueueView } from './bridge.ts';
 import type { ThemePreference } from '@tonic/tokens';
 
 // main validated the setting before passing it in additionalArguments
@@ -9,12 +9,20 @@ const initialTheme = process.argv
   .find((arg) => arg.startsWith(themeArg))
   ?.slice(themeArg.length) as ThemePreference;
 
-let lastView: PlayerView | undefined;
-const viewListeners = new Set<(view: PlayerView) => void>();
-ipcRenderer.on('player:view', (_event, view: PlayerView) => {
-  lastView = view;
-  for (const listener of viewListeners) listener(view);
-});
+/** Keeps the latest message on `channel`, so a listener that subscribes later gets it at once. */
+function latest<T>(channel: string) {
+  let last: T | undefined;
+  const listeners = new Set<(value: T) => void>();
+  ipcRenderer.on(channel, (_event, value: T) => {
+    last = value;
+    for (const listener of listeners) listener(value);
+  });
+  return (listener: (value: T) => void) => {
+    if (last) listener(last);
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  };
+}
 
 contextBridge.exposeInMainWorld('tonic', {
   initialTheme,
@@ -33,11 +41,13 @@ contextBridge.exposeInMainWorld('tonic', {
   seek: (ms) => ipcRenderer.invoke('player:seek', ms),
   next: () => ipcRenderer.invoke('player:next'),
   prev: () => ipcRenderer.invoke('player:prev'),
-  onPlayer(listener) {
-    if (lastView) listener(lastView);
-    viewListeners.add(listener);
-    return () => viewListeners.delete(listener);
-  },
+  playNext: (ids) => ipcRenderer.invoke('player:play-next', ids),
+  moveInQueue: (from, to) => ipcRenderer.invoke('player:move', from, to),
+  removeFromQueue: (index) => ipcRenderer.invoke('player:remove', index),
+  setRepeat: (repeat) => ipcRenderer.invoke('player:repeat', repeat),
+  setShuffle: (on) => ipcRenderer.invoke('player:shuffle', on),
+  onPlayer: latest<PlayerView>('player:view'),
+  onQueue: latest<QueueView>('player:queue'),
   pairedDevices: () => ipcRenderer.invoke('sync:devices'),
   pairingQr: () => ipcRenderer.invoke('sync:offer'),
   onPaired(listener) {
