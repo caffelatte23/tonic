@@ -7,6 +7,12 @@ import { promisify } from 'node:util';
 import ffmpeg from 'ffmpeg-static';
 
 const clickThreshold = 0.05;
+const silentFractionOfAmplitude = 0.05;
+const shortestSilenceSeconds = 0.0002;
+
+const toneSampleRate = 48_000;
+const toneSeconds = 9.1;
+const cutSeconds = [3.00075, 6.000375];
 
 export function readWav(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -71,8 +77,8 @@ export function analyze({ sampleRate, samples }, frequency = 330) {
   peaks.sort((a, b) => a - b);
   const amplitude = peaks[Math.floor(peaks.length / 2)] ?? 0;
 
-  const quiet = amplitude * 0.05;
-  const minRun = Math.max(8, Math.round(sampleRate * 0.0002));
+  const quiet = amplitude * silentFractionOfAmplitude;
+  const minRun = Math.max(8, Math.round(sampleRate * shortestSilenceSeconds));
   const runs = [];
   for (let i = 0; i < samples.length;) {
     if (Math.abs(samples[i]) >= quiet) {
@@ -90,13 +96,14 @@ export function analyze({ sampleRate, samples }, frequency = 330) {
     ms: ((end - start) / sampleRate) * 1000,
   }));
 
-  const k = 2 * Math.cos((2 * Math.PI) / period);
+  const sineRecurrence = 2 * Math.cos((2 * Math.PI) / period);
   const first = leading?.end ?? 0;
   const last = trailing?.start ?? samples.length;
   const clicks = [];
   for (let n = first + 2; n < last; n++) {
     const strength =
-      Math.abs(samples[n] - k * samples[n - 1] + samples[n - 2]) / amplitude;
+      Math.abs(samples[n] - sineRecurrence * samples[n - 1] + samples[n - 2]) /
+      amplitude;
     if (strength < clickThreshold) continue;
     const near = clicks.at(-1);
     if (near && n / sampleRate - near.at < 0.01) {
@@ -127,7 +134,9 @@ export const formats = {
 
 export async function makeTone(dir) {
   const run = promisify(execFile);
-  const cuts = [0, 144_036, 288_018, 9.1 * 48_000];
+  const cuts = [0, ...cutSeconds, toneSeconds].map((seconds) =>
+    Math.round(seconds * toneSampleRate),
+  );
   await Promise.all(
     Object.entries(formats).map(async ([ext, codec]) => {
       mkdirSync(join(dir, ext), { recursive: true });
@@ -139,7 +148,7 @@ export async function makeTone(dir) {
           '-f',
           'lavfi',
           '-i',
-          'sine=frequency=330:sample_rate=48000:duration=9.1',
+          `sine=frequency=330:sample_rate=${toneSampleRate}:duration=${toneSeconds}`,
           ...(filter ? ['-af', filter] : []),
           ...codec,
           join(dir, ext, `${name}.${ext}`),
