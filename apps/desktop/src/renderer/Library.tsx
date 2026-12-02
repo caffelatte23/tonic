@@ -1,149 +1,389 @@
+import { sizes } from '@tonic/tokens';
 import {
   useCallback,
   useEffect,
+  useMemo,
   useState,
   type KeyboardEvent,
   type MouseEvent,
 } from 'react';
 
 import { css, cx } from '../../styled-system/css';
-import { button } from '../../styled-system/recipes';
+import { button, input } from '../../styled-system/recipes';
+import { Input } from '../ui/input.ts';
+import { browser, views, type BrowseView, type Group } from './browse.ts';
 import { clock } from './clock.ts';
+import { WindowedList } from './WindowedList.tsx';
 
-import type { LibraryView } from '../preload/bridge.ts';
+import type { LibraryView, TrackRow } from '../preload/bridge.ts';
 import type { TrackId } from '@tonic/core';
 
-const cell = css({
-  py: '2',
-  pr: '4',
-  textAlign: 'left',
-  borderBottomWidth: '1px',
-  borderColor: 'line',
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap',
-});
-
-export function Library({
-  view,
-  reload,
-}: {
-  view: LibraryView;
-  reload: () => Promise<void>;
-}) {
+export function AddFolder({ onAdded }: { onAdded: () => void }) {
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [playing, setPlaying] = useState<TrackId | null>(null);
-  useEffect(
-    () => window.tonic.onPlayer((player) => setPlaying(player.trackId)),
-    [],
-  );
 
   const addFolder = useCallback(async () => {
     setAdding(true);
     try {
       setError(await window.tonic.addFolder());
-      await reload();
+      onAdded();
     } finally {
       setAdding(false);
     }
-  }, [reload]);
+  }, [onAdded]);
 
-  // the list played is the list shown, from the row picked
-  const playRow = useCallback(
-    (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
-      if ('key' in event && event.key !== 'Enter') return;
-      void window.tonic.play(
-        view.tracks.map((track) => track.id),
-        Number(event.currentTarget.dataset.index),
-      );
-    },
-    [view.tracks],
-  );
   return (
-    <section>
-      <div
-        className={css({
-          display: 'flex',
-          alignItems: 'center',
-          gap: '4',
-          mb: '4',
-        })}
+    <div>
+      <button
+        type='button'
+        disabled={adding}
+        onClick={addFolder}
+        className={button()}
       >
-        <p aria-live='polite' className={css({ textStyle: 'section' })}>
-          {view.tracks.length} 曲
-        </p>
-        <button
-          type='button'
-          disabled={adding}
-          onClick={addFolder}
-          className={button()}
-        >
-          {adding ? '読み込み中…' : 'フォルダを追加'}
-        </button>
-      </div>
-      {view.roots.map((root) => (
-        <p
-          key={root}
-          className={css({ textStyle: 'data', color: 'textSub', mb: '1' })}
-        >
-          {root}
-        </p>
-      ))}
+        {adding ? '読み込み中…' : 'フォルダを追加'}
+      </button>
       {error && (
         <p role='alert' className={css({ color: 'danger', mt: '2' })}>
           {error}
         </p>
       )}
-      {view.tracks.length === 0 ? (
-        <p className={css({ color: 'textSub', mt: '4' })}>まだ曲がありません</p>
-      ) : (
-        <table
+    </div>
+  );
+}
+
+const ellipsis = css({
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+});
+const sub = css({ color: 'textSub' });
+const data = css({ textStyle: 'data', color: 'textSub' });
+
+// rows are grids, so a virtual <tbody> can scroll on its own and still line up with the header
+const songRow = css.raw({
+  display: 'grid',
+  gridTemplateColumns: '[minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 4rem]',
+  alignItems: 'center',
+  gap: '4',
+  px: '3',
+  textAlign: 'left',
+  borderBottomWidth: '1px',
+  borderColor: 'line',
+});
+const columns = {
+  plain: css(songRow),
+  numbered: css(songRow, {
+    gridTemplateColumns:
+      '[2.5rem minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 4rem]',
+  }),
+};
+// the header reserves the body's scrollbar width, so the columns line up
+const gutter = css({ overflowY: 'hidden', scrollbarGutter: 'stable' });
+
+const noTracks: TrackRow[] = [];
+
+function SongTable({
+  tracks,
+  numbered,
+  label,
+}: {
+  tracks: TrackRow[];
+  numbered: boolean;
+  label: string;
+}) {
+  const grid = columns[numbered ? 'numbered' : 'plain'];
+  const [playing, setPlaying] = useState<TrackId | null>(null);
+  useEffect(
+    () => window.tonic.onPlayer((player) => setPlaying(player.trackId)),
+    [],
+  );
+  // the list played is the table shown, from the row picked
+  const playRow = useCallback(
+    (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
+      if ('key' in event && event.key !== 'Enter') return;
+      void window.tonic.play(
+        tracks.map((track) => track.id),
+        Number(event.currentTarget.dataset.index),
+      );
+    },
+    [tracks],
+  );
+  const row = useCallback(
+    (track: TrackRow, index: number) => (
+      <tr
+        key={track.id}
+        data-index={index}
+        tabIndex={0}
+        aria-current={track.id === playing ? 'true' : undefined}
+        onDoubleClick={playRow}
+        onKeyDown={playRow}
+        className={cx(
+          grid,
+          css({
+            h: 'rowPc',
+            cursor: 'default',
+            _hover: { bg: 'surface' },
+            '&[aria-current=true]': { bg: 'selected', color: 'mark' },
+          }),
+        )}
+      >
+        {numbered && <td className={data}>{track.trackNo}</td>}
+        <td className={ellipsis}>{track.title}</td>
+        <td className={cx(ellipsis, sub)}>{track.artist}</td>
+        <td className={cx(ellipsis, sub)}>{track.album}</td>
+        <td className={data}>{clock(track.durationMs)}</td>
+      </tr>
+    ),
+    [grid, numbered, playing, playRow],
+  );
+
+  return (
+    <table
+      aria-label={label}
+      className={css({
+        display: 'grid',
+        gridTemplateRows: '[auto minmax(0, 1fr)]',
+        flex: '1',
+        minH: '[0]',
+      })}
+    >
+      <thead className={cx(gutter, css({ display: 'block' }))}>
+        <tr
+          className={cx(
+            grid,
+            css({ py: '2', color: 'textSub', textStyle: 'label' }),
+          )}
+        >
+          {numbered && <th aria-label='曲番号'>#</th>}
+          <th>タイトル</th>
+          <th>アーティスト</th>
+          <th>アルバム</th>
+          <th>時間</th>
+        </tr>
+      </thead>
+      <WindowedList
+        as='tbody'
+        items={tracks}
+        rowHeight={sizes.rowPc}
+        row={row}
+        className={gutter}
+      />
+    </table>
+  );
+}
+
+function GroupList({
+  groups,
+  selected,
+  label,
+  onSelect,
+}: {
+  groups: Group[];
+  selected: Group | undefined;
+  label: string;
+  onSelect: (key: string) => void;
+}) {
+  const choose = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) =>
+      onSelect(event.currentTarget.value),
+    [onSelect],
+  );
+  const row = useCallback(
+    (group: Group) => (
+      <li key={group.key}>
+        <button
+          type='button'
+          value={group.key}
+          aria-current={group === selected ? 'true' : undefined}
+          onClick={choose}
           className={css({
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'center',
             w: 'full',
-            mt: '4',
-            tableLayout: 'fixed',
-            borderCollapse: 'collapse',
+            h: 'rowPc',
+            px: '3',
+            textAlign: 'left',
+            rounded: 'control',
+            cursor: 'pointer',
+            _hover: { bg: 'selected' },
+            '&[aria-current=true]': { bg: 'selected' },
           })}
         >
-          <thead className={css({ color: 'textSub', textStyle: 'label' })}>
-            <tr>
-              <th className={cell}>タイトル</th>
-              <th className={cell}>アーティスト</th>
-              <th className={cell}>アルバム</th>
-              <th className={cx(cell, css({ w: '[5rem]' }))}>時間</th>
-            </tr>
-          </thead>
-          <tbody>
-            {view.tracks.map((track, index) => (
-              <tr
-                key={track.id}
-                data-index={index}
-                tabIndex={0}
-                aria-current={track.id === playing ? 'true' : undefined}
-                onDoubleClick={playRow}
-                onKeyDown={playRow}
-                className={css({
-                  cursor: 'default',
-                  _hover: { bg: 'surface' },
-                  '&[aria-current=true]': { bg: 'selected', color: 'mark' },
-                })}
-              >
-                <td className={cell}>{track.title}</td>
-                <td className={cell}>{track.artist}</td>
-                <td className={cell}>{track.album}</td>
-                <td
-                  className={cx(
-                    cell,
-                    css({ textStyle: 'data', color: 'textSub' }),
-                  )}
-                >
-                  {clock(track.durationMs)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+          <span className={cx(ellipsis, css({ w: 'full' }))}>
+            {group.label}
+          </span>
+          <span
+            className={cx(
+              ellipsis,
+              sub,
+              css({ w: 'full', textStyle: 'caption' }),
+            )}
+          >
+            {group.sub ? `${group.sub} · ` : ''}
+            {group.tracks.length} 曲
+          </span>
+        </button>
+      </li>
+    ),
+    [choose, selected],
+  );
+  return (
+    <WindowedList
+      as='ul'
+      items={groups}
+      rowHeight={sizes.rowPc}
+      row={row}
+      label={label}
+    />
+  );
+}
+
+/** One of the five views: a search box, then the groups on the left and the chosen group's songs on the right. */
+export function Browse({
+  view,
+  library,
+  onAdded,
+}: {
+  view: BrowseView;
+  library: LibraryView;
+  onAdded: () => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const find = useMemo(() => browser(library.tracks), [library.tracks]);
+  const groups = useMemo(() => find(view, query), [find, view, query]);
+  const { label, grouping } = views[view];
+  // the selection stays while its group still exists, else the first group
+  const selected = groups.find((g) => g.key === selectedKey) ?? groups[0];
+  const songCount = useMemo(
+    () => groups.reduce((sum, g) => sum + g.tracks.length, 0),
+    [groups],
+  );
+
+  if (library.tracks.length === 0) {
+    return (
+      <section>
+        <h1 className={css({ textStyle: 'title', mb: '6' })}>{label}</h1>
+        <p className={css({ color: 'textSub', mb: '4' })}>まだ曲がありません</p>
+        <AddFolder onAdded={onAdded} />
+      </section>
+    );
+  }
+
+  return (
+    <section
+      className={css({
+        flex: '1',
+        minH: '[0]',
+        display: 'flex',
+        flexDirection: 'column',
+      })}
+    >
+      <div
+        className={css({
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '4',
+          mb: '2',
+        })}
+      >
+        <h1 className={css({ textStyle: 'title' })}>{label}</h1>
+        <Input.Group
+          className={css({
+            position: 'relative',
+            w: '[18rem]',
+            '& input::-webkit-search-cancel-button': { display: 'none' },
+          })}
+        >
+          <Input.Root
+            type='search'
+            aria-label='ライブラリを検索'
+            placeholder='曲名・アーティスト・アルバム'
+            value={query}
+            onValueChange={setQuery}
+            className={cx(input(), css({ pr: '9' }))}
+          />
+          <Input.Clear
+            aria-label='検索を消す'
+            className={css({
+              position: 'absolute',
+              right: '1',
+              top: '1',
+              w: '[28px]',
+              h: '[28px]',
+              color: 'textSub',
+              cursor: 'pointer',
+              rounded: 'control',
+              _hover: { color: 'text' },
+            })}
+          >
+            ×
+          </Input.Clear>
+        </Input.Group>
+      </div>
+      <output
+        className={cx(
+          sub,
+          css({ display: 'flex', gap: '3', textStyle: 'label', mb: '4' }),
+        )}
+      >
+        {grouping && (
+          <span>
+            {groups.length} {label}
+          </span>
+        )}
+        <span>{songCount} 曲</span>
+      </output>
+      {groups.length === 0 ? (
+        <p className={sub}>見つかりませんでした</p>
+      ) : grouping ? (
+        <div
+          className={css({
+            flex: '1',
+            minH: '[0]',
+            display: 'grid',
+            gridTemplateColumns: '[18rem minmax(0, 1fr)]',
+            gap: '6',
+          })}
+        >
+          <GroupList
+            groups={groups}
+            selected={selected}
+            label={label}
+            onSelect={setSelectedKey}
+          />
+          {selected && (
+            <div
+              className={css({
+                display: 'flex',
+                flexDirection: 'column',
+                minH: '[0]',
+              })}
+            >
+              <h2 className={cx(ellipsis, css({ textStyle: 'section' }))}>
+                {selected.label}
+              </h2>
+              <p className={cx(ellipsis, sub, css({ textStyle: 'caption' }))}>
+                {selected.sub ? `${selected.sub} · ` : ''}
+                {selected.tracks.length} 曲
+              </p>
+              <SongTable
+                key={`${view}\u0000${selected.key}`}
+                tracks={selected.tracks}
+                numbered={view === 'albums'}
+                label={selected.label}
+              />
+            </div>
+          )}
+        </div>
+      ) : (
+        <SongTable
+          tracks={selected?.tracks ?? noTracks}
+          numbered={false}
+          label='曲'
+        />
       )}
     </section>
   );

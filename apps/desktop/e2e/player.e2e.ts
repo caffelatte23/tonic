@@ -68,9 +68,10 @@ async function launch(): Promise<Page> {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
   }, music);
   const page = await app.firstWindow();
-  if ((await page.locator('tbody tr').count()) === 0) {
-    await page.getByRole('button', { name: 'フォルダを追加' }).click();
-  }
+  // a fresh profile shows the add button; a later launch shows the songs once the library loads
+  const add = page.getByRole('button', { name: 'フォルダを追加' });
+  await add.or(page.locator('tbody tr').first()).waitFor();
+  if (await add.isVisible()) await add.click();
   await expect.poll(() => page.locator('tbody tr').count()).toBe(3);
   return page;
 }

@@ -8,7 +8,7 @@ import {
   utimesSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 
 import Database from 'better-sqlite3';
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
@@ -92,6 +92,9 @@ test('the first scan lists every song, then hashes each one once', async () => {
       .tracks.map((t) => t.title)
       .toSorted(),
   ).toEqual(paths.map((_, i) => `Song ${i + 1}`).toSorted());
+  expect(
+    new Set(lib.view().tracks.map((t) => `${t.root}|${t.folder}`)),
+  ).toEqual(new Set([`${music}|${posix.dirname(paths[0]!)}`]));
   await lib.settled();
   const state = rows();
   expect(live(state)).toHaveLength(6);

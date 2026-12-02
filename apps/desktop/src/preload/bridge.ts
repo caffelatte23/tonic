@@ -3,8 +3,22 @@ import type { ThemePreference } from '@tonic/tokens';
 
 export type TrackRow = Pick<
   TrackTags,
-  'title' | 'artist' | 'album' | 'trackNo' | 'durationMs'
-> & { id: TrackId; format: AudioFormat };
+  | 'title'
+  | 'artist'
+  | 'albumArtist'
+  | 'album'
+  | 'trackNo'
+  | 'discNo'
+  | 'genre'
+  | 'durationMs'
+> & {
+  id: TrackId;
+  format: AudioFormat;
+  /** The music folder the file is in, as the user added it. */
+  root: string;
+  /** The file's folder relative to `root`, `/`-separated; `''` for the root itself. */
+  folder: string;
+};
 
 export type LibraryView = { roots: string[]; tracks: TrackRow[] };
 
