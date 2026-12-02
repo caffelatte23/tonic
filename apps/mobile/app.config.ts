@@ -73,6 +73,8 @@ const config: ExpoConfig = {
   plugins: [
     'expo-router',
     'expo-sqlite',
+    // without this, 3-button navigation gets a system scrim that ignores the app's theme
+    ['expo-navigation-bar', { enforceContrast: false }],
     ['expo-font', { fonts }],
     [
       'expo-splash-screen',
