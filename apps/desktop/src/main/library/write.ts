@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { copyFile, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -13,6 +12,7 @@ import {
 import { parseFile, type IAudioMetadata } from 'music-metadata';
 
 import { maxTrackNo, type Cover, type TagEdit } from '../../preload/bridge.ts';
+import { unscannedTempName } from './scan.ts';
 
 function shown(meta: IAudioMetadata, name: string) {
   return {
@@ -41,9 +41,11 @@ function expected(before: IAudioMetadata, edit: TagEdit, name: string) {
   return shown({ ...before, common }, name);
 }
 
+const loadTaglibOnFirstEdit = () => import('node-taglib-sharp');
+
 async function tag(copy: string, format: AudioFormat | null, edit: TagEdit) {
   const { ByteVector, File, Id3v2Settings, Picture, PictureType, TagTypes } =
-    await import('node-taglib-sharp');
+    await loadTaglibOnFirstEdit();
   // keep genres as the text they were, instead of rewriting them as ID3v1 numbers
   Id3v2Settings.useNumericGenres = false;
   const file = File.createFromPath(copy, `taglib/${format}`);
@@ -109,7 +111,7 @@ async function replace(from: string, to: string) {
  * (and everything else as before) renames it over the song. On any failure the song is left as it was.
  */
 export async function writeTags(path: string, edit: TagEdit) {
-  const tmp = join(dirname(path), `.tonic-${randomUUID()}.tmp`);
+  const tmp = join(dirname(path), unscannedTempName());
   const name = basename(path);
   try {
     const want = expected(await parseFile(path), edit, name);

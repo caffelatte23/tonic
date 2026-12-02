@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -17,6 +18,8 @@ export const isUnder = (relPath: string, dirs: string[]) =>
   dirs.some(
     (dir) => dir === '' || relPath === dir || relPath.startsWith(`${dir}/`),
   );
+
+export const unscannedTempName = () => `.tonic-${randomUUID()}.tmp`;
 
 /**
  * Walks `dirs` (relative to `root`, `/`-separated, `''` for the root itself) and returns every supported file.

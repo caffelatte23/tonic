@@ -18,7 +18,7 @@ const fields: [Text, string][] = [
   ['album', 'アルバム'],
   ['trackNo', '曲番号'],
 ];
-const single = new Set<Text>(['title', 'trackNo']);
+const oneSongOnly = new Set<Text>(['title', 'trackNo']);
 
 function shared(tracks: TrackRow[], field: Text): string | null {
   const values = new Set(tracks.map((track) => String(track[field] ?? '')));
@@ -97,9 +97,9 @@ function TagForm({
         fields.map(([field]) => [field, initial[field] ?? '']),
       ) as Record<Text, string>,
   );
-  const [cover, setCover] = useState<Cover | null>();
+  const [cover, setCover] = useState<TagEdit['cover']>();
   const [saving, setSaving] = useState(false);
-  const [errors, setErrors] = useState<[string, string][]>([]);
+  const [errors, setErrors] = useState<[id: string, message: string][]>([]);
 
   const setValue = useCallback(
     (field: Text, value: string) =>
@@ -163,7 +163,7 @@ function TagForm({
           name={name}
           value={values[field]}
           mixed={initial[field] === null}
-          disabled={saving || (many && single.has(field))}
+          disabled={saving || (many && oneSongOnly.has(field))}
           invalid={field === 'trackNo' && badTrackNo}
           onChange={setValue}
         />
