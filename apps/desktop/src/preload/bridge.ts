@@ -8,6 +8,16 @@ export type TrackRow = Pick<
 
 export type LibraryView = { roots: string[]; tracks: TrackRow[] };
 
+/** What the player reports; the position about four times a second while it moves. */
+export type PlayerView = {
+  /** The song playing or about to, or null when nothing is queued. */
+  trackId: TrackId | null;
+  paused: boolean;
+  positionMs: number;
+  durationMs: number;
+  error: string | null;
+};
+
 /** What the preload exposes to the renderer as `window.tonic`. */
 export type Bridge = {
   initialTheme: ThemePreference;
@@ -17,6 +27,14 @@ export type Bridge = {
   addFolder(): Promise<string | null>;
   /** Calls `listener` whenever songs were added, changed or removed; returns the unsubscribe. */
   onLibraryChanged(listener: () => void): () => void;
+  /** Plays `ids[index]`, then the rest of `ids` in order. */
+  play(ids: TrackId[], index: number): Promise<void>;
+  toggle(): Promise<void>;
+  seek(ms: number): Promise<void>;
+  next(): Promise<void>;
+  prev(): Promise<void>;
+  /** Calls `listener` with the latest view now (if any) and on every change; returns the unsubscribe. */
+  onPlayer(listener: (view: PlayerView) => void): () => void;
 };
 
 declare global {

@@ -281,6 +281,17 @@ export function openLibrary(file: string, onChange: () => void) {
       };
     },
 
+    /** Where a song's file is, or was if it has been removed since; undefined for an id the DB never had. */
+    pathOf(id: TrackId): string | undefined {
+      const row = db
+        .select({ root: roots.path, relPath: tracks.relPath })
+        .from(tracks)
+        .innerJoin(roots, eq(roots.id, tracks.rootId))
+        .where(eq(tracks.id, id))
+        .get();
+      return row && join(row.root, row.relPath);
+    },
+
     /** Resolves once queued scans finish and every reachable file has a hash. For tests and perf runs. */
     async settled() {
       await queue;

@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
-import type { Bridge } from './bridge.ts';
+import type { Bridge, PlayerView } from './bridge.ts';
 import type { ThemePreference } from '@tonic/tokens';
 
 // main validated the setting before passing it in additionalArguments
@@ -8,6 +8,14 @@ const themeArg = '--tonic-theme=';
 const initialTheme = process.argv
   .find((arg) => arg.startsWith(themeArg))
   ?.slice(themeArg.length) as ThemePreference;
+
+// subscribed before the page loads, so a view sent before React subscribes (mpv missing, say) is kept
+let lastView: PlayerView | undefined;
+const viewListeners = new Set<(view: PlayerView) => void>();
+ipcRenderer.on('player:view', (_event, view: PlayerView) => {
+  lastView = view;
+  for (const listener of viewListeners) listener(view);
+});
 
 contextBridge.exposeInMainWorld('tonic', {
   initialTheme,
@@ -20,5 +28,15 @@ contextBridge.exposeInMainWorld('tonic', {
     const handler = () => listener();
     ipcRenderer.on('library:changed', handler);
     return () => ipcRenderer.off('library:changed', handler);
+  },
+  play: (ids, index) => ipcRenderer.invoke('player:play', ids, index),
+  toggle: () => ipcRenderer.invoke('player:toggle'),
+  seek: (ms) => ipcRenderer.invoke('player:seek', ms),
+  next: () => ipcRenderer.invoke('player:next'),
+  prev: () => ipcRenderer.invoke('player:prev'),
+  onPlayer(listener) {
+    if (lastView) listener(lastView);
+    viewListeners.add(listener);
+    return () => viewListeners.delete(listener);
   },
 } satisfies Bridge);

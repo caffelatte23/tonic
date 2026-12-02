@@ -6,10 +6,20 @@ import {
   themes,
   type ThemePreference,
 } from '@tonic/tokens';
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  nativeTheme,
+  powerMonitor,
+} from 'electron';
 
 import { openLibrary } from './library/library.ts';
+import { createPlayer } from './player/player.ts';
 import { loadSettings, saveSettings } from './settings.ts';
+
+import type { TrackId } from '@tonic/core';
 
 // e2e runs each launch against its own throwaway profile
 if (process.env.TONIC_USER_DATA) {
@@ -45,6 +55,42 @@ void app.whenReady().then(() => {
   app.on('will-quit', () => void library.close());
   ipcMain.handle('library:get', () => library.view());
 
+  const player = createPlayer({
+    // shortcut: mpv.exe is looked up in the app folder, where `pnpm --filter @tonic/desktop fetch-mpv` puts it;
+    // packaging (out of scope) must ship it in the resources and look in process.resourcesPath
+    binary: join(app.getAppPath(), 'resources', 'mpv', 'mpv.exe'),
+    pathOf: (id) => library.pathOf(id),
+    onView: (view) =>
+      BrowserWindow.getAllWindows().forEach((w) =>
+        w.webContents.send('player:view', view),
+      ),
+    // e2e plays without a sound device
+    args: process.env.TONIC_MPV_AO ? [`--ao=${process.env.TONIC_MPV_AO}`] : [],
+  });
+  app.on('will-quit', () => player.quit());
+  powerMonitor.on('resume', () => void player.recover());
+  const isTrackId = (id: unknown): id is TrackId => Number.isSafeInteger(id);
+  ipcMain.handle(
+    'player:play',
+    async (_event, ids: unknown, index: unknown) => {
+      if (
+        !Array.isArray(ids) ||
+        !ids.every(isTrackId) ||
+        !Number.isSafeInteger(index)
+      )
+        throw new Error('player:play wants song ids and an index');
+      await player.play(ids, index as number);
+    },
+  );
+  ipcMain.handle('player:toggle', () => player.toggle());
+  ipcMain.handle('player:seek', async (_event, ms: unknown) => {
+    if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0)
+      throw new Error('player:seek wants a position in ms');
+    await player.seek(ms);
+  });
+  ipcMain.handle('player:next', () => player.next());
+  ipcMain.handle('player:prev', () => player.prev());
+
   const scheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
   const win = new BrowserWindow({
     title: 'Tonic',
@@ -67,6 +113,8 @@ void app.whenReady().then(() => {
     const [path] = picked.filePaths;
     return picked.canceled || !path ? null : library.addRoot(path);
   });
+
+  win.webContents.on('did-finish-load', () => player.push());
 
   win.once('ready-to-show', () => {
     win.show();

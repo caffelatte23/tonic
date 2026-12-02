@@ -19,6 +19,8 @@ import {
 } from '../../../scripts/make-fixture-library.ts';
 import { openLibrary, type Library } from './library.ts';
 
+import type { TrackId } from '@tonic/core';
+
 type Row = {
   id: number;
   relPath: string;
@@ -154,6 +156,10 @@ test('a moved file keeps its id and bumps seq by one', async () => {
   });
   expect(after.tracks).toHaveLength(before.tracks.length);
   expect(after.seq).toBe(before.seq + 1);
+  expect(library!.pathOf(moved.id as TrackId)).toBe(
+    join(music, 'Moved/song.flac'),
+  );
+  expect(library!.pathOf(9999 as TrackId)).toBeUndefined();
 });
 
 test('a deleted file becomes a tombstone and bumps seq by one', async () => {
