@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type KeyboardEvent,
   type MouseEvent,
@@ -11,6 +12,7 @@ import {
 import { css, cx } from '../../styled-system/css';
 import { button, input } from '../../styled-system/recipes';
 import { Input } from '../ui/input.ts';
+import { createMenuController, Menu } from '../ui/menu.ts';
 import { browser, views, type BrowseView, type Group } from './browse.ts';
 import { clock } from './clock.ts';
 import { WindowedList } from './WindowedList.tsx';
@@ -62,7 +64,8 @@ const data = css({ textStyle: 'data', color: 'textSub' });
 // rows are grids, so a virtual <tbody> can scroll on its own and still line up with the header
 const songRow = css.raw({
   display: 'grid',
-  gridTemplateColumns: '[minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 4rem]',
+  gridTemplateColumns:
+    '[minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 4rem 3rem 6rem]',
   alignItems: 'center',
   gap: '4',
   px: '3',
@@ -74,13 +77,19 @@ const columns = {
   plain: css(songRow),
   numbered: css(songRow, {
     gridTemplateColumns:
-      '[2.5rem minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 4rem]',
+      '[2.5rem minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 4rem 3rem 6rem]',
   }),
 };
 // the header reserves the body's scrollbar width, so the columns line up
 const gutter = css({ overflowY: 'hidden', scrollbarGutter: 'stable' });
 
 const noTracks: TrackRow[] = [];
+
+const day = new Intl.DateTimeFormat('ja-JP', {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
 
 function SongTable({
   tracks,
@@ -107,6 +116,25 @@ function SongTable({
     },
     [tracks],
   );
+
+  // one menu for the whole table; a right-click (or Shift+F10) on a row opens it for that row
+  const [menu] = useState(() => createMenuController());
+  const menuFor = useRef<TrackId | null>(null);
+  const openMenu = useCallback(
+    (event: MouseEvent<HTMLElement>) => {
+      event.preventDefault();
+      menuFor.current =
+        tracks[Number(event.currentTarget.dataset.index)]?.id ?? null;
+      const { clientX: x, clientY: y } = event;
+      void menu.open({ anchor: x || y ? { x, y } : event.currentTarget });
+    },
+    [menu, tracks],
+  );
+  const runMenu = useCallback((value: string) => {
+    if (value === 'play-next' && menuFor.current !== null)
+      void window.tonic.playNext([menuFor.current]);
+  }, []);
+
   const row = useCallback(
     (track: TrackRow, index: number) => (
       <tr
@@ -116,6 +144,7 @@ function SongTable({
         aria-current={track.id === playing ? 'true' : undefined}
         onDoubleClick={playRow}
         onKeyDown={playRow}
+        onContextMenu={openMenu}
         className={cx(
           grid,
           css({
@@ -131,9 +160,13 @@ function SongTable({
         <td className={cx(ellipsis, sub)}>{track.artist}</td>
         <td className={cx(ellipsis, sub)}>{track.album}</td>
         <td className={data}>{clock(track.durationMs)}</td>
+        <td className={data}>{track.playCount || ''}</td>
+        <td className={data}>
+          {track.lastPlayedAt !== null && day.format(track.lastPlayedAt)}
+        </td>
       </tr>
     ),
-    [grid, numbered, playing, playRow],
+    [grid, numbered, openMenu, playing, playRow],
   );
 
   return (
@@ -158,6 +191,8 @@ function SongTable({
           <th>アーティスト</th>
           <th>アルバム</th>
           <th>時間</th>
+          <th aria-label='再生回数'>回数</th>
+          <th>最終再生</th>
         </tr>
       </thead>
       <WindowedList
@@ -167,6 +202,34 @@ function SongTable({
         row={row}
         className={gutter}
       />
+      <Menu.Root controller={menu} onAction={runMenu}>
+        <Menu.Content
+          className={css({
+            minW: '[10rem]',
+            p: '1',
+            bg: 'surface',
+            borderWidth: '1px',
+            borderColor: 'line',
+            rounded: 'control',
+            outline: 'none',
+          })}
+        >
+          <Menu.Item
+            value='play-next'
+            className={css({
+              display: 'flex',
+              alignItems: 'center',
+              h: 'controlSm',
+              px: '3',
+              rounded: 'control',
+              cursor: 'default',
+              '&[data-highlighted]': { bg: 'selected' },
+            })}
+          >
+            次に再生
+          </Menu.Item>
+        </Menu.Content>
+      </Menu.Root>
     </table>
   );
 }
