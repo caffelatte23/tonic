@@ -1,9 +1,3 @@
-// Gapless check on a recorded test tone (a continuous sine), rebuilt from the PoC 1 / PoC 3 method.
-//   node scripts/analyze-gap.mjs <recording.wav> [frequency=330]   silences, clicks and total length
-//   node scripts/analyze-gap.mjs gen <dir>                          writes the test tone, see makeTone
-//   node scripts/analyze-gap.mjs selftest
-// A silence is the signal staying near zero longer than a sine ever does. A click is a sample the sine
-// recurrence x[n] = 2cos(w) x[n-1] - x[n-2] does not predict, as a ratio of the amplitude (0.05 or more).
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -14,7 +8,6 @@ import ffmpeg from 'ffmpeg-static';
 
 const clickThreshold = 0.05;
 
-/** Channel 0 of a PCM or float WAV, as numbers in [-1, 1]. */
 export function readWav(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const tag = (at) => String.fromCharCode(...bytes.subarray(at, at + 4));
@@ -62,7 +55,6 @@ export function readWav(bytes) {
   throw new Error('no data chunk');
 }
 
-/** Silences and clicks in a recording of a `frequency` Hz sine. Times in seconds. */
 export function analyze({ sampleRate, samples }, frequency = 330) {
   const period = sampleRate / frequency;
   const peaks = [];
@@ -79,7 +71,6 @@ export function analyze({ sampleRate, samples }, frequency = 330) {
   peaks.sort((a, b) => a - b);
   const amplitude = peaks[Math.floor(peaks.length / 2)] ?? 0;
 
-  // a sine stays under 5% of its amplitude for about 2% of a period; 0.2 ms covers several of those
   const quiet = amplitude * 0.05;
   const minRun = Math.max(8, Math.round(sampleRate * 0.0002));
   const runs = [];
@@ -108,7 +99,6 @@ export function analyze({ sampleRate, samples }, frequency = 330) {
       Math.abs(samples[n] - k * samples[n - 1] + samples[n - 2]) / amplitude;
     if (strength < clickThreshold) continue;
     const near = clicks.at(-1);
-    // one discontinuity disturbs a few samples: count it once, at its strongest
     if (near && n / sampleRate - near.at < 0.01) {
       if (strength > near.strength)
         Object.assign(near, { at: n / sampleRate, strength });
@@ -135,11 +125,6 @@ export const formats = {
   opus: ['-c:a', 'libopus', '-b:a', '160k'],
 };
 
-/**
- * The PoC test tone: a 330 Hz sine, 9.1 s at 48 kHz (Opus's own rate, so nothing is resampled), cut where
- * the sine is not at zero (3.00075 s near a peak, 6.000375 s at 45 degrees). For each format writes
- * `<dir>/<format>/full.<ext>` and `part1..3.<ext>`, each part encoded on its own like an album's songs.
- */
 export async function makeTone(dir) {
   const run = promisify(execFile);
   const cuts = [0, 144_036, 288_018, 9.1 * 48_000];
@@ -191,7 +176,6 @@ function selftest() {
   assert.deepEqual([clean.silences, clean.clicks], [[], []]);
   assert(Math.abs(clean.amplitude - 0.125) < 0.001);
 
-  // 5 ms of silence at 1 s, then the sine carries on in phase
   const gapped = sine(sampleRate * 2);
   gapped.fill(0, sampleRate, sampleRate + 240);
   const gap = analyze({ sampleRate, samples: gapped });
@@ -201,7 +185,6 @@ function selftest() {
       Math.abs(gap.silences[0].ms - 5) < 0.2,
   );
 
-  // a phase jump at 0.5 s is a click, and only one
   const jumped = sine(sampleRate);
   jumped.set(
     sine(sampleRate / 2, 1).subarray(0, sampleRate / 2),

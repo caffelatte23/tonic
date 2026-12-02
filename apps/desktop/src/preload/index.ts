@@ -9,7 +9,6 @@ const initialTheme = process.argv
   .find((arg) => arg.startsWith(themeArg))
   ?.slice(themeArg.length) as ThemePreference;
 
-// subscribed before the page loads, so a view sent before React subscribes (mpv missing, say) is kept
 let lastView: PlayerView | undefined;
 const viewListeners = new Set<(view: PlayerView) => void>();
 ipcRenderer.on('player:view', (_event, view: PlayerView) => {

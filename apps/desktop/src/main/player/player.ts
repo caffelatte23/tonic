@@ -15,7 +15,6 @@ import {
 import type { PlayerView } from '../../preload/bridge.ts';
 import type { TrackId } from '@tonic/core';
 
-/** Feishin's defaults plus gapless audio, as tested in PoC 3. */
 const mpvArgs = [
   '--idle=yes',
   '--no-config',
@@ -29,7 +28,7 @@ const mpvArgs = [
 /**
  * How long a paused or finished song keeps the sound device open. Opening it again costs about 300 ms in
  * WASAPI's IAudioClient::Initialize, so a play within this time starts at once; after it, mpv lets go of
- * the device so the PC can sleep. TONIC_CLOSE_DELAY_MS is for tests.
+ * the device so the PC can sleep.
  */
 const closeDelayMs = () =>
   Number(process.env.TONIC_CLOSE_DELAY_MS) || 5 * 60_000;
@@ -152,19 +151,12 @@ async function startMpv(
 }
 
 type Options = {
-  /** mpv.exe */
   binary: string;
-  /** The file of a song; undefined for an id the library never had. */
   pathOf(id: TrackId): string | undefined;
   onView(view: PlayerView): void;
-  /** Extra mpv options, for tests: `--ao=pcm` and the like. */
   args: string[];
 };
 
-/**
- * The adapter between the queue reducer and a running mpv: feeds mpv's events and the user's commands
- * through `reduce` one at a time, carries out the commands it returns, and reports a `PlayerView`.
- */
 export function createPlayer({ binary, pathOf, onView, args }: Options) {
   let state: QueueState = idle;
   let mpv: Mpv | null = null;
@@ -185,14 +177,12 @@ export function createPlayer({ binary, pathOf, onView, args }: Options) {
     lastPush = performance.now();
     onView({
       ...view,
-      // mpv holds nothing then: the bar shows the song paused where play will load it
       ...(state.kind === 'closed'
         ? { paused: true, positionMs: state.atMs }
         : {}),
       trackId: currentTrack(state),
     });
   };
-  // the position changes with every audio buffer; the bar needs about four a second
   const pushSoon = () => {
     timer ??= setTimeout(
       push,
@@ -272,7 +262,6 @@ export function createPlayer({ binary, pathOf, onView, args }: Options) {
       );
   }
 
-  /** The running mpv, started on first use and again after it stopped; a new mpv starts from an empty queue. */
   function ensure() {
     if (mpv) return Promise.resolve(mpv);
     starting ??= (async () => {
@@ -290,7 +279,6 @@ export function createPlayer({ binary, pathOf, onView, args }: Options) {
           () => started && gone(started),
         );
         mpv = started;
-        // a new mpv holds nothing: the song waits where it was, for play to load it again
         [state] = reduce(state, { type: 'close', atMs: view.positionMs });
         view.error = null;
         push();
@@ -308,7 +296,6 @@ export function createPlayer({ binary, pathOf, onView, args }: Options) {
 
   async function step(m: Mpv, event: QueueEvent): Promise<void> {
     const before = currentTrack(state);
-    // the song plays on from where the bar showed it
     if (state.kind === 'closed') view.positionMs = state.atMs;
     const [next, commands] = reduce(state, event);
     state = next;
@@ -316,14 +303,13 @@ export function createPlayer({ binary, pathOf, onView, args }: Options) {
       view.positionMs = event.type === 'play' ? (event.startMs ?? 0) : 0;
       push();
     } else if (state.kind === 'closed') push();
+    /* oxlint-disable react-doctor/async-await-in-loop -- mpv must get the commands in order */
     for (const command of commands) {
       switch (command.type) {
         case 'load': {
-          // an unknown song gets an empty path: mpv reports it as failed and goes on to the next one, as for a broken file
           const options = command.startMs
             ? [-1, `start=${command.startMs / 1000}`]
             : [];
-          // oxlint-disable-next-line react-doctor/async-await-in-loop -- mpv must get the commands in order
           const reply = (await m.command(
             'loadfile',
             pathOf(command.trackId) ?? '',
@@ -332,37 +318,30 @@ export function createPlayer({ binary, pathOf, onView, args }: Options) {
           )) as {
             playlist_entry_id: EntryId;
           };
-          // oxlint-disable-next-line react-doctor/async-await-in-loop -- the reply is part of this step
           await step(m, { type: 'loaded', entryId: reply.playlist_entry_id });
           break;
         }
         case 'remove-finished':
-          // oxlint-disable-next-line react-doctor/async-await-in-loop -- in order, as above
           await m.command('playlist-remove', 0);
           break;
         case 'unpause':
-          // oxlint-disable-next-line react-doctor/async-await-in-loop -- in order, as above
           await m.command('set_property', 'pause', false);
           break;
         case 'cycle-pause':
-          // oxlint-disable-next-line react-doctor/async-await-in-loop -- in order, as above
           await m.command('cycle', 'pause');
           break;
         case 'seek':
-          // oxlint-disable-next-line react-doctor/async-await-in-loop -- in order, as above
           await m.command('seek', command.ms / 1000, 'absolute');
           break;
         case 'stop':
-          // oxlint-disable-next-line react-doctor/async-await-in-loop -- in order, as above
           await m.command('stop');
           break;
       }
     }
-    // any play, seek or song change starts the wait again, or ends it
+    /* oxlint-enable react-doctor/async-await-in-loop */
     armClose();
   }
 
-  // one event at a time, its commands and their replies included, so a reply is never reduced after a later event
   let chain = Promise.resolve();
   function dispatch(event: QueueEvent) {
     chain = chain
@@ -374,7 +353,6 @@ export function createPlayer({ binary, pathOf, onView, args }: Options) {
     return chain;
   }
 
-  // start mpv now, so the first double-click does not wait for it
   void ensure();
 
   return {
@@ -386,10 +364,8 @@ export function createPlayer({ binary, pathOf, onView, args }: Options) {
     seek: (ms: number) => dispatch({ type: 'seek', ms }),
     next: () => dispatch({ type: 'next' }),
     prev: () => dispatch({ type: 'prev' }),
-    /** Sends the current view again, to a window that just loaded. */
     push,
 
-    /** After sleep: if mpv or its pipe is gone, starts a new one, and plays the song on from where it was if it was playing. */
     async recover() {
       if (mpv || quitting) return;
       const playing =

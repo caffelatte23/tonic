@@ -20,7 +20,6 @@ const load = (trackId: number, mode: 'replace' | 'append'): MpvCommand => ({
   mode,
 });
 
-/** Feeds events in order, like the player does; returns the end state and each event's commands. */
 function run(events: QueueEvent[], from: QueueState = idle) {
   let state = from;
   const commands = events.map((event) => {
@@ -31,7 +30,6 @@ function run(events: QueueEvent[], from: QueueState = idle) {
   return { state, commands, track: currentTrack(state) };
 }
 
-/** play(ids, 0) with mpv's replies: entries 1 (track 11) and 2 (track 12), and 1 has started. */
 const started: QueueEvent[] = [
   { type: 'play', ids, index: 0 },
   { type: 'loaded', entryId: entry(1) },
@@ -77,13 +75,11 @@ test('the whole list plays through, then the queue is idle', () => {
     { type: 'end-file', entryId: entry(3), reason: 'eof' },
     { type: 'idle' },
   ]);
-  // the last song starts with nothing to append
   expect(commands[8]).toEqual([{ type: 'remove-finished' }]);
   expect(state).toEqual(idle);
   expect(currentTrack(state)).toBeNull();
 });
 
-// PoC 3: a doubled event ran "remove the finished song" twice and removed the playing one
 test('the same start-file twice does not drop the playing song', () => {
   const once = run([...started, { type: 'start-file', entryId: entry(2) }]);
   const twice = run([{ type: 'start-file', entryId: entry(2) }], once.state);
@@ -128,7 +124,6 @@ test("mpv's idle before the song starts is not the end of playback", () => {
     { type: 'idle' },
   ]);
   expect(early.track).toBe(11);
-  // and the song still takes over once it starts
   expect(
     run(
       [
@@ -165,7 +160,6 @@ test('next and prev move through the list and stop at its ends', () => {
     { type: 'unpause' },
   ]);
 
-  // on the first song, prev starts it again
   const first = run([...started, { type: 'prev' }]);
   expect(first.track).toBe(11);
   expect(first.commands.at(-1)).toEqual([{ type: 'seek', ms: 0 }]);
@@ -188,7 +182,6 @@ test('play can resume a song part way through', () => {
   expect(commands[0]?.[0]).toEqual({ ...load(13, 'replace'), startMs: 61_500 });
 });
 
-/** play(ids, 2), the last song, with its entry 1 started. */
 const lastStarted: QueueEvent[] = [
   { type: 'play', ids, index: 2 },
   { type: 'loaded', entryId: entry(1) },
@@ -200,7 +193,6 @@ test('the last song stops at its end and stays the current song', () => {
   expect(state.kind).toBe('ended');
   expect(track).toBe(13);
   expect(commands.at(-1)).toEqual([]);
-  // mpv's later idle or end-file do not take it away
   expect(run([{ type: 'idle' }], state).state).toEqual(state);
 });
 
@@ -230,7 +222,6 @@ test('close lets mpv go of the song, and play loads it again where it was', () =
   expect(closed.state).toMatchObject({ kind: 'closed', atMs: 42_000 });
   expect(closed.track).toBe(11);
 
-  // the stop's own events change nothing
   const after = run(
     [
       { type: 'end-file', entryId: entry(1), reason: 'stop' },
@@ -249,7 +240,6 @@ test('close lets mpv go of the song, and play loads it again where it was', () =
       { type: 'unpause' },
     ],
   ]);
-  // a seek while closed only moves where play will load it
   const moved = run(
     [{ type: 'seek', ms: 5000 }, { type: 'toggle' }],
     closed.state,

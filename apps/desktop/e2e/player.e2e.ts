@@ -1,4 +1,3 @@
-// Plays through mpv without a sound device. TONIC_MPV_AO=wasapi measures the start time on the real one.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -22,11 +21,9 @@ const music = join(work, 'music');
 const screenshotDir = process.env.SCREENSHOT_DIR;
 
 let app: ElectronApplication | undefined;
-/** The main process's `[player] playback started` lines: epoch ms at playback-restart. */
 let started: number[] = [];
 
 beforeAll(async () => {
-  // one album, Song 1 to 3, three seconds each
   await makeFixtureLibrary(music, { count: 3, seconds: 3 });
 }, 120_000);
 
@@ -68,7 +65,6 @@ async function launch(): Promise<Page> {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
   }, music);
   const page = await app.firstWindow();
-  // a fresh profile shows the add button; a later launch shows the songs once the library loads
   const add = page.getByRole('button', { name: 'フォルダを追加' });
   await add.or(page.locator('tbody tr').first()).waitFor();
   if (await add.isVisible()) await add.click();
@@ -107,7 +103,6 @@ test('double-clicking a song plays it, the album rolls on, and quitting leaves n
     await page.screenshot({ path: join(screenshotDir, 'pr05-bar.png') });
   }
 
-  // three-second songs: the second one takes over by itself
   await expect
     .poll(() => bar(page).getByText('Song 2').count(), { timeout: 6000 })
     .toBe(1);
@@ -144,7 +139,6 @@ test('after mpv dies, a resume from sleep starts it again and the song plays on 
 
   await app!.evaluate(({ powerMonitor }) => powerMonitor.emit('resume'));
   await expect.poll(() => bar(page).getByText('Song 3').count()).toBe(1);
-  // it comes back paused where it was, and plays on from there
   await expect
     .poll(() => page.getByRole('button', { name: '再生' }).count())
     .toBe(1);
@@ -196,7 +190,6 @@ test('the last song stops at its end, and plays again after the close delay let 
     .poll(() => page.getByRole('button', { name: '一時停止' }).count())
     .toBe(1);
 
-  // three seconds later it is paused at its end, still in the bar
   await expect
     .poll(() => page.getByRole('button', { name: '再生' }).count(), {
       timeout: 6000,
@@ -205,7 +198,6 @@ test('the last song stops at its end, and plays again after the close delay let 
   expect(await bar(page).getByText('Song 3').count()).toBe(1);
   expect(await elapsedMs(page)).toBeGreaterThanOrEqual(2000);
 
-  // the close delay unloads it: it waits at the start for play
   await expect.poll(() => elapsedMs(page), { timeout: 5000 }).toBe(0);
   expect(await bar(page).getByText('Song 3').count()).toBe(1);
   await page.getByRole('button', { name: '再生' }).click();

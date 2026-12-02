@@ -76,7 +76,6 @@ void app.whenReady().then(() => {
         w.webContents.send('player:view', view),
       );
     },
-    // e2e plays without a sound device
     args: process.env.TONIC_MPV_AO ? [`--ao=${process.env.TONIC_MPV_AO}`] : [],
   });
   app.on('will-quit', () => player.quit());

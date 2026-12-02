@@ -1,6 +1,3 @@
-// Puts the official mpv build at resources/mpv/mpv.exe:  pnpm --filter @tonic/desktop fetch-mpv
-// The mpv-player/mpv GitHub CI build (the `git-release` tag): mpv.io names it as the only build not made by
-// a third party. Safe to rerun: an mpv.exe with the pinned hash is kept as is.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
@@ -21,10 +18,8 @@ import { promisify } from 'node:util';
 // `gh api repos/mpv-player/mpv/releases/tags/git-release`, and update the three pins below.
 const zipUrl =
   'https://github.com/mpv-player/mpv/releases/download/git-release/mpv-v0.42.0-dev-g6a9819831-46259886005-x86_64-w64-mingw32-full.zip';
-/** The digest GitHub lists for the asset. */
 const zipSha256 =
   'e17af9f04da1841d6c858b4d9fde548a703aec6bc82758d23c09ca292dd11de7';
-/** mpv.exe inside that zip. */
 const exeSha256 =
   'b4af50e75ab8a6b4068b301170ec1f62d4a5df32a3236a816a1fb36076fde756';
 

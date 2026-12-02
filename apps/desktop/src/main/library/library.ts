@@ -285,7 +285,6 @@ export function openLibrary(file: string, onChange: () => void) {
       };
     },
 
-    /** Where a song's file is, or was if it has been removed since; undefined for an id the DB never had. */
     pathOf(id: TrackId): string | undefined {
       const row = db
         .select({ root: roots.path, relPath: tracks.relPath })

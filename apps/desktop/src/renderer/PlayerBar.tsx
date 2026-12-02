@@ -42,10 +42,8 @@ function Icon({ d }: { d: string }) {
 
 const time = css({ textStyle: 'data', color: 'textSub', minW: '[5ch]' });
 
-/** The playback bar at the bottom of the window. `tracks` names the song that plays. */
 export function PlayerBar({ tracks }: { tracks: TrackRow[] }) {
   const [view, setView] = useState(stopped);
-  // the seek position while the thumb is held, so the position mpv reports does not pull it back
   const [held, setHeld] = useState<number | null>(null);
   useEffect(() => window.tonic.onPlayer(setView), []);
 

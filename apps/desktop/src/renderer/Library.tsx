@@ -97,7 +97,6 @@ function SongTable({
     () => window.tonic.onPlayer((player) => setPlaying(player.trackId)),
     [],
   );
-  // the list played is the table shown, from the row picked
   const playRow = useCallback(
     (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
       if ('key' in event && event.key !== 'Enter') return;
