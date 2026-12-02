@@ -93,7 +93,18 @@ export const views: Record<
   folders: {
     label: 'フォルダ',
     grouping: {
-      of: (t) => ({ key: t.folder, label: t.folder }),
+      // the folder's own name, and where it is: a full path would be cut off before the part that differs
+      of: (t) => {
+        const cut = Math.max(
+          t.folder.lastIndexOf('\\'),
+          t.folder.lastIndexOf('/'),
+        );
+        const name = t.folder.slice(cut + 1);
+        // a drive root such as D:\ has no name of its own
+        return name
+          ? { key: t.folder, label: name, sub: t.folder.slice(0, cut) }
+          : { key: t.folder, label: t.folder };
+      },
       none: 'フォルダなし',
     },
     order: compareBy(...album),
