@@ -122,7 +122,6 @@ function SongTable({
     },
     [tracks],
   );
-  // click picks one song, Ctrl+click adds or removes one, Shift+click takes the run from the last click
   const selectRow = useCallback(
     (event: MouseEvent<HTMLElement>) => {
       const index = Number(event.currentTarget.dataset.index);

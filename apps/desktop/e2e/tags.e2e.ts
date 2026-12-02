@@ -18,11 +18,9 @@ const appDir = join(import.meta.dirname, '..');
 const executablePath = createRequire(import.meta.url)('electron') as string;
 const work = mkdtempSync(join(tmpdir(), 'tonic-e2e-tags-'));
 const music = join(work, 'music');
-// a PNG named .jpg, and a GIF: the bytes decide, not the name
 const cover = join(work, 'cover.jpg');
 const gif = join(work, 'animated.jpg');
 const screenshotDir = process.env.SCREENSHOT_DIR;
-// songs 1-10 are one album; 11 to 13 are another, and 13 is long enough to edit while it plays
 const edited = Array.from({ length: 10 }, (_, i) => i);
 
 let app: ElectronApplication | undefined;
@@ -30,7 +28,6 @@ let app: ElectronApplication | undefined;
 beforeAll(async () => {
   await makeFixtureLibrary(music, { count: 12, seconds: 3 });
   await makeFixtureLibrary(music, { count: 1, seconds: 60, from: 12 });
-  // a cover the size of a real one, not a few bytes
   execFileSync(ffmpeg as unknown as string, [
     ...['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1000x1000'],
     ...['-frames:v', '1', '-c:v', 'png', cover],
@@ -53,7 +50,6 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
       TONIC_MPV_AO: process.env.TONIC_MPV_AO ?? 'null',
     },
   });
-  // both pickers are native: the folder one gets the music, the image one the GIF first, then the cover
   await app.evaluate(
     ({ dialog }, paths) => {
       const images = [paths.gif];
@@ -72,7 +68,6 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   await page.getByRole('button', { name: 'フォルダを追加' }).click();
   await expect.poll(() => page.locator('tbody tr').count()).toBe(13);
 
-  // the 曲 view: Ctrl+click picks the ten songs of the album, wherever they sort
   for (const i of edited)
     await page
       .getByRole('cell', { name: `Song ${i + 1}`, exact: true })
@@ -132,7 +127,6 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
     expect(Buffer.from(meta.common.picture![0]!.data).equals(image)).toBe(true);
   }
 
-  // the album view plays the ten in order; the last one must reach its end
   await page
     .getByRole('navigation')
     .getByRole('button', { name: 'アルバム', exact: true })
@@ -166,7 +160,6 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
     await dialog.getByRole('button', { name: '保存' }).click();
   };
 
-  // stopped at its end, the last song is let go for the write, stays in the bar, and plays again
   const last = join(music, fixtureTrack(9).relPath);
   await saveArtist('Song 10', 'After The End');
   await dialog.waitFor({ state: 'hidden', timeout: 5000 });
@@ -176,7 +169,6 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   await expect.poll(pauseButton).toBe(1);
   expect(await bar.getByText('Song 10').count()).toBe(1);
 
-  // a song that is playing stays open: the write fails, the file stays as it was, and it plays on
   await page
     .getByRole('navigation')
     .getByRole('button', { name: '曲', exact: true })
@@ -197,7 +189,6 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
 
-  // paused, it is let go for the write and plays on from where it was
   await page.getByRole('button', { name: '一時停止' }).click();
   await expect.poll(playButton).toBe(1);
   const at = await elapsedMs();
@@ -210,7 +201,6 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   await expect.poll(elapsedMs, { timeout: 5000 }).toBeGreaterThan(at);
   expect(await bar.getByText('Song 13').count()).toBe(1);
 
-  // saved the moment it is paused, before mpv has reported the pause, it is let go just the same
   const failed = await page.evaluate(async () => {
     const { tracks } = await window.tonic.library();
     const id = tracks.find((track) => track.title === 'Song 13')!.id;

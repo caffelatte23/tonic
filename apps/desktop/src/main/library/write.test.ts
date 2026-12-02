@@ -43,7 +43,6 @@ vi.mock('music-metadata', async (importOriginal) => {
     ...mm,
     parseFile: async (...args: Parameters<typeof mm.parseFile>) => {
       const meta = await mm.parseFile(...args);
-      // a write that the reader sees differently from what was asked
       if (fail.verify) meta.common.album = 'something else';
       return meta;
     },
@@ -59,7 +58,6 @@ const png = Buffer.from(
 );
 const cover: Cover = { mime: 'image/png', data: new Uint8Array(png) };
 
-// tracks 0-3 of the fixture library are MP3, M4A, Opus and FLAC
 const formats = ['mp3', 'm4a', 'opus', 'flac'].map((ext, i) => ({
   ext,
   relPath: fixtureTrack(i).relPath,
@@ -71,7 +69,6 @@ beforeAll(async () => {
 
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
-/** A hash of the audio packets only, so tag bytes moving around do not count. */
 async function audioMd5(path: string) {
   const { stdout } = await run(ffmpeg as unknown as string, [
     ...['-v', 'error', '-i', path, '-map', '0:a', '-c', 'copy'],
@@ -108,7 +105,6 @@ describe.each(formats)('$ext', ({ relPath }) => {
       artist: 'Artist B',
       album: 'アルバム X',
       trackNumber: 7,
-      // untouched fields stay
       albumArtist: before.common.albumArtist,
       genres: before.common.genres,
       year: before.common.year,
@@ -122,7 +118,6 @@ describe.each(formats)('$ext', ({ relPath }) => {
     expect(await audioMd5(path)).toBe(audio);
     expect(readdirSync(dir)).toEqual([path.slice(dir.length + 1)]);
 
-    // clearing: the cover and the album go, the rest stays
     await writeTags(path, { album: '', cover: null, trackNo: null });
     const cleared = await parseFile(path);
     expect(cleared.common.picture ?? []).toEqual([]);
@@ -133,7 +128,6 @@ describe.each(formats)('$ext', ({ relPath }) => {
   });
 });
 
-/** A copy of a fixture song with whatever ffmpeg `args` add: pictures, tags the fixture library does not have. */
 async function remux(ext: string, args: string[]) {
   const { dir, path } = copyOf(formats.find((f) => f.ext === ext)!.relPath);
   const out = join(dir, `out.${ext}`);
