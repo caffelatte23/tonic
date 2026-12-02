@@ -26,6 +26,7 @@
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
     "music-metadata": "^13.0.4",
+    "node-taglib-sharp": "^6.0.3",
     "qrcode": "^1.5.4",
     "react": "catalog:",
     "react-dom": "catalog:"
