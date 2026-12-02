@@ -1,8 +1,11 @@
+import { useCallback, useEffect, useState } from 'react';
+
 import { css } from '../../styled-system/css';
+import { button } from '../../styled-system/recipes';
 import { Radio } from '../ui/radio.ts';
 import { AddFolder } from './Library.tsx';
 
-import type { LibraryView } from '../preload/bridge.ts';
+import type { LibraryView, PairingQr } from '../preload/bridge.ts';
 import type { ThemePreference } from '@tonic/tokens';
 
 const themeOptions: [ThemePreference, string][] = [
@@ -41,6 +44,7 @@ export function Settings({
           <AddFolder onAdded={onAdded} />
         </div>
       </section>
+      <Phones />
       <section>
         <h2 id='theme-heading' className={heading}>
           テーマ
@@ -93,5 +97,71 @@ export function Settings({
         </Radio.Group>
       </section>
     </div>
+  );
+}
+
+/** Pairs a phone: shows a one-time QR code until it is used or expires, then lists the paired phone. */
+function Phones() {
+  const [devices, setDevices] = useState<string[]>([]);
+  const [qr, setQr] = useState<PairingQr | null>(null);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    const reload = () => {
+      setQr(null); // the code was just used
+      void window.tonic.pairedDevices().then(setDevices);
+    };
+    void window.tonic.pairedDevices().then(setDevices);
+    return window.tonic.onPaired(reload);
+  }, []);
+
+  useEffect(() => {
+    if (!qr) return;
+    const timer = setTimeout(() => setQr(null), qr.expiresAt - Date.now());
+    return () => clearTimeout(timer);
+  }, [qr]);
+
+  const showQr = useCallback(async () => {
+    setError(false);
+    try {
+      setQr(await window.tonic.pairingQr());
+    } catch {
+      setError(true);
+    }
+  }, []);
+
+  return (
+    <section className={css({ mb: '8' })}>
+      <h2 className={heading}>スマホ</h2>
+      {devices.map((name) => (
+        <p key={name} className={css({ mb: '1' })}>
+          ペアリング済み：{name}
+        </p>
+      ))}
+      {qr && (
+        <div className={css({ mt: '3' })}>
+          <img
+            src={`data:image/svg+xml,${encodeURIComponent(qr.svg)}`}
+            alt='ペアリング用のQRコード'
+            width={200}
+            height={200}
+          />
+          <p className={css({ color: 'textSub', mt: '2' })}>
+            スマホの Tonic
+            の設定から読み取ってください。5分間、1回だけ使えます。
+          </p>
+        </div>
+      )}
+      {error && (
+        <p role='alert' className={css({ color: 'danger', mt: '2' })}>
+          QRコードを作れませんでした。PCがネットワークにつながっているか確かめてください。
+        </p>
+      )}
+      <div className={css({ mt: '3' })}>
+        <button type='button' onClick={showQr} className={button()}>
+          {qr ? '新しいQRコードを表示' : 'QRコードを表示'}
+        </button>
+      </div>
+    </section>
   );
 }

@@ -22,6 +22,9 @@ export type TrackRow = Pick<
 
 export type LibraryView = { roots: string[]; tracks: TrackRow[] };
 
+/** A one-time pairing code: `url` is what the QR code holds, `svg` draws it. */
+export type PairingQr = { url: string; svg: string; expiresAt: number };
+
 /** What the preload exposes to the renderer as `window.tonic`. */
 export type Bridge = {
   initialTheme: ThemePreference;
@@ -31,6 +34,12 @@ export type Bridge = {
   addFolder(): Promise<string | null>;
   /** Calls `listener` whenever songs were added, changed or removed; returns the unsubscribe. */
   onLibraryChanged(listener: () => void): () => void;
+  /** Names of the paired phones. */
+  pairedDevices(): Promise<string[]>;
+  /** Issues a new pairing code; the one shown before stops working. */
+  pairingQr(): Promise<PairingQr>;
+  /** Calls `listener` when a phone pairs; returns the unsubscribe. */
+  onPaired(listener: () => void): () => void;
 };
 
 declare global {
