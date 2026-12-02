@@ -14,7 +14,6 @@ import { parseFile, type IAudioMetadata } from 'music-metadata';
 
 import { maxTrackNo, type Cover, type TagEdit } from '../../preload/bridge.ts';
 
-/** What the library would show for the file, plus its pictures: everything a write must get right. */
 function shown(meta: IAudioMetadata, name: string) {
   return {
     ...toTrackTags(meta, name),
@@ -42,7 +41,6 @@ function expected(before: IAudioMetadata, edit: TagEdit, name: string) {
   return shown({ ...before, common }, name);
 }
 
-// loaded on the first edit: bundled, it would add its parse time to every startup
 async function tag(copy: string, format: AudioFormat | null, edit: TagEdit) {
   const { ByteVector, File, Id3v2Settings, Picture, PictureType, TagTypes } =
     await import('node-taglib-sharp');
@@ -90,7 +88,7 @@ const inUse = (error: unknown) =>
     (error as NodeJS.ErrnoException).code ?? '',
   );
 
-/** Renames over the song. A player that has the file open blocks this on Windows, so it gets a few tries. */
+/** A player that has the file open blocks the rename on Windows, so it gets a few tries. */
 async function replace(from: string, to: string) {
   for (let attempt = 1; ; attempt++) {
     try {
@@ -111,13 +109,11 @@ async function replace(from: string, to: string) {
  * (and everything else as before) renames it over the song. On any failure the song is left as it was.
  */
 export async function writeTags(path: string, edit: TagEdit) {
-  // short whatever the song is called; the scan skips names starting with ".", and .tmp is no audio
   const tmp = join(dirname(path), `.tonic-${randomUUID()}.tmp`);
   const name = basename(path);
   try {
     const want = expected(await parseFile(path), edit, name);
     await copyFile(path, tmp);
-    // the copy's extension says nothing, so the format comes from the song's own name
     await tag(tmp, formatOf(path), edit);
     if (!isDeepStrictEqual(shown(await parseFile(tmp), name), want))
       throw new Error('書いたタグを読み戻すと、違う値になっていました');
@@ -133,7 +129,6 @@ export async function writeTags(path: string, edit: TagEdit) {
 const starts = (data: Uint8Array, magic: number[]) =>
   magic.every((byte, i) => data[i] === byte);
 
-/** A JPEG or PNG told by its bytes: the file's name, or the type the renderer claims, can be wrong. */
 export function coverOf(data: Uint8Array): Cover {
   if (starts(data, [0xff, 0xd8, 0xff])) return { mime: 'image/jpeg', data };
   if (starts(data, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
@@ -143,7 +138,6 @@ export function coverOf(data: Uint8Array): Cover {
 
 const invalid = (what: string) => new Error(`library:edit-tags: ${what}`);
 
-/** Checks what the renderer sent. Text is trimmed; title and track number only make sense for one song. */
 export function parseTagEdit(
   ids: unknown,
   value: unknown,

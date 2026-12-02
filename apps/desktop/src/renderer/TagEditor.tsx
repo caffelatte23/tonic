@@ -18,16 +18,13 @@ const fields: [Text, string][] = [
   ['album', 'アルバム'],
   ['trackNo', '曲番号'],
 ];
-/** Only make sense for one song: several songs never share a title or a number. */
 const single = new Set<Text>(['title', 'trackNo']);
 
-/** The value every song shares, as the input shows it, or null when they differ. */
 function shared(tracks: TrackRow[], field: Text): string | null {
   const values = new Set(tracks.map((track) => String(track[field] ?? '')));
   return values.size === 1 ? [...values][0]! : null;
 }
 
-/** What to send: only the fields that differ from what the dialog opened with. */
 function toEdit(
   values: Record<Text, string>,
   initial: Record<Text, string | null>,
@@ -47,7 +44,6 @@ function toEdit(
 const label = css({ textStyle: 'label', color: 'textSub' });
 const stack = css({ display: 'flex', flexDirection: 'column', gap: '1' });
 
-/** The "タグを編集" button and its dialog, for the selected songs. */
 export function EditTags({ tracks }: { tracks: TrackRow[] }) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
@@ -101,10 +97,8 @@ function TagForm({
         fields.map(([field]) => [field, initial[field] ?? '']),
       ) as Record<Text, string>,
   );
-  /** undefined keeps each song's cover, null removes it. */
   const [cover, setCover] = useState<Cover | null>();
   const [saving, setSaving] = useState(false);
-  /** [key, message] */
   const [errors, setErrors] = useState<[string, string][]>([]);
 
   const setValue = useCallback(
@@ -261,7 +255,7 @@ function TextField({
   );
 }
 
-/** No current cover is shown: the list has none yet. The dialog shows what will be written. */
+// shortcut: the current cover is not shown, since the list does not carry covers yet; show it once TrackRow has one
 function CoverField({
   cover,
   disabled,
