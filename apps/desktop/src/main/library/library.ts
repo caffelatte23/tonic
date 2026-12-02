@@ -278,9 +278,9 @@ export function openLibrary(file: string, onChange: () => void) {
           .where(isNull(tracks.removedAt))
           .all()
           // unordered: each browse view sorts its own way in the renderer
-          .map(({ root, relPath, ...track }) => ({
+          .map(({ relPath, ...track }) => ({
             ...track,
-            folder: join(root, dirname(relPath)),
+            folder: relPath.slice(0, Math.max(0, relPath.lastIndexOf('/'))),
           })),
       };
     },

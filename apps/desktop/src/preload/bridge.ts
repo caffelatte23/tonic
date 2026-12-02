@@ -14,7 +14,9 @@ export type TrackRow = Pick<
 > & {
   id: TrackId;
   format: AudioFormat;
-  /** Absolute path of the folder that holds the file. */
+  /** The music folder the file is in, as the user added it. */
+  root: string;
+  /** The file's folder relative to `root`, `/`-separated; `''` for the root itself. */
   folder: string;
 };
 
