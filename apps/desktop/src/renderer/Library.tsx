@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
 
 import { css, cx } from '../../styled-system/css';
 import { button } from '../../styled-system/recipes';
+import { clock } from './clock.ts';
 
 import type { LibraryView } from '../preload/bridge.ts';
-
-const duration = (ms: number) => {
-  const seconds = Math.round(ms / 1000);
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-};
+import type { TrackId } from '@tonic/core';
 
 const cell = css({
   py: '2',
@@ -21,27 +24,42 @@ const cell = css({
   whiteSpace: 'nowrap',
 });
 
-export function Library() {
-  const [view, setView] = useState<LibraryView>({ roots: [], tracks: [] });
+export function Library({
+  view,
+  reload,
+}: {
+  view: LibraryView;
+  reload: () => Promise<void>;
+}) {
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const load = () => void window.tonic.library().then(setView);
-    load();
-    return window.tonic.onLibraryChanged(load);
-  }, []);
+  const [playing, setPlaying] = useState<TrackId | null>(null);
+  useEffect(
+    () => window.tonic.onPlayer((player) => setPlaying(player.trackId)),
+    [],
+  );
 
   const addFolder = useCallback(async () => {
     setAdding(true);
     try {
       setError(await window.tonic.addFolder());
-      setView(await window.tonic.library());
+      await reload();
     } finally {
       setAdding(false);
     }
-  }, []);
+  }, [reload]);
 
+  // the list played is the list shown, from the row picked
+  const playRow = useCallback(
+    (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
+      if ('key' in event && event.key !== 'Enter') return;
+      void window.tonic.play(
+        view.tracks.map((track) => track.id),
+        Number(event.currentTarget.dataset.index),
+      );
+    },
+    [view.tracks],
+  );
   return (
     <section>
       <div
@@ -97,8 +115,20 @@ export function Library() {
             </tr>
           </thead>
           <tbody>
-            {view.tracks.map((track) => (
-              <tr key={track.id}>
+            {view.tracks.map((track, index) => (
+              <tr
+                key={track.id}
+                data-index={index}
+                tabIndex={0}
+                aria-current={track.id === playing ? 'true' : undefined}
+                onDoubleClick={playRow}
+                onKeyDown={playRow}
+                className={css({
+                  cursor: 'default',
+                  _hover: { bg: 'surface' },
+                  '&[aria-current=true]': { bg: 'selected', color: 'mark' },
+                })}
+              >
                 <td className={cell}>{track.title}</td>
                 <td className={cell}>{track.artist}</td>
                 <td className={cell}>{track.album}</td>
@@ -108,7 +138,7 @@ export function Library() {
                     css({ textStyle: 'data', color: 'textSub' }),
                   )}
                 >
-                  {duration(track.durationMs)}
+                  {clock(track.durationMs)}
                 </td>
               </tr>
             ))}
