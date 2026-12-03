@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { parseSmartQuery } from '@tonic/core';
 import {
   isThemePreference,
   resolveTheme,
@@ -75,6 +76,21 @@ void app.whenReady().then(() => {
     'library:create-playlist',
     (_event, name: unknown, ids: unknown) =>
       library.createPlaylist(parsePlaylistName(name), songIds(ids)),
+  );
+  const smartQuery = (query: unknown) => {
+    const parsed = parseSmartQuery(query);
+    if (!parsed) throw new Error('wants a smart playlist rule');
+    return parsed;
+  };
+  ipcMain.handle(
+    'library:create-smart-playlist',
+    (_event, name: unknown, query: unknown) =>
+      library.createSmartPlaylist(parsePlaylistName(name), smartQuery(query)),
+  );
+  ipcMain.handle(
+    'library:set-smart-query',
+    (_event, id: unknown, query: unknown) =>
+      library.setSmartQuery(playlistId(id), smartQuery(query)),
   );
   ipcMain.handle(
     'library:rename-playlist',
