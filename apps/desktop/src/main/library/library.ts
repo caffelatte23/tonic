@@ -5,6 +5,8 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import {
   planScan,
   playEvents,
+  playlists,
+  playlistTracks,
   resolveScan,
   roots,
   syncState,
@@ -12,11 +14,13 @@ import {
   type IndexedTrack,
   type LibraryOp,
   type PlayEvent,
+  type PlaylistId,
   type ReadFile,
+  type Seq,
   type TrackId,
 } from '@tonic/core';
 import Database from 'better-sqlite3';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 
@@ -91,8 +95,67 @@ export function openLibrary(file: string, onChange: () => void) {
       .returning({ seq: syncState.seq })
       .get().seq;
 
+  const isLive = (id: PlaylistId) =>
+    db
+      .select({ id: playlists.id })
+      .from(playlists)
+      .where(and(eq(playlists.id, id), isNull(playlists.removedAt)))
+      .get() !== undefined;
+  const entriesOf = (id: PlaylistId) =>
+    db
+      .select({ trackId: playlistTracks.trackId })
+      .from(playlistTracks)
+      .where(eq(playlistTracks.playlistId, id))
+      .orderBy(asc(playlistTracks.position))
+      .all()
+      .map((entry) => entry.trackId);
+  const insertEntry = db
+    .insert(playlistTracks)
+    .values({
+      playlistId: sql.placeholder('playlistId'),
+      position: sql.placeholder('position'),
+      trackId: sql.placeholder('trackId'),
+    })
+    .prepare();
+  /**
+   * Rewrites the playlist's songs in this order and gives the playlist the next seq, with `also` set in
+   * the same update. Call inside a transaction.
+   */
+  function writeEntries(
+    id: PlaylistId,
+    trackIds: readonly TrackId[],
+    also: { name?: string; removedAt?: number } = {},
+  ) {
+    db.delete(playlistTracks).where(eq(playlistTracks.playlistId, id)).run();
+    for (const [position, trackId] of trackIds.entries())
+      insertEntry.run({ playlistId: id, position, trackId });
+    db.update(playlists)
+      .set({ ...also, seq: nextSeq() })
+      .where(eq(playlists.id, id))
+      .run();
+  }
+  /** `ids` without the ones that are not live songs, order and repeats kept. */
+  function liveOnly(ids: readonly TrackId[]) {
+    // json_each takes the whole list as one parameter, however long the playlist
+    const live = new Set(
+      db
+        .select({ id: tracks.id })
+        .from(tracks)
+        .where(
+          and(
+            sql`${tracks.id} in (select value from json_each(${JSON.stringify(ids)}))`,
+            isNull(tracks.removedAt),
+          ),
+        )
+        .all()
+        .map((track) => track.id),
+    );
+    return ids.filter((id) => live.has(id));
+  }
+
   function apply(rootId: number, ops: LibraryOp[]) {
     db.transaction(() => {
+      const removed = new Set<TrackId>();
       for (const op of ops) {
         const where = op.type === 'add' ? undefined : eq(tracks.id, op.id);
         switch (op.type) {
@@ -120,9 +183,22 @@ export function openLibrary(file: string, onChange: () => void) {
               .set({ removedAt: Date.now(), seq: nextSeq() })
               .where(where)
               .run();
+            removed.add(op.id);
             break;
         }
       }
+      // a removed song leaves every playlist; each playlist it was in takes one seq
+      if (removed.size === 0) return;
+      const affected = db
+        .selectDistinct({ id: playlistTracks.playlistId })
+        .from(playlistTracks)
+        .where(inArray(playlistTracks.trackId, [...removed]))
+        .all();
+      for (const { id } of affected)
+        writeEntries(
+          id,
+          entriesOf(id).filter((trackId) => !removed.has(trackId)),
+        );
     });
   }
 
@@ -268,6 +344,63 @@ export function openLibrary(file: string, onChange: () => void) {
       if (changes > 0 && event.kind === 'play') onChange();
     },
 
+    /** A new playlist holding the live songs among `trackIds`, in that order. */
+    createPlaylist(name: string, trackIds: TrackId[] = []): PlaylistId {
+      const id = db.transaction(() => {
+        const { id } = db
+          .insert(playlists)
+          .values({ name, createdAt: Date.now(), seq: 0 as Seq })
+          .returning({ id: playlists.id })
+          .get();
+        writeEntries(id, liveOnly(trackIds));
+        return id;
+      });
+      onChange();
+      return id;
+    },
+
+    renamePlaylist(id: PlaylistId, name: string) {
+      const renamed = db.transaction(() => {
+        if (!isLive(id)) return false;
+        db.update(playlists)
+          .set({ name, seq: nextSeq() })
+          .where(eq(playlists.id, id))
+          .run();
+        return true;
+      });
+      if (renamed) onChange();
+    },
+
+    /**
+     * The playlist's whole new order: adding, moving and removing songs all send it. Ids that are not
+     * live songs are dropped. The same list again writes nothing.
+     */
+    setPlaylistTracks(id: PlaylistId, trackIds: TrackId[]) {
+      const changed = db.transaction(() => {
+        if (!isLive(id)) return false;
+        const next = liveOnly(trackIds);
+        const current = entriesOf(id);
+        if (
+          next.length === current.length &&
+          next.every((trackId, i) => trackId === current[i])
+        )
+          return false;
+        writeEntries(id, next);
+        return true;
+      });
+      if (changed) onChange();
+    },
+
+    /** A tombstone, so the phone learns about the delete; its songs stay in the library. */
+    deletePlaylist(id: PlaylistId) {
+      const deleted = db.transaction(() => {
+        if (!isLive(id)) return false;
+        writeEntries(id, [], { removedAt: Date.now() });
+        return true;
+      });
+      if (deleted) onChange();
+    },
+
     view(): LibraryView {
       const plays = db
         .select({
@@ -279,7 +412,28 @@ export function openLibrary(file: string, onChange: () => void) {
         .where(eq(playEvents.kind, 'play'))
         .groupBy(playEvents.trackId)
         .as('plays');
+      const entries = Map.groupBy(
+        db
+          .select({
+            playlistId: playlistTracks.playlistId,
+            trackId: playlistTracks.trackId,
+          })
+          .from(playlistTracks)
+          .orderBy(asc(playlistTracks.playlistId), asc(playlistTracks.position))
+          .all(),
+        (entry) => entry.playlistId,
+      );
       return {
+        playlists: db
+          .select({ id: playlists.id, name: playlists.name })
+          .from(playlists)
+          .where(isNull(playlists.removedAt))
+          .orderBy(asc(playlists.createdAt), asc(playlists.id))
+          .all()
+          .map((playlist) => ({
+            ...playlist,
+            trackIds: (entries.get(playlist.id) ?? []).map((e) => e.trackId),
+          })),
         roots: db
           .select({ path: roots.path })
           .from(roots)
