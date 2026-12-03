@@ -108,6 +108,10 @@ export type Bridge = {
   pickCover(): Promise<Cover | string | null>;
   /** A new playlist with `trackIds` in it; `name` is trimmed and must be 1 to `maxPlaylistName` characters. */
   createPlaylist(name: string, trackIds: TrackId[]): Promise<PlaylistId>;
+  /** A smart playlist; its songs are what `query` picks from the library, worked out by the reader. */
+  createSmartPlaylist(name: string, query: SmartQuery): Promise<PlaylistId>;
+  /** A smart playlist's new rule; a manual playlist is left alone. */
+  setSmartQuery(id: PlaylistId, query: SmartQuery): Promise<void>;
   renamePlaylist(id: PlaylistId, name: string): Promise<void>;
   /** The playlist's whole new order; adding, moving and removing songs all send it. */
   setPlaylistTracks(id: PlaylistId, trackIds: TrackId[]): Promise<void>;

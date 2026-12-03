@@ -35,6 +35,10 @@ contextBridge.exposeInMainWorld('tonic', {
   pickCover: () => ipcRenderer.invoke('library:pick-cover'),
   createPlaylist: (name, trackIds) =>
     ipcRenderer.invoke('library:create-playlist', name, trackIds),
+  createSmartPlaylist: (name, query) =>
+    ipcRenderer.invoke('library:create-smart-playlist', name, query),
+  setSmartQuery: (id, query) =>
+    ipcRenderer.invoke('library:set-smart-query', id, query),
   renamePlaylist: (id, name) =>
     ipcRenderer.invoke('library:rename-playlist', id, name),
   setPlaylistTracks: (id, trackIds) =>
