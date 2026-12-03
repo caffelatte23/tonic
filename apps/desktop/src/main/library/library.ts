@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import {
+  parseSmartQuery,
   planScan,
   playEvents,
   playlists,
@@ -17,6 +18,7 @@ import {
   type PlaylistId,
   type ReadFile,
   type Seq,
+  type SmartQuery,
   type TrackId,
 } from '@tonic/core';
 import Database from 'better-sqlite3';
@@ -56,6 +58,14 @@ const migrationsFolder = join(
   dirname(createRequire(import.meta.url).resolve('@tonic/core/package.json')),
   'drizzle',
 );
+
+const parseStored = (rule: string) => {
+  try {
+    return parseSmartQuery(JSON.parse(rule));
+  } catch {
+    return null;
+  }
+};
 
 const isDir = (path: string) => {
   try {
@@ -108,12 +118,15 @@ export function openLibrary(file: string, onChange: () => void) {
       .returning({ seq: syncState.seq })
       .get().seq;
 
-  const isLive = (id: PlaylistId) =>
-    db
-      .select({ id: playlists.id })
+  /** The live playlist's kind, or undefined when there is no such live playlist. */
+  const kindOf = (id: PlaylistId) => {
+    const row = db
+      .select({ rule: playlists.rule })
       .from(playlists)
       .where(and(eq(playlists.id, id), isNull(playlists.removedAt)))
-      .get() !== undefined;
+      .get();
+    return row && (row.rule === null ? 'manual' : 'smart');
+  };
   const entriesOf = (id: PlaylistId) =>
     db
       .select({ trackId: playlistTracks.trackId })
@@ -171,6 +184,7 @@ export function openLibrary(file: string, onChange: () => void) {
               .values({
                 rootId,
                 ...columns(op.file),
+                addedAt: Date.now(),
                 seq: op.file.hash ? nextSeq() : undefined,
               })
               .run();
@@ -366,9 +380,50 @@ export function openLibrary(file: string, onChange: () => void) {
       return id;
     },
 
+    /**
+     * A new smart playlist. Its songs are whatever `query` picks, worked out by the reader, so new plays
+     * change them without a write here.
+     */
+    createSmartPlaylist(name: string, query: SmartQuery): PlaylistId {
+      const id = db.transaction(
+        () =>
+          db
+            .insert(playlists)
+            .values({
+              name,
+              createdAt: Date.now(),
+              seq: nextSeq(),
+              rule: JSON.stringify(query),
+            })
+            .returning({ id: playlists.id })
+            .get().id,
+      );
+      onChange();
+      return id;
+    },
+
+    /** A smart playlist's new rule. The same rule again, or a manual playlist, writes nothing. */
+    setSmartQuery(id: PlaylistId, query: SmartQuery) {
+      const rule = JSON.stringify(query);
+      const changed = db.transaction(() => {
+        const current = db
+          .select({ rule: playlists.rule })
+          .from(playlists)
+          .where(and(eq(playlists.id, id), isNull(playlists.removedAt)))
+          .get();
+        if (current?.rule == null || current.rule === rule) return false;
+        db.update(playlists)
+          .set({ rule, seq: nextSeq() })
+          .where(eq(playlists.id, id))
+          .run();
+        return true;
+      });
+      if (changed) onChange();
+    },
+
     renamePlaylist(id: PlaylistId, name: string) {
       const renamed = db.transaction(() => {
-        if (!isLive(id)) return false;
+        if (!kindOf(id)) return false;
         db.update(playlists)
           .set({ name, seq: nextSeq() })
           .where(eq(playlists.id, id))
@@ -380,11 +435,11 @@ export function openLibrary(file: string, onChange: () => void) {
 
     /**
      * The playlist's whole new order: adding, moving and removing songs all send it. Ids that are not
-     * live songs are dropped. The same list again writes nothing.
+     * live songs are dropped. The same list again, or a smart playlist, writes nothing.
      */
     setPlaylistTracks(id: PlaylistId, trackIds: TrackId[]) {
       const changed = db.transaction(() => {
-        if (!isLive(id)) return false;
+        if (kindOf(id) !== 'manual') return false;
         const next = liveOnly(trackIds);
         const current = entriesOf(id);
         if (
@@ -401,7 +456,7 @@ export function openLibrary(file: string, onChange: () => void) {
     /** A tombstone, so the phone learns about the delete; its songs stay in the library. */
     deletePlaylist(id: PlaylistId) {
       const deleted = db.transaction(() => {
-        if (!isLive(id)) return false;
+        if (!kindOf(id)) return false;
         writeEntries(id, [], { removedAt: Date.now() });
         return true;
       });
@@ -432,14 +487,22 @@ export function openLibrary(file: string, onChange: () => void) {
       );
       return {
         playlists: db
-          .select({ id: playlists.id, name: playlists.name })
+          .select({
+            id: playlists.id,
+            name: playlists.name,
+            rule: playlists.rule,
+          })
           .from(playlists)
           .where(isNull(playlists.removedAt))
           .orderBy(asc(playlists.createdAt), asc(playlists.id))
           .all()
-          .map((playlist) => ({
+          .map(({ rule, ...playlist }) => ({
             ...playlist,
             trackIds: (entries.get(playlist.id) ?? []).map((e) => e.trackId),
+            ...(rule === null
+              ? { smart: false as const, rule: null }
+              : // a rule that does not parse reads as none, and the screen offers to set a new one
+                { smart: true as const, rule: parseStored(rule) }),
           })),
         roots: db
           .select({ path: roots.path })
@@ -463,6 +526,7 @@ export function openLibrary(file: string, onChange: () => void) {
             relPath: tracks.relPath,
             playCount: sql<number>`coalesce(${plays.count}, 0)`,
             lastPlayedAt: plays.last,
+            addedAt: tracks.addedAt,
           })
           .from(tracks)
           .innerJoin(roots, eq(roots.id, tracks.rootId))

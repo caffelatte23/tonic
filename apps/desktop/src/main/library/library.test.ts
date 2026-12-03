@@ -1,16 +1,22 @@
 import {
   copyFileSync,
+  cpSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   renameSync,
   rmSync,
   unlinkSync,
   utimesSync,
+  writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, posix } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 
 import Database from 'better-sqlite3';
+import { drizzle } from 'drizzle-orm/better-sqlite3';
+import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
 
 import {
@@ -19,7 +25,7 @@ import {
 } from '../../../scripts/make-fixture-library.ts';
 import { openLibrary, parsePlaylistName, type Library } from './library.ts';
 
-import type { PlaylistId, TrackId } from '@tonic/core';
+import type { PlaylistId, SmartQuery, TrackId } from '@tonic/core';
 
 type Row = {
   id: number;
@@ -28,6 +34,7 @@ type Row = {
   hash: string | null;
   seq: number;
   removedAt: number | null;
+  addedAt: number;
 };
 
 const work = mkdtempSync(join(tmpdir(), 'tonic-library-'));
@@ -69,7 +76,7 @@ function rows() {
         .seq,
       tracks: db
         .prepare(
-          'select id, relPath, title, hash, seq, removedAt from tracks order by id',
+          'select id, relPath, title, hash, seq, removedAt, addedAt from tracks order by id',
         )
         .all() as Row[],
     };
@@ -85,6 +92,7 @@ const byPath = (relPath: string, state = rows()) =>
 
 test('the first scan lists every song, then hashes each one once', async () => {
   const lib = await open();
+  const started = Date.now();
   expect(await lib.addRoot(music)).toBe(null);
   expect(
     lib
@@ -92,6 +100,10 @@ test('the first scan lists every song, then hashes each one once', async () => {
       .tracks.map((t) => t.title)
       .toSorted(),
   ).toEqual(paths.map((_, i) => `Song ${i + 1}`).toSorted());
+  for (const { addedAt } of lib.view().tracks) {
+    expect(addedAt).toBeGreaterThanOrEqual(started);
+    expect(addedAt).toBeLessThanOrEqual(Date.now());
+  }
   expect(
     new Set(lib.view().tracks.map((t) => `${t.root}|${t.folder}`)),
   ).toEqual(new Set([`${music}|${posix.dirname(paths[0]!)}`]));
@@ -123,7 +135,11 @@ test('a content change keeps the id and bumps seq by exactly one when the hash l
   await rescan();
   const after = rows();
   const changed = byPath(paths[3]!, after);
-  expect(changed).toMatchObject({ id: target.id, title: 'Song 5' });
+  expect(changed).toMatchObject({
+    id: target.id,
+    title: 'Song 5',
+    addedAt: target.addedAt,
+  });
   expect(changed.hash).toBe(byPath(paths[4]!, after).hash);
   expect(after.seq).toBe(before.seq + 1);
   expect(changed.seq).toBe(after.seq);
@@ -156,6 +172,7 @@ test('a moved file keeps its id and bumps seq by one', async () => {
     id: moved.id,
     hash: moved.hash,
     seq: before.seq + 1,
+    addedAt: moved.addedAt,
   });
   expect(after.tracks).toHaveLength(before.tracks.length);
   expect(after.seq).toBe(before.seq + 1);
@@ -292,8 +309,14 @@ test('a playlist keeps its order after a reorder and after reopening, each song 
   expect(playlistRows().seq).toBe(before + 2);
   expect(library.view().playlists).toEqual([
     // a song already in it is not added again
-    { id, name: '朝', trackIds: [a, b] },
-    { id: expect.any(Number), name: '夜', trackIds: [] },
+    { id, name: '朝', trackIds: [a, b], smart: false, rule: null },
+    {
+      id: expect.any(Number),
+      name: '夜',
+      trackIds: [],
+      smart: false,
+      rule: null,
+    },
   ]);
 
   library.setPlaylistTracks(id, [b!, a!, c!]);
@@ -318,6 +341,8 @@ test('a playlist keeps its order after a reorder and after reopening, each song 
     id,
     name: '朝の曲',
     trackIds: [b, a, c],
+    smart: false,
+    rule: null,
   });
   expect(
     playlistRows()
@@ -379,4 +404,124 @@ test('a playlist name is trimmed; empty, too long or not text is refused', () =>
   expect(() => parsePlaylistName('   ')).toThrow(/1〜100/);
   expect(() => parsePlaylistName('あ'.repeat(101))).toThrow(/1〜100/);
   expect(() => parsePlaylistName(42)).toThrow(/text/);
+});
+
+const often: SmartQuery = {
+  match: 'all',
+  rules: [{ field: 'playCount', op: 'atLeast', value: 1 }],
+  sort: { by: 'lastPlayedAt', desc: true },
+  limit: null,
+};
+
+test('a smart playlist: making it and each new rule take one seq, the same rule none; it takes no songs; the rule survives reopening', async () => {
+  let changes = 0;
+  library = openLibrary(dbFile, () => changes++);
+  await library.settled();
+  const [a] = library.view().tracks.map((track) => track.id);
+  const manual = library.createPlaylist('手で選ぶ', [a!]);
+  const before = playlistRows();
+
+  const id = library.createSmartPlaylist('よく聴く', often);
+  expect(playlistRows().seq).toBe(before.seq + 1);
+  const jazz: SmartQuery = {
+    ...often,
+    match: 'any',
+    rules: [{ field: 'genre', op: 'is', value: 'Jazz' }],
+    limit: 10,
+  };
+  library.setSmartQuery(id, jazz);
+  const after = playlistRows();
+  expect(after.seq).toBe(before.seq + 2);
+  expect(after.playlists.find((p) => p.id === id)!.seq).toBe(after.seq);
+
+  // the same rule again, songs sent to a smart playlist, a rule sent to a manual or missing one: no write
+  const seen = changes;
+  library.setSmartQuery(id, jazz);
+  library.setPlaylistTracks(id, [a!]);
+  library.setSmartQuery(manual, often);
+  library.setSmartQuery(9999 as PlaylistId, often);
+  expect(playlistRows()).toEqual(after);
+  expect(changes).toBe(seen);
+
+  await library.close();
+  library = undefined;
+  const lib = await open();
+  const view = lib.view().playlists;
+  expect(view.find((p) => p.id === id)).toEqual({
+    id,
+    name: 'よく聴く',
+    trackIds: [],
+    smart: true,
+    rule: jazz,
+  });
+  expect(view.find((p) => p.id === manual)).toEqual({
+    id: manual,
+    name: '手で選ぶ',
+    trackIds: [a],
+    smart: false,
+    rule: null,
+  });
+});
+
+test('a stored rule that does not parse reads as a smart playlist with no rule, until a new one is set', async () => {
+  const lib = await open();
+  const { id } = lib.view().playlists.find((p) => p.smart)!;
+  const db = new Database(dbFile);
+  db.prepare('update playlists set rule = ? where id = ?').run('{"match":', id);
+  db.close();
+  expect(lib.view().playlists.find((p) => p.id === id)).toMatchObject({
+    smart: true,
+    rule: null,
+    trackIds: [],
+  });
+  lib.setSmartQuery(id, often);
+  expect(lib.view().playlists.find((p) => p.id === id)!.rule).toEqual(often);
+});
+
+test('opening a library made before smart playlists dates each song from its file time', () => {
+  const dir = join(work, 'before-smart');
+  const migrations = join(dir, 'drizzle');
+  cpSync(
+    join(
+      dirname(
+        createRequire(import.meta.url).resolve('@tonic/core/package.json'),
+      ),
+      'drizzle',
+    ),
+    migrations,
+    { recursive: true },
+  );
+  const journal = join(migrations, 'meta', '_journal.json');
+  const all = JSON.parse(readFileSync(journal, 'utf8')) as {
+    entries: { tag: string }[];
+  };
+  const upTo = all.entries.findIndex((e) => e.tag === '0001_playlists');
+  writeFileSync(
+    journal,
+    JSON.stringify({ ...all, entries: all.entries.slice(0, upTo + 1) }),
+  );
+  const file = join(dir, 'library.db');
+  const sqlite = new Database(file);
+  migrate(drizzle(sqlite), { migrationsFolder: migrations });
+  sqlite
+    .prepare('insert into roots (id, path) values (1, ?)')
+    .run(join(dir, 'gone'));
+  sqlite
+    .prepare(
+      `insert into tracks (rootId, relPath, size, mtimeMs, format, title, durationMs)
+       values (1, 'a.flac', 1, 1700000000123.75, 'flac', 'A', 1000)`,
+    )
+    .run();
+  sqlite
+    .prepare(`insert into playlists (name, createdAt, seq) values ('朝', 1, 0)`)
+    .run();
+  sqlite.close();
+
+  library = openLibrary(file, () => {});
+  expect(library.view().tracks).toMatchObject([
+    { title: 'A', addedAt: 1_700_000_000_123 },
+  ]);
+  expect(library.view().playlists).toMatchObject([
+    { name: '朝', smart: false, rule: null },
+  ]);
 });
