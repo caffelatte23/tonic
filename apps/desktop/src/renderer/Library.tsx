@@ -18,7 +18,7 @@ import { clock } from './clock.ts';
 import { EditTags } from './TagEditor.tsx';
 import { WindowedList } from './WindowedList.tsx';
 
-import type { LibraryView, TrackRow } from '../preload/bridge.ts';
+import type { LibraryView, PlaylistRow, TrackRow } from '../preload/bridge.ts';
 import type { TrackId } from '@tonic/core';
 
 export function AddFolder({ onAdded }: { onAdded: () => void }) {
@@ -92,14 +92,39 @@ const day = new Intl.DateTimeFormat('ja-JP', {
   day: '2-digit',
 });
 
+const menuContent = css({
+  minW: '[10rem]',
+  maxW: '[20rem]',
+  p: '1',
+  bg: 'surface',
+  borderWidth: '1px',
+  borderColor: 'line',
+  rounded: 'control',
+  outline: 'none',
+});
+const menuItem = css({
+  display: 'flex',
+  alignItems: 'center',
+  h: 'controlSm',
+  px: '3',
+  rounded: 'control',
+  cursor: 'default',
+  whiteSpace: 'nowrap',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  '&[data-highlighted]': { bg: 'selected' },
+});
+
 function SongTable({
   tracks,
   numbered,
   label,
+  playlists,
 }: {
   tracks: TrackRow[];
   numbered: boolean;
   label: string;
+  playlists: PlaylistRow[];
 }) {
   const grid = columns[numbered ? 'numbered' : 'plain'];
   const [playing, setPlaying] = useState<TrackId | null>(null);
@@ -168,10 +193,26 @@ function SongTable({
     },
     [menu, tracks],
   );
-  const runMenu = useCallback((value: string) => {
-    if (value === 'play-next' && menuFor.current !== null)
-      void window.tonic.playNext([menuFor.current]);
-  }, []);
+  const runMenu = useCallback(
+    (value: string) => {
+      const id = menuFor.current;
+      if (id === null) return;
+      if (value === 'play-next') return void window.tonic.playNext([id]);
+      // the selected songs when the right-clicked one is among them, else that one alone
+      const songs = selected.has(id)
+        ? tracks.filter((track) => selected.has(track.id)).map((t) => t.id)
+        : [id];
+      if (value === 'new-playlist')
+        return void window.tonic.createPlaylist('新しいプレイリスト', songs);
+      const playlist = playlists.find((p) => value === `playlist:${p.id}`);
+      if (playlist)
+        void window.tonic.setPlaylistTracks(playlist.id, [
+          ...playlist.trackIds,
+          ...songs,
+        ]);
+    },
+    [playlists, selected, tracks],
+  );
 
   const row = useCallback(
     (track: TrackRow, index: number) => (
@@ -262,31 +303,29 @@ function SongTable({
           className={gutter}
         />
         <Menu.Root controller={menu} onAction={runMenu}>
-          <Menu.Content
-            className={css({
-              minW: '[10rem]',
-              p: '1',
-              bg: 'surface',
-              borderWidth: '1px',
-              borderColor: 'line',
-              rounded: 'control',
-              outline: 'none',
-            })}
-          >
-            <Menu.Item
-              value='play-next'
-              className={css({
-                display: 'flex',
-                alignItems: 'center',
-                h: 'controlSm',
-                px: '3',
-                rounded: 'control',
-                cursor: 'default',
-                '&[data-highlighted]': { bg: 'selected' },
-              })}
-            >
+          <Menu.Content className={menuContent}>
+            <Menu.Item value='play-next' className={menuItem}>
               次に再生
             </Menu.Item>
+            <Menu.Sub>
+              <Menu.SubTrigger className={menuItem}>
+                プレイリストに追加
+              </Menu.SubTrigger>
+              <Menu.SubContent className={menuContent}>
+                {playlists.map((playlist) => (
+                  <Menu.Item
+                    key={playlist.id}
+                    value={`playlist:${playlist.id}`}
+                    className={menuItem}
+                  >
+                    {playlist.name}
+                  </Menu.Item>
+                ))}
+                <Menu.Item value='new-playlist' className={menuItem}>
+                  ＋ 新しいプレイリスト
+                </Menu.Item>
+              </Menu.SubContent>
+            </Menu.Sub>
           </Menu.Content>
         </Menu.Root>
       </table>
@@ -496,6 +535,7 @@ export function Browse({
                 tracks={selected.tracks}
                 numbered={view === 'albums'}
                 label={selected.label}
+                playlists={library.playlists}
               />
             </div>
           )}
@@ -505,6 +545,7 @@ export function Browse({
           tracks={selected?.tracks ?? noTracks}
           numbered={false}
           label='曲'
+          playlists={library.playlists}
         />
       )}
     </section>

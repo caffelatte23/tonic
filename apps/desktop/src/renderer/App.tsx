@@ -5,22 +5,27 @@ import { button } from '../../styled-system/recipes';
 import { views, type BrowseView } from './browse.ts';
 import { Browse } from './Library.tsx';
 import { PlayerBar } from './PlayerBar.tsx';
+import { Playlist } from './Playlist.tsx';
 import { QueuePanel } from './Queue.tsx';
 import { Settings } from './Settings.tsx';
 import { applyTheme } from './theme.ts';
 
 import type { LibraryView } from '../preload/bridge.ts';
+import type { PlaylistId } from '@tonic/core';
 import type { ThemePreference } from '@tonic/tokens';
 
-type Screen = BrowseView | 'settings';
+type Screen = BrowseView | 'settings' | `playlist:${PlaylistId}`;
 
-const screens: [Screen, string][] = [
-  ...(Object.keys(views) as BrowseView[]).map((view): [Screen, string] => [
-    view,
-    views[view].label,
-  ]),
-  ['settings', '設定'],
-];
+const browseViews = Object.keys(views) as BrowseView[];
+
+const navButton = cx(
+  button({ kind: 'ghost' }),
+  css({
+    justifyContent: 'flex-start',
+    flexShrink: 0,
+    '&[aria-current=page]': { bg: 'selected', color: 'text' },
+  }),
+);
 
 /** The library as main has it, reloaded whenever songs change; `reload` also catches a new, empty folder. */
 function useLibrary() {
@@ -42,6 +47,8 @@ function useLibrary() {
 
 export function App() {
   const [screen, setScreen] = useState<Screen>('songs');
+  // the playlist just made from the nav, which opens with its name ready to type
+  const [fresh, setFresh] = useState<PlaylistId | null>(null);
   const [theme, setTheme] = useState(window.tonic.initialTheme);
   const [library, reload] = useLibrary();
   const [queueOpen, setQueueOpen] = useState(false);
@@ -56,11 +63,17 @@ export function App() {
     return () => query.removeEventListener('change', follow);
   }, [theme]);
 
-  const openScreen = useCallback(
-    (event: MouseEvent<HTMLButtonElement>) =>
-      setScreen(event.currentTarget.value as Screen),
-    [],
-  );
+  const openScreen = useCallback((event: MouseEvent<HTMLButtonElement>) => {
+    setScreen(event.currentTarget.value as Screen);
+    setFresh(null);
+  }, []);
+  const newPlaylist = useCallback(async () => {
+    const id = await window.tonic.createPlaylist('新しいプレイリスト', []);
+    setScreen(`playlist:${id}`);
+    setFresh(id);
+  }, []);
+  const showSongs = useCallback(() => setScreen('songs'), []);
+  const playlist = library.playlists.find((p) => screen === `playlist:${p.id}`);
 
   const chooseTheme = useCallback((pref: ThemePreference | null) => {
     if (!pref) return; // a form reset, which this screen never triggers
@@ -85,32 +98,68 @@ export function App() {
             display: 'flex',
             flexDirection: 'column',
             gap: '1',
+            overflowY: 'auto',
             px: '3',
             py: '8',
             borderRightWidth: '1px',
             borderColor: 'line',
           })}
         >
-          {screens.map(([key, label]) => (
+          {browseViews.map((view) => (
             <button
-              key={key}
+              key={view}
               type='button'
-              aria-current={screen === key ? 'page' : undefined}
-              value={key}
+              aria-current={screen === view ? 'page' : undefined}
+              value={view}
+              onClick={openScreen}
+              className={navButton}
+            >
+              {views[view].label}
+            </button>
+          ))}
+          <h2
+            className={css({
+              textStyle: 'label',
+              color: 'textSub',
+              px: '4',
+              mt: '4',
+              mb: '1',
+            })}
+          >
+            プレイリスト
+          </h2>
+          {library.playlists.map(({ id, name }) => (
+            <button
+              key={id}
+              type='button'
+              aria-current={screen === `playlist:${id}` ? 'page' : undefined}
+              value={`playlist:${id}`}
               onClick={openScreen}
               className={cx(
-                button({ kind: 'ghost' }),
+                navButton,
                 css({
-                  justifyContent: 'flex-start',
-                  '&[aria-current=page]': { bg: 'selected', color: 'text' },
-                  // 設定 sits apart from the five library views
-                  _last: { mt: '4' },
+                  display: 'block',
+                  textAlign: 'left',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
                 }),
               )}
             >
-              {label}
+              {name}
             </button>
           ))}
+          <button type='button' onClick={newPlaylist} className={navButton}>
+            ＋ 新しいプレイリスト
+          </button>
+          <button
+            type='button'
+            aria-current={screen === 'settings' ? 'page' : undefined}
+            value='settings'
+            onClick={openScreen}
+            className={cx(navButton, css({ mt: '4' }))}
+          >
+            設定
+          </button>
         </nav>
         <main
           className={css({
@@ -129,8 +178,23 @@ export function App() {
               library={library}
               onAdded={reload}
             />
+          ) : screen.startsWith('playlist:') ? (
+            // null for the moment between making a playlist and the library reload that brings it
+            playlist && (
+              <Playlist
+                key={playlist.id}
+                playlist={playlist}
+                tracks={library.tracks}
+                renaming={playlist.id === fresh}
+                onDeleted={showSongs}
+              />
+            )
           ) : (
-            <Browse view={screen} library={library} onAdded={reload} />
+            <Browse
+              view={screen as BrowseView}
+              library={library}
+              onAdded={reload}
+            />
           )}
         </main>
         {queueOpen && <QueuePanel tracks={library.tracks} />}
