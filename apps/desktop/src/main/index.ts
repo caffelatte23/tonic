@@ -208,6 +208,9 @@ void app.whenReady().then(() => {
   const scheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
   const win = new BrowserWindow({
     title: 'Tonic',
+    icon: app.isPackaged
+      ? join(process.resourcesPath, 'icon', 'icon.png')
+      : join(app.getAppPath(), 'resources', 'icon', 'icon.png'),
     width: 1200,
     height: 800,
     show: false,

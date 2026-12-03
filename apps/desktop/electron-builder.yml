@@ -8,7 +8,10 @@ files:
 extraResources:
   - from: resources/mpv/mpv.exe
     to: mpv/mpv.exe
+  - from: resources/icon/icon.png
+    to: icon/icon.png
 # better-sqlite3 ships an N-API prebuild that Electron loads as is; its node-gyp build must not run
 npmRebuild: false
 win:
   target: dir
+  icon: resources/icon/icon.png
