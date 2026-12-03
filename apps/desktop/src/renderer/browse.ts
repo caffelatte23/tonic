@@ -1,4 +1,4 @@
-import { albumKey } from '@tonic/core';
+import { albumKey, collator } from '@tonic/core';
 
 import type { TrackRow } from '../preload/bridge.ts';
 
@@ -15,8 +15,6 @@ export type Group = {
 type GroupOf = (track: TrackRow) => Pick<Group, 'key' | 'label' | 'sub'> | null;
 
 type Field = (track: TrackRow) => string | number | null;
-
-const collator = new Intl.Collator('ja', { numeric: true });
 
 /** Missing values sort last; numbers by value, text in Japanese order with "2" before "10". */
 const compareBy =

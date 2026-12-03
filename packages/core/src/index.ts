@@ -3,3 +3,4 @@ export * from './tags.ts';
 export * from './reconcile.ts';
 export * from './schema.ts';
 export * from './listen.ts';
+export * from './smart.ts';
