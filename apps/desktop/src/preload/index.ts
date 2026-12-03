@@ -33,6 +33,13 @@ contextBridge.exposeInMainWorld('tonic', {
   addFolder: () => ipcRenderer.invoke('library:add-folder'),
   editTags: (ids, edit) => ipcRenderer.invoke('library:edit-tags', ids, edit),
   pickCover: () => ipcRenderer.invoke('library:pick-cover'),
+  createPlaylist: (name, trackIds) =>
+    ipcRenderer.invoke('library:create-playlist', name, trackIds),
+  renamePlaylist: (id, name) =>
+    ipcRenderer.invoke('library:rename-playlist', id, name),
+  setPlaylistTracks: (id, trackIds) =>
+    ipcRenderer.invoke('library:set-playlist-tracks', id, trackIds),
+  deletePlaylist: (id) => ipcRenderer.invoke('library:delete-playlist', id),
   onLibraryChanged(listener) {
     const handler = () => listener();
     ipcRenderer.on('library:changed', handler);

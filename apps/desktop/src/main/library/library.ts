@@ -24,19 +24,28 @@ import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 
+import {
+  maxPlaylistName,
+  type LibraryView,
+  type TagEdit,
+  type TagEditError,
+} from '../../preload/bridge.ts';
 import { createHasher, type Hashed } from './hash.ts';
 import { readTags } from './read.ts';
 import { isUnder, walk } from './scan.ts';
 import { watchRoot } from './watch.ts';
 import { writeTags } from './write.ts';
 
-import type {
-  LibraryView,
-  TagEdit,
-  TagEditError,
-} from '../../preload/bridge.ts';
-
 type Root = { id: number; path: string };
+
+/** A playlist name from the renderer, trimmed; throws when it is not 1 to `maxPlaylistName` characters. */
+export function parsePlaylistName(name: unknown): string {
+  if (typeof name !== 'string') throw new Error('a playlist name is text');
+  const trimmed = name.trim();
+  if (trimmed.length === 0 || trimmed.length > maxPlaylistName)
+    throw new Error(`名前は 1〜${maxPlaylistName} 文字にしてください`);
+  return trimmed;
+}
 
 // resolved at runtime, so it holds both for the TypeScript sources and for the bundled main
 const migrationsFolder = join(

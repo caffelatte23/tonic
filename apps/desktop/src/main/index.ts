@@ -19,13 +19,13 @@ import {
 } from 'electron';
 
 import { repeats, type Repeat } from '../preload/bridge.ts';
-import { openLibrary } from './library/library.ts';
+import { openLibrary, parsePlaylistName } from './library/library.ts';
 import { coverOf, parseTagEdit } from './library/write.ts';
 import { createPlayer } from './player/player.ts';
 import { loadSettings, saveSettings } from './settings.ts';
 
 import type { Cover } from '../preload/bridge.ts';
-import type { TrackId } from '@tonic/core';
+import type { PlaylistId, TrackId } from '@tonic/core';
 
 // e2e runs each launch against its own throwaway profile
 if (process.env.TONIC_USER_DATA) {
@@ -60,6 +60,35 @@ void app.whenReady().then(() => {
   );
   app.on('will-quit', () => void library.close());
   ipcMain.handle('library:get', () => library.view());
+  const isId = (id: unknown): id is number =>
+    Number.isSafeInteger(id) && (id as number) > 0;
+  const playlistId = (id: unknown) => {
+    if (!isId(id)) throw new Error('wants a playlist id');
+    return id as PlaylistId;
+  };
+  const songIds = (ids: unknown) => {
+    if (!Array.isArray(ids) || !ids.every(isId))
+      throw new Error('wants song ids');
+    return ids as TrackId[];
+  };
+  ipcMain.handle(
+    'library:create-playlist',
+    (_event, name: unknown, ids: unknown) =>
+      library.createPlaylist(parsePlaylistName(name), songIds(ids)),
+  );
+  ipcMain.handle(
+    'library:rename-playlist',
+    (_event, id: unknown, name: unknown) =>
+      library.renamePlaylist(playlistId(id), parsePlaylistName(name)),
+  );
+  ipcMain.handle(
+    'library:set-playlist-tracks',
+    (_event, id: unknown, ids: unknown) =>
+      library.setPlaylistTracks(playlistId(id), songIds(ids)),
+  );
+  ipcMain.handle('library:delete-playlist', (_event, id: unknown) =>
+    library.deletePlaylist(playlistId(id)),
+  );
 
   // mpv's output alone does not keep Windows awake (powercfg /requests lists nothing while it plays)
   let awake: number | null = null;
