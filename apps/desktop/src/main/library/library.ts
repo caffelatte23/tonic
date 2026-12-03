@@ -20,7 +20,7 @@ import {
   type TrackId,
 } from '@tonic/core';
 import Database from 'better-sqlite3';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql, type Column } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 
@@ -37,6 +37,10 @@ import { watchRoot } from './watch.ts';
 import { writeTags } from './write.ts';
 
 type Root = { id: number; path: string };
+
+// json_each takes the whole list as one parameter: no limit on its length, unlike `inArray`
+const inList = (column: Column, ids: readonly number[]) =>
+  sql`${column} in (select value from json_each(${JSON.stringify(ids)}))`;
 
 /** A playlist name from the renderer, trimmed; throws when it is not 1 to `maxPlaylistName` characters. */
 export function parsePlaylistName(name: unknown): string {
@@ -133,7 +137,7 @@ export function openLibrary(file: string, onChange: () => void) {
   function writeEntries(
     id: PlaylistId,
     trackIds: readonly TrackId[],
-    also: { name?: string; removedAt?: number } = {},
+    also: { removedAt?: number } = {},
   ) {
     db.delete(playlistTracks).where(eq(playlistTracks.playlistId, id)).run();
     for (const [position, trackId] of trackIds.entries())
@@ -145,17 +149,11 @@ export function openLibrary(file: string, onChange: () => void) {
   }
   /** `ids` without the ones that are not live songs, order and repeats kept. */
   function liveOnly(ids: readonly TrackId[]) {
-    // json_each takes the whole list as one parameter, however long the playlist
     const live = new Set(
       db
         .select({ id: tracks.id })
         .from(tracks)
-        .where(
-          and(
-            sql`${tracks.id} in (select value from json_each(${JSON.stringify(ids)}))`,
-            isNull(tracks.removedAt),
-          ),
-        )
+        .where(and(inList(tracks.id, ids), isNull(tracks.removedAt)))
         .all()
         .map((track) => track.id),
     );
@@ -201,7 +199,7 @@ export function openLibrary(file: string, onChange: () => void) {
       const affected = db
         .selectDistinct({ id: playlistTracks.playlistId })
         .from(playlistTracks)
-        .where(inArray(playlistTracks.trackId, [...removed]))
+        .where(inList(playlistTracks.trackId, [...removed]))
         .all();
       for (const { id } of affected)
         writeEntries(
