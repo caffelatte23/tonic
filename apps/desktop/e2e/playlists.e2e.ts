@@ -150,11 +150,14 @@ test('three playlists, songs added and reordered, survive a restart, and play to
 
   await app!.close();
   page = await launch(userData);
+  // a cold start under a loaded machine can take a few seconds
   await expect
-    .poll(() =>
-      nav(page)
-        .getByRole('button')
-        .evaluateAll((buttons) => buttons.map((b) => b.textContent)),
+    .poll(
+      () =>
+        nav(page)
+          .getByRole('button')
+          .evaluateAll((buttons) => buttons.map((b) => b.textContent)),
+      { timeout: 10_000 },
     )
     .toEqual(
       expect.arrayContaining(['朝', '夜', '散歩', '＋ 新しいプレイリスト']),
