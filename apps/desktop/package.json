@@ -13,6 +13,7 @@
     "test": "vitest run",
     "typecheck": "tsc && tsc -p tsconfig.node.json && tsc -p e2e",
     "fetch-mpv": "node scripts/fetch-mpv.ts",
+    "icons:generate": "electron scripts/generate-icons.mjs",
     "package": "vite build && electron-builder"
   },
   "dependencies": {
