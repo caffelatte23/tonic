@@ -19,7 +19,7 @@ import {
 } from '../../../scripts/make-fixture-library.ts';
 import { openLibrary, type Library } from './library.ts';
 
-import type { TrackId } from '@tonic/core';
+import type { PlaylistId, TrackId } from '@tonic/core';
 
 type Row = {
   id: number;
@@ -253,4 +253,120 @@ test('plays are counted per song with the latest time; skips and a resent play a
     { id: 'e3', kind: 'skip' },
   ]);
   db.close();
+});
+
+function playlistRows() {
+  const db = new Database(dbFile, { readonly: true });
+  try {
+    return {
+      seq: (db.prepare('select seq from sync_state').get() as { seq: number })
+        .seq,
+      playlists: db
+        .prepare('select id, name, seq, removedAt from playlists order by id')
+        .all() as {
+        id: number;
+        name: string;
+        seq: number;
+        removedAt: number | null;
+      }[],
+      entries: db
+        .prepare(
+          'select playlistId, position, trackId from playlist_tracks order by playlistId, position',
+        )
+        .all() as { playlistId: number; position: number; trackId: number }[],
+    };
+  } finally {
+    db.close();
+  }
+}
+
+test('a playlist keeps its order after a reorder and after reopening; each change takes one seq, the same list none', async () => {
+  let changes = 0;
+  library = openLibrary(dbFile, () => changes++);
+  await library.settled();
+  const [a, b, c] = library.view().tracks.map((track) => track.id);
+  const before = playlistRows().seq;
+
+  const id = library.createPlaylist('朝', [a!, b!, 9999 as TrackId, a!]);
+  library.createPlaylist('夜');
+  expect(playlistRows().seq).toBe(before + 2);
+  expect(library.view().playlists).toEqual([
+    { id, name: '朝', trackIds: [a, b, a] },
+    { id: expect.any(Number), name: '夜', trackIds: [] },
+  ]);
+
+  library.setPlaylistTracks(id, [b!, a!, c!, a!]);
+  library.renamePlaylist(id, '朝の曲');
+  const after = playlistRows();
+  expect(after.seq).toBe(before + 4);
+  expect(after.playlists.find((p) => p.id === id)!.seq).toBe(before + 4);
+
+  // the same order again, and writes to a playlist that does not exist, change nothing
+  const seen = changes;
+  library.setPlaylistTracks(id, [b!, a!, c!, a!]);
+  library.renamePlaylist(9999 as PlaylistId, 'x');
+  library.setPlaylistTracks(9999 as PlaylistId, [a!]);
+  expect(playlistRows()).toEqual(after);
+  expect(changes).toBe(seen);
+
+  await library.close();
+  library = undefined;
+  await open();
+  expect(library!.view().playlists[0]).toEqual({
+    id,
+    name: '朝の曲',
+    trackIds: [b, a, c, a],
+  });
+  expect(
+    playlistRows()
+      .entries.filter((e) => e.playlistId === id)
+      .map((e) => e.position),
+  ).toEqual([0, 1, 2, 3]);
+});
+
+test('a song deleted from disk leaves every playlist; positions stay dense and each playlist takes one seq', async () => {
+  const lib = await open();
+  const [first, second] = lib.view().playlists;
+  const gone = first!.trackIds[1]!;
+  lib.setPlaylistTracks(second!.id, [gone, first!.trackIds[0]!]);
+  const before = playlistRows();
+  const goneTrack = rows().tracks.find((track) => track.id === gone)!;
+  unlinkSync(join(music, goneTrack.relPath));
+  await rescan();
+
+  const after = playlistRows();
+  // the track's tombstone, and one each for the two playlists
+  expect(after.seq).toBe(before.seq + 3);
+  expect(after.playlists.map((p) => p.seq - before.seq).toSorted()).toEqual([
+    2, 3,
+  ]);
+  expect(after.entries.some((e) => e.trackId === gone)).toBe(false);
+  for (const { id } of after.playlists)
+    expect(
+      after.entries.filter((e) => e.playlistId === id).map((e) => e.position),
+    ).toEqual(
+      after.entries.filter((e) => e.playlistId === id).map((_, i) => i),
+    );
+  expect(lib.view().playlists.map((p) => p.trackIds)).toEqual([
+    first!.trackIds.filter((t) => t !== gone),
+    [first!.trackIds[0]],
+  ]);
+});
+
+test('deleting a playlist leaves a tombstone with one seq and keeps its songs in the library', async () => {
+  const lib = await open();
+  const [doomed, kept] = lib.view().playlists;
+  const songs = lib.view().tracks.length;
+  const before = playlistRows();
+  lib.deletePlaylist(doomed!.id);
+  lib.deletePlaylist(doomed!.id);
+  const after = playlistRows();
+  expect(after.seq).toBe(before.seq + 1);
+  expect(after.playlists.find((p) => p.id === doomed!.id)).toMatchObject({
+    seq: after.seq,
+    removedAt: expect.any(Number),
+  });
+  expect(after.entries.some((e) => e.playlistId === doomed!.id)).toBe(false);
+  expect(lib.view().playlists).toEqual([kept]);
+  expect(lib.view().tracks).toHaveLength(songs);
 });

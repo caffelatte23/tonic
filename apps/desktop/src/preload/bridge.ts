@@ -1,4 +1,4 @@
-import type { AudioFormat, TrackId, TrackTags } from '@tonic/core';
+import type { AudioFormat, PlaylistId, TrackId, TrackTags } from '@tonic/core';
 import type { ThemePreference } from '@tonic/tokens';
 
 export type TrackRow = Pick<
@@ -24,7 +24,22 @@ export type TrackRow = Pick<
   lastPlayedAt: number | null;
 };
 
-export type LibraryView = { roots: string[]; tracks: TrackRow[] };
+export type PlaylistRow = {
+  id: PlaylistId;
+  name: string;
+  /** In playlist order; the same song may appear twice. */
+  trackIds: TrackId[];
+};
+
+/** `playlists` in the order they were made. */
+export type LibraryView = {
+  roots: string[];
+  tracks: TrackRow[];
+  playlists: PlaylistRow[];
+};
+
+/** The longest playlist name, in characters. */
+export const maxPlaylistName = 100;
 
 export type Cover = { mime: 'image/jpeg' | 'image/png'; data: Uint8Array };
 

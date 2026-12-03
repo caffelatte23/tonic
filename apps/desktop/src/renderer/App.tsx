@@ -24,7 +24,11 @@ const screens: [Screen, string][] = [
 
 /** The library as main has it, reloaded whenever songs change; `reload` also catches a new, empty folder. */
 function useLibrary() {
-  const [view, setView] = useState<LibraryView>({ roots: [], tracks: [] });
+  const [view, setView] = useState<LibraryView>({
+    roots: [],
+    tracks: [],
+    playlists: [],
+  });
   const reload = useCallback(
     () => void window.tonic.library().then(setView),
     [],
