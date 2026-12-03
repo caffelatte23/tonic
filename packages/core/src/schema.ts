@@ -1,7 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
   check,
-  index,
   integer,
   primaryKey,
   real,
@@ -83,7 +82,7 @@ export const playlists = sqliteTable('playlists', {
   removedAt: integer(),
 });
 
-/** A playlist's songs; `position` runs 0..n-1 with no gaps, and the same song may appear twice. */
+/** A playlist's songs; `position` runs 0..n-1 with no gaps, and a song appears at most once. */
 export const playlistTracks = sqliteTable(
   'playlist_tracks',
   {
@@ -99,7 +98,8 @@ export const playlistTracks = sqliteTable(
   },
   (t) => [
     primaryKey({ columns: [t.playlistId, t.position] }),
-    index('playlist_tracks_track').on(t.trackId),
+    // trackId first, so it also finds a removed song's playlists
+    uniqueIndex('playlist_tracks_song').on(t.trackId, t.playlistId),
   ],
 );
 

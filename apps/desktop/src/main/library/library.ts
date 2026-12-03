@@ -147,7 +147,7 @@ export function openLibrary(file: string, onChange: () => void) {
       .where(eq(playlists.id, id))
       .run();
   }
-  /** `ids` without the ones that are not live songs, order and repeats kept. */
+  /** `ids` without the ones that are not live songs, each once, in the order of its first place. */
   function liveOnly(ids: readonly TrackId[]) {
     const live = new Set(
       db
@@ -157,7 +157,7 @@ export function openLibrary(file: string, onChange: () => void) {
         .all()
         .map((track) => track.id),
     );
-    return ids.filter((id) => live.has(id));
+    return [...new Set(ids)].filter((id) => live.has(id));
   }
 
   function apply(rootId: number, ops: LibraryOp[]) {

@@ -27,7 +27,7 @@ export type TrackRow = Pick<
 export type PlaylistRow = {
   id: PlaylistId;
   name: string;
-  /** In playlist order; the same song may appear twice. */
+  /** In playlist order; a song appears at most once. */
   trackIds: TrackId[];
 };
 

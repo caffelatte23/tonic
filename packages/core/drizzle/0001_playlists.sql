@@ -7,7 +7,7 @@ CREATE TABLE `playlist_tracks` (
 	FOREIGN KEY (`trackId`) REFERENCES `tracks`(`id`) ON UPDATE no action ON DELETE no action
 );
 --> statement-breakpoint
-CREATE INDEX `playlist_tracks_track` ON `playlist_tracks` (`trackId`);--> statement-breakpoint
+CREATE UNIQUE INDEX `playlist_tracks_song` ON `playlist_tracks` (`trackId`,`playlistId`);--> statement-breakpoint
 CREATE TABLE `playlists` (
 	`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,
 	`name` text NOT NULL,
