@@ -21,6 +21,7 @@ const track = (tags: Partial<TrackRow>): TrackRow => ({
   folder: '',
   playCount: 0,
   lastPlayedAt: null,
+  addedAt: 0,
   ...tags,
 });
 

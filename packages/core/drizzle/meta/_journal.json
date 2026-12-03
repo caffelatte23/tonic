@@ -15,6 +15,13 @@
       "when": 1796301743229,
       "tag": "0001_playlists",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796302348519,
+      "tag": "0002_smart_playlists",
+      "breakpoints": true
     }
   ]
 }

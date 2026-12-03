@@ -53,6 +53,8 @@ export const tracks = sqliteTable(
       .default(sql`0`),
     /** Tombstone: removed rows stay so the phone learns about the removal. */
     removedAt: integer(),
+    /** epoch ms the song came into the library; a move or a tag change keeps it. */
+    addedAt: integer().notNull(),
   },
   (t) => [
     uniqueIndex('tracks_live_path')
@@ -80,6 +82,8 @@ export const playlists = sqliteTable('playlists', {
   seq: integer().$type<Seq>().notNull(),
   /** Tombstone, as for tracks: the phone must learn about the delete. */
   removedAt: integer(),
+  /** JSON of a SmartQuery for a smart playlist, which has no playlist_tracks rows; null for one the user fills. */
+  rule: text(),
 });
 
 /** A playlist's songs; `position` runs 0..n-1 with no gaps, and a song appears at most once. */

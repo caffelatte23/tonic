@@ -1,4 +1,10 @@
-import type { AudioFormat, PlaylistId, TrackId, TrackTags } from '@tonic/core';
+import type {
+  AudioFormat,
+  PlaylistId,
+  SmartQuery,
+  TrackId,
+  TrackTags,
+} from '@tonic/core';
 import type { ThemePreference } from '@tonic/tokens';
 
 export type TrackRow = Pick<
@@ -22,14 +28,20 @@ export type TrackRow = Pick<
   playCount: number;
   /** epoch ms of the latest play, or null if never played. */
   lastPlayedAt: number | null;
+  /** epoch ms the song came into the library. */
+  addedAt: number;
 };
 
 export type PlaylistRow = {
   id: PlaylistId;
   name: string;
-  /** In playlist order; a song appears at most once. */
+  /** In playlist order; a song appears at most once. Always empty for a smart playlist. */
   trackIds: TrackId[];
-};
+} & (
+  | { smart: false; rule: null }
+  /** `rule` is null when the stored one could not be read. */
+  | { smart: true; rule: SmartQuery | null }
+);
 
 /** `playlists` in the order they were made. */
 export type LibraryView = {
