@@ -17,7 +17,7 @@ import {
   fixtureTrack,
   makeFixtureLibrary,
 } from '../../../scripts/make-fixture-library.ts';
-import { openLibrary, type Library } from './library.ts';
+import { openLibrary, parsePlaylistName, type Library } from './library.ts';
 
 import type { PlaylistId, TrackId } from '@tonic/core';
 
@@ -369,4 +369,12 @@ test('deleting a playlist leaves a tombstone with one seq and keeps its songs in
   expect(after.entries.some((e) => e.playlistId === doomed!.id)).toBe(false);
   expect(lib.view().playlists).toEqual([kept]);
   expect(lib.view().tracks).toHaveLength(songs);
+});
+
+test('a playlist name is trimmed; empty, too long or not text is refused', () => {
+  expect(parsePlaylistName('  朝の曲 ')).toBe('朝の曲');
+  expect(parsePlaylistName('あ'.repeat(100))).toHaveLength(100);
+  expect(() => parsePlaylistName('   ')).toThrow(/1〜100/);
+  expect(() => parsePlaylistName('あ'.repeat(101))).toThrow(/1〜100/);
+  expect(() => parsePlaylistName(42)).toThrow(/text/);
 });

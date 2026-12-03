@@ -94,7 +94,14 @@ export type Bridge = {
   editTags(ids: TrackId[], edit: TagEdit): Promise<TagEditError[]>;
   /** Opens the image picker. Null when cancelled, a message when the image is not a JPEG or PNG. */
   pickCover(): Promise<Cover | string | null>;
-  /** Calls `listener` whenever songs were added, changed or removed; returns the unsubscribe. */
+  /** A new playlist with `trackIds` in it; `name` is trimmed and must be 1 to `maxPlaylistName` characters. */
+  createPlaylist(name: string, trackIds: TrackId[]): Promise<PlaylistId>;
+  renamePlaylist(id: PlaylistId, name: string): Promise<void>;
+  /** The playlist's whole new order; adding, moving and removing songs all send it. */
+  setPlaylistTracks(id: PlaylistId, trackIds: TrackId[]): Promise<void>;
+  /** The songs stay in the library. */
+  deletePlaylist(id: PlaylistId): Promise<void>;
+  /** Calls `listener` whenever songs or playlists were added, changed or removed; returns the unsubscribe. */
   onLibraryChanged(listener: () => void): () => void;
   /** Plays `ids[index]`, then the rest of `ids` in order, or shuffled when shuffle is on. */
   play(ids: TrackId[], index: number): Promise<void>;
