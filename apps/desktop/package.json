@@ -12,7 +12,8 @@
     "panda:codegen": "panda codegen",
     "test": "vitest run",
     "typecheck": "tsc && tsc -p tsconfig.node.json && tsc -p e2e",
-    "fetch-mpv": "node scripts/fetch-mpv.ts"
+    "fetch-mpv": "node scripts/fetch-mpv.ts",
+    "package": "vite build && electron-builder"
   },
   "dependencies": {
     "@fontsource/ibm-plex-mono": "^5.3.0",
@@ -40,6 +41,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "6.3.0",
     "electron": "45.5.0",
+    "electron-builder": "26.18.0",
     "ffmpeg-static": "^5.3.0",
     "playwright-core": "1.65.1",
     "vite": "8.4.0",

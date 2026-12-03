@@ -1,0 +1,14 @@
+appId: dev.caffelatte23.tonic
+productName: Tonic
+directories:
+  output: release
+files:
+  - dist/**
+  - dist-electron/**
+extraResources:
+  - from: resources/mpv/mpv.exe
+    to: mpv/mpv.exe
+# better-sqlite3 ships an N-API prebuild that Electron loads as is; its node-gyp build must not run
+npmRebuild: false
+win:
+  target: dir
