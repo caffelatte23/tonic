@@ -133,12 +133,10 @@ test('three playlists, songs added and reordered, survive a restart, and play to
   await expect
     .poll(() => titles(page, '朝'))
     .toEqual(['Song 5', 'Song 1', 'Song 2', 'Song 3']);
-  await entry('Song 1').press('Alt+ArrowDown');
-  await expect
-    .poll(() => titles(page, '朝'))
-    .toEqual(['Song 5', 'Song 2', 'Song 1', 'Song 3']);
-  // the moved row keeps the focus, so it can go on moving
-  await entry('Song 1').press('Alt+ArrowDown');
+  // two moves back to back, faster than the library reloads: the moved row keeps the focus and the second builds on the first
+  await entry('Song 1').focus();
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.keyboard.press('Alt+ArrowDown');
   await expect
     .poll(() => titles(page, '朝'))
     .toEqual(['Song 5', 'Song 2', 'Song 3', 'Song 1']);

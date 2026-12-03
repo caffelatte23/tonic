@@ -63,7 +63,14 @@ export function Playlist({
   renaming: boolean;
   onDeleted: () => void;
 }) {
-  const { id, trackIds } = playlist;
+  const { id } = playlist;
+  // an edit shows, and the next one builds on it, before the library's reload lands (Alt+↓ held repeats faster)
+  const [sent, setSent] = useState({
+    over: playlist.trackIds,
+    list: playlist.trackIds,
+  });
+  const trackIds =
+    sent.over === playlist.trackIds ? sent.list : playlist.trackIds;
   const byId = useMemo(
     () => new Map(tracks.map((track) => [track.id, track])),
     [tracks],
@@ -87,8 +94,11 @@ export function Playlist({
   );
 
   const save = useCallback(
-    (next: TrackId[]) => void window.tonic.setPlaylistTracks(id, next),
-    [id],
+    (next: TrackId[]) => {
+      setSent({ over: playlist.trackIds, list: next });
+      void window.tonic.setPlaylistTracks(id, next);
+    },
+    [id, playlist.trackIds],
   );
   const indexOf = (element: HTMLElement) => Number(element.dataset.index);
   // a row moved down is re-inserted by React and loses the focus: give it back once the new order lands
