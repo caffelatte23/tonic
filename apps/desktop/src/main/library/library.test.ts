@@ -280,7 +280,7 @@ function playlistRows() {
   }
 }
 
-test('a playlist keeps its order after a reorder and after reopening; each change takes one seq, the same list none', async () => {
+test('a playlist keeps its order after a reorder and after reopening, each song once; each change takes one seq, the same list none', async () => {
   let changes = 0;
   library = openLibrary(dbFile, () => changes++);
   await library.settled();
@@ -291,18 +291,20 @@ test('a playlist keeps its order after a reorder and after reopening; each chang
   library.createPlaylist('夜');
   expect(playlistRows().seq).toBe(before + 2);
   expect(library.view().playlists).toEqual([
-    { id, name: '朝', trackIds: [a, b, a] },
+    // a song already in it is not added again
+    { id, name: '朝', trackIds: [a, b] },
     { id: expect.any(Number), name: '夜', trackIds: [] },
   ]);
 
-  library.setPlaylistTracks(id, [b!, a!, c!, a!]);
+  library.setPlaylistTracks(id, [b!, a!, c!]);
   library.renamePlaylist(id, '朝の曲');
   const after = playlistRows();
   expect(after.seq).toBe(before + 4);
   expect(after.playlists.find((p) => p.id === id)!.seq).toBe(before + 4);
 
-  // the same order again, and writes to a playlist that does not exist, change nothing
+  // the same order again, adding a song it has, and writes to a playlist that does not exist, change nothing
   const seen = changes;
+  library.setPlaylistTracks(id, [b!, a!, c!]);
   library.setPlaylistTracks(id, [b!, a!, c!, a!]);
   library.renamePlaylist(9999 as PlaylistId, 'x');
   library.setPlaylistTracks(9999 as PlaylistId, [a!]);
@@ -315,13 +317,13 @@ test('a playlist keeps its order after a reorder and after reopening; each chang
   expect(library!.view().playlists[0]).toEqual({
     id,
     name: '朝の曲',
-    trackIds: [b, a, c, a],
+    trackIds: [b, a, c],
   });
   expect(
     playlistRows()
       .entries.filter((e) => e.playlistId === id)
       .map((e) => e.position),
-  ).toEqual([0, 1, 2, 3]);
+  ).toEqual([0, 1, 2]);
 });
 
 test('a song deleted from disk leaves every playlist; positions stay dense and each playlist takes one seq', async () => {

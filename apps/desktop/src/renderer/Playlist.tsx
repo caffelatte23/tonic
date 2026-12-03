@@ -24,7 +24,7 @@ import { WindowedList } from './WindowedList.tsx';
 
 import type { TrackId } from '@tonic/core';
 
-type Entry = { id: TrackId; index: number; key: string };
+type Entry = { id: TrackId; index: number };
 
 const ellipsis = css({
   overflow: 'hidden',
@@ -75,14 +75,10 @@ export function Playlist({
     () => new Map(tracks.map((track) => [track.id, track])),
     [tracks],
   );
-  const entries = useMemo(() => {
-    const seen = new Map<TrackId, number>();
-    return trackIds.map((trackId, index): Entry => {
-      const copy = seen.get(trackId) ?? 0;
-      seen.set(trackId, copy + 1);
-      return { id: trackId, index, key: `${trackId}:${copy}` };
-    });
-  }, [trackIds]);
+  const entries = useMemo(
+    () => trackIds.map((trackId, index): Entry => ({ id: trackId, index })),
+    [trackIds],
+  );
   const durationMs = useMemo(
     () => trackIds.reduce((sum, t) => sum + (byId.get(t)?.durationMs ?? 0), 0),
     [trackIds, byId],
@@ -175,13 +171,13 @@ export function Playlist({
   const onDragEnd = useCallback(() => setDragged(null), []);
 
   const row = useCallback(
-    ({ id: trackId, index, key }: Entry) => {
+    ({ id: trackId, index }: Entry) => {
       const track = byId.get(trackId);
       const title = track?.title ?? '（見つからない曲）';
       return (
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the row is the keyboard target: Enter plays, Delete removes, Alt+↑/↓ moves
         <li
-          key={key}
+          key={trackId}
           data-index={index}
           // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- see above
           tabIndex={0}

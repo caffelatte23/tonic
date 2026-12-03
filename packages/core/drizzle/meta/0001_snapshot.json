@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "cfe825a5-c053-4ba4-8df4-455a6ddcb0cc",
+  "id": "f75dc89f-b5c8-4936-9a65-f75c89c107ce",
   "prevId": "049ef863-5a46-49d4-8f8f-593215fc391f",
   "tables": {
     "play_events": {
@@ -85,10 +85,10 @@
         }
       },
       "indexes": {
-        "playlist_tracks_track": {
-          "name": "playlist_tracks_track",
-          "columns": ["trackId"],
-          "isUnique": false
+        "playlist_tracks_song": {
+          "name": "playlist_tracks_song",
+          "columns": ["trackId", "playlistId"],
+          "isUnique": true
         }
       },
       "foreignKeys": {
