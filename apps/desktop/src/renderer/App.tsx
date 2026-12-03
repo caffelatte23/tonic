@@ -1,3 +1,4 @@
+import { newSmartQuery, type PlaylistId } from '@tonic/core';
 import { useCallback, useEffect, useState, type MouseEvent } from 'react';
 
 import { css, cx } from '../../styled-system/css';
@@ -8,10 +9,10 @@ import { PlayerBar } from './PlayerBar.tsx';
 import { Playlist } from './Playlist.tsx';
 import { QueuePanel } from './Queue.tsx';
 import { Settings } from './Settings.tsx';
+import { SmartPlaylist } from './SmartPlaylist.tsx';
 import { applyTheme } from './theme.ts';
 
 import type { LibraryView } from '../preload/bridge.ts';
-import type { PlaylistId } from '@tonic/core';
 import type { ThemePreference } from '@tonic/tokens';
 
 type Screen = BrowseView | 'settings' | `playlist:${PlaylistId}`;
@@ -72,6 +73,14 @@ export function App() {
     setScreen(`playlist:${id}`);
     setFresh(id);
   }, []);
+  const newSmartPlaylist = useCallback(async () => {
+    const id = await window.tonic.createSmartPlaylist(
+      '新しいスマートプレイリスト',
+      newSmartQuery,
+    );
+    setScreen(`playlist:${id}`);
+    setFresh(id);
+  }, []);
   const showSongs = useCallback(() => setScreen('songs'), []);
   const playlist = library.playlists.find((p) => screen === `playlist:${p.id}`);
 
@@ -128,12 +137,15 @@ export function App() {
           >
             プレイリスト
           </h2>
-          {library.playlists.map(({ id, name }) => (
+          {library.playlists.map(({ id, name, smart }) => (
             <button
               key={id}
               type='button'
               aria-current={screen === `playlist:${id}` ? 'page' : undefined}
               value={`playlist:${id}`}
+              title={
+                smart ? 'スマートプレイリスト：条件で曲が決まります' : undefined
+              }
               onClick={openScreen}
               className={cx(
                 navButton,
@@ -145,11 +157,26 @@ export function App() {
                 }),
               )}
             >
+              {smart && (
+                <span
+                  aria-hidden
+                  className={css({ color: 'textSub', mr: '2' })}
+                >
+                  ✦
+                </span>
+              )}
               {name}
             </button>
           ))}
           <button type='button' onClick={newPlaylist} className={navButton}>
             ＋ 新しいプレイリスト
+          </button>
+          <button
+            type='button'
+            onClick={newSmartPlaylist}
+            className={navButton}
+          >
+            ＋ 新しいスマートプレイリスト
           </button>
           <button
             type='button'
@@ -180,7 +207,16 @@ export function App() {
             />
           ) : screen.startsWith('playlist:') ? (
             // null for the moment between making a playlist and the library reload that brings it
-            playlist && (
+            playlist &&
+            (playlist.smart ? (
+              <SmartPlaylist
+                key={playlist.id}
+                playlist={playlist}
+                tracks={library.tracks}
+                renaming={playlist.id === fresh}
+                onDeleted={showSongs}
+              />
+            ) : (
               <Playlist
                 key={playlist.id}
                 playlist={playlist}
@@ -188,7 +224,7 @@ export function App() {
                 renaming={playlist.id === fresh}
                 onDeleted={showSongs}
               />
-            )
+            ))
           ) : (
             <Browse
               view={screen as BrowseView}

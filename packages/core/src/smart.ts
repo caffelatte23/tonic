@@ -41,6 +41,14 @@ export type SmartQuery = {
   limit: number | null;
 };
 
+/** What a new smart playlist starts with: the songs played at least once, the latest first. */
+export const newSmartQuery: SmartQuery = {
+  match: 'all',
+  rules: [{ field: 'playCount', op: 'atLeast', value: 1 }],
+  sort: { by: 'lastPlayedAt', desc: true },
+  limit: null,
+};
+
 /** What the rules read from a song. */
 export type SmartTrack = {
   id: TrackId;

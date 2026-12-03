@@ -19,7 +19,7 @@ import {
 } from '../preload/bridge.ts';
 import { AlertDialog } from '../ui/alert-dialog.ts';
 import { Input } from '../ui/input.ts';
-import { clock } from './clock.ts';
+import { clock, total } from './clock.ts';
 import { WindowedList } from './WindowedList.tsx';
 
 import type { TrackId } from '@tonic/core';
@@ -32,13 +32,6 @@ const ellipsis = css({
   whiteSpace: 'nowrap',
 });
 const sub = css({ color: 'textSub' });
-
-const total = (ms: number) => {
-  const minutes = Math.round(ms / 60_000);
-  return minutes < 60
-    ? clock(ms)
-    : `${Math.floor(minutes / 60)} 時間 ${minutes % 60} 分`;
-};
 
 /** `list` with the entry at `from` moved to `to`. */
 const moved = (list: readonly TrackId[], from: number, to: number) => {
@@ -298,7 +291,7 @@ export function Playlist({
 }
 
 /** The playlist's name; click it to rename. Enter or leaving the field saves, Esc puts the old name back. */
-function Name({
+export function Name({
   playlist,
   renaming,
 }: {
@@ -368,7 +361,7 @@ function Name({
   );
 }
 
-function DeletePlaylist({
+export function DeletePlaylist({
   playlist,
   onDeleted,
 }: {

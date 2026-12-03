@@ -15,6 +15,7 @@ import { Input } from '../ui/input.ts';
 import { createMenuController, Menu } from '../ui/menu.ts';
 import { browser, views, type BrowseView, type Group } from './browse.ts';
 import { clock } from './clock.ts';
+import { menuContent, menuItem } from './popup.ts';
 import { EditTags } from './TagEditor.tsx';
 import { WindowedList } from './WindowedList.tsx';
 
@@ -90,29 +91,6 @@ const day = new Intl.DateTimeFormat('ja-JP', {
   year: 'numeric',
   month: '2-digit',
   day: '2-digit',
-});
-
-const menuContent = css({
-  minW: '[10rem]',
-  maxW: '[20rem]',
-  p: '1',
-  bg: 'surface',
-  borderWidth: '1px',
-  borderColor: 'line',
-  rounded: 'control',
-  outline: 'none',
-});
-const menuItem = css({
-  display: 'flex',
-  alignItems: 'center',
-  h: 'controlSm',
-  px: '3',
-  rounded: 'control',
-  cursor: 'default',
-  whiteSpace: 'nowrap',
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  '&[data-highlighted]': { bg: 'selected' },
 });
 
 function SongTable({
@@ -312,15 +290,17 @@ function SongTable({
                 プレイリストに追加
               </Menu.SubTrigger>
               <Menu.SubContent className={menuContent}>
-                {playlists.map((playlist) => (
-                  <Menu.Item
-                    key={playlist.id}
-                    value={`playlist:${playlist.id}`}
-                    className={menuItem}
-                  >
-                    {playlist.name}
-                  </Menu.Item>
-                ))}
+                {playlists
+                  .filter((playlist) => !playlist.smart)
+                  .map((playlist) => (
+                    <Menu.Item
+                      key={playlist.id}
+                      value={`playlist:${playlist.id}`}
+                      className={menuItem}
+                    >
+                      {playlist.name}
+                    </Menu.Item>
+                  ))}
                 <Menu.Item value='new-playlist' className={menuItem}>
                   ＋ 新しいプレイリスト
                 </Menu.Item>
