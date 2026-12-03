@@ -1,5 +1,7 @@
 /** Assigned by the PC's DB (AUTOINCREMENT, never reused). */
 export type TrackId = number & { __brand: 'TrackId' };
+/** Assigned by the PC's DB (AUTOINCREMENT, never reused). */
+export type PlaylistId = number & { __brand: 'PlaylistId' };
 /** One counter for the whole library; a row takes the next value each time it reaches a new syncable state. */
 export type Seq = number & { __brand: 'Seq' };
 /** sha256 of the whole file, hex. Only used to detect changes and moves, and to verify downloads. */

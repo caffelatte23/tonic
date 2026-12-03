@@ -1,7 +1,9 @@
 import { sql } from 'drizzle-orm';
 import {
   check,
+  index,
   integer,
+  primaryKey,
   real,
   sqliteTable,
   text,
@@ -12,6 +14,7 @@ import type {
   AudioFormat,
   ContentHash,
   PlayEvent,
+  PlaylistId,
   Seq,
   TrackId,
 } from './model.ts';
@@ -69,6 +72,36 @@ export const playEvents = sqliteTable('play_events', {
   at: integer().notNull(),
   source: text().$type<PlayEvent['source']>().notNull(),
 });
+
+/** A playlist the user made. `seq` advances on every change to it or to its songs. */
+export const playlists = sqliteTable('playlists', {
+  id: integer().$type<PlaylistId>().primaryKey({ autoIncrement: true }),
+  name: text().notNull(),
+  createdAt: integer().notNull(),
+  seq: integer().$type<Seq>().notNull(),
+  /** Tombstone, as for tracks: the phone must learn about the delete. */
+  removedAt: integer(),
+});
+
+/** A playlist's songs; `position` runs 0..n-1 with no gaps, and the same song may appear twice. */
+export const playlistTracks = sqliteTable(
+  'playlist_tracks',
+  {
+    playlistId: integer()
+      .$type<PlaylistId>()
+      .notNull()
+      .references(() => playlists.id),
+    position: integer().notNull(),
+    trackId: integer()
+      .$type<TrackId>()
+      .notNull()
+      .references(() => tracks.id),
+  },
+  (t) => [
+    primaryKey({ columns: [t.playlistId, t.position] }),
+    index('playlist_tracks_track').on(t.trackId),
+  ],
+);
 
 /** One row: the library-wide counter. Advanced only inside the transaction that applies a change. */
 export const syncState = sqliteTable(
