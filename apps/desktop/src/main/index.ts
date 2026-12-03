@@ -109,9 +109,10 @@ void app.whenReady().then(() => {
   // mpv's output alone does not keep Windows awake (powercfg /requests lists nothing while it plays)
   let awake: number | null = null;
   const player = createPlayer({
-    // shortcut: mpv.exe is looked up in the app folder, where `pnpm --filter @tonic/desktop fetch-mpv` puts it;
-    // packaging (out of scope) must ship it in the resources and look in process.resourcesPath
-    binary: join(app.getAppPath(), 'resources', 'mpv', 'mpv.exe'),
+    // packaging copies resources/mpv/mpv.exe out of the asar into process.resourcesPath (electron-builder.yml)
+    binary: app.isPackaged
+      ? join(process.resourcesPath, 'mpv', 'mpv.exe')
+      : join(app.getAppPath(), 'resources', 'mpv', 'mpv.exe'),
     pathOf: (id) => library.pathOf(id),
     durationOf: (id) => library.durationOf(id),
     onPlayEvent: (event) => library.record(event),

@@ -14,7 +14,10 @@ import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
 import { makeFixtureLibrary } from '../scripts/make-fixture-library.ts';
 
 const appDir = join(import.meta.dirname, '..');
-const executablePath = createRequire(import.meta.url)('electron') as string;
+// TONIC_PACKAGED_EXE runs these tests against a packaged app (pnpm package) instead of the dev build
+const packagedExe = process.env.TONIC_PACKAGED_EXE;
+const executablePath =
+  packagedExe ?? (createRequire(import.meta.url)('electron') as string);
 const work = mkdtempSync(join(tmpdir(), 'tonic-e2e-player-'));
 const userData = join(work, 'profile');
 const music = join(work, 'music');
@@ -48,7 +51,7 @@ async function launch(): Promise<Page> {
   started = [];
   app = await _electron.launch({
     executablePath,
-    args: [appDir],
+    args: packagedExe ? [] : [appDir],
     env: {
       ...process.env,
       TONIC_USER_DATA: userData,

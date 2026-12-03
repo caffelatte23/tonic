@@ -6,3 +6,4 @@ android/
 ios/
 dist-electron/
 apps/desktop/resources/mpv/
+apps/desktop/release/
