@@ -135,7 +135,10 @@ test('an album lists its songs in track-number order', async () => {
     .getByRole('list', { name: 'アルバム' })
     .getByRole('button');
   await albumButtons.nth(1).click();
-  const name = (await page.getByRole('heading', { level: 2 }).textContent())!;
+  const name = (await page
+    .getByRole('main')
+    .getByRole('heading', { level: 2 })
+    .textContent())!;
   const numbers = await page
     .getByRole('table', { name })
     .locator('tbody tr td:first-child')
