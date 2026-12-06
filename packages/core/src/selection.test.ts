@@ -1,0 +1,120 @@
+import { describe, expect, test } from 'vitest';
+
+import {
+  emptySelection,
+  parseSyncSelection,
+  selectedTracks,
+  totalBytes,
+  type SelectablePlaylist,
+  type SyncSelection,
+} from './selection.ts';
+import { dayMs } from './smart.ts';
+import { albumKey } from './tags.ts';
+
+import type { PlaylistId, TrackId } from './model.ts';
+
+const now = Date.UTC(2026, 11, 6);
+
+// Songs 1-3 are album A, 4-5 album B (same name, other artist), 6 has no album. Song n is n MB.
+const song = (id: number, album: string | null, artist: string) => ({
+  id: id as TrackId,
+  title: `Song ${id}`,
+  artist,
+  albumArtist: null,
+  album,
+  genre: id % 2 === 0 ? 'Jazz' : 'Pop',
+  playCount: id === 5 ? 3 : 0,
+  lastPlayedAt: id === 5 ? now - dayMs : null,
+  addedAt: now,
+});
+const tracks = [
+  song(1, 'A', 'X'),
+  song(2, 'A', 'X'),
+  song(3, 'A', 'X'),
+  song(4, 'A', 'Y'),
+  song(5, 'A', 'Y'),
+  song(6, null, 'X'),
+];
+const albumA = albumKey({ album: 'A', albumArtist: null, artist: 'X' })!;
+const albumB = albumKey({ album: 'A', albumArtist: null, artist: 'Y' })!;
+
+const manual = (id: number, ...trackIds: number[]): SelectablePlaylist => ({
+  id: id as PlaylistId,
+  trackIds: trackIds as TrackId[],
+  rule: null,
+});
+const playlists: SelectablePlaylist[] = [
+  manual(1, 3, 6),
+  {
+    id: 2 as PlaylistId,
+    trackIds: [],
+    rule: {
+      match: 'all',
+      rules: [{ field: 'playCount', op: 'atLeast', value: 1 }],
+      sort: { by: 'title', desc: false },
+      limit: null,
+    },
+  },
+];
+
+const pick = (playlistIds: number[], albums: string[]) =>
+  [
+    ...selectedTracks(
+      { playlists: playlistIds as PlaylistId[], albums },
+      { tracks, playlists },
+      now,
+    ),
+  ].toSorted((a, b) => a - b);
+
+describe('selectedTracks', () => {
+  test('a song in both an album and a playlist counts once', () => {
+    expect(pick([1], [albumA])).toEqual([1, 2, 3, 6]);
+  });
+
+  test('albums with the same name under other artists stay apart', () => {
+    expect(pick([], [albumB])).toEqual([4, 5]);
+  });
+
+  test('a smart playlist picks by its rule at `now`', () => {
+    expect(pick([2], [])).toEqual([5]);
+    expect(pick([2], [albumB])).toEqual([4, 5]);
+  });
+
+  test('a missing playlist or an album no song has adds nothing', () => {
+    expect(pick([99], ['gone\u0000album'])).toEqual([]);
+    expect(pick([], [])).toEqual([]);
+  });
+});
+
+test('totalBytes adds each song once', () => {
+  const ids = new Set(pick([1], [albumA]) as TrackId[]);
+  expect(totalBytes(ids, (id) => id * 1_000_000)).toBe(12_000_000);
+  expect(totalBytes(new Set(), () => 1)).toBe(0);
+});
+
+describe('parseSyncSelection', () => {
+  test('reads back what it would be given', () => {
+    const selection: SyncSelection = {
+      playlists: [1, 2] as PlaylistId[],
+      albums: [albumA],
+    };
+    expect(parseSyncSelection(selection)).toEqual(selection);
+    expect(parseSyncSelection(emptySelection)).toEqual(emptySelection);
+  });
+
+  test.each([
+    null,
+    'x',
+    [],
+    {},
+    { playlists: [] },
+    { albums: [] },
+    { playlists: [0], albums: [] },
+    { playlists: [1.5], albums: [] },
+    { playlists: ['1'], albums: [] },
+    { playlists: [], albums: [1] },
+    { playlists: {}, albums: [] },
+  ])('rejects %j', (value) => {
+    expect(parseSyncSelection(value)).toBeNull();
+  });
+});

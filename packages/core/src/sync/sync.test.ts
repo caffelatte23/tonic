@@ -5,6 +5,7 @@ import {
   parseHello,
   parsePairingOffer,
   parsePairResponse,
+  parsePhoneStorage,
   type PairingOffer,
   type PcId,
 } from './index.ts';
@@ -76,5 +77,30 @@ describe('responses from the PC', () => {
     expect(parseHello({ ...hello, protocol: 2 })).toBeNull();
     expect(parseHello({ ...hello, pcId: 'x' })).toBeNull();
     expect(parseHello('nope')).toBeNull();
+  });
+});
+
+describe('parsePhoneStorage', () => {
+  test('reads the byte counts the phone sends', () => {
+    const storage = { freeBytes: 44_258_000_000, totalBytes: 128_000_000_000 };
+    expect(parsePhoneStorage(storage)).toEqual(storage);
+    expect(parsePhoneStorage({ freeBytes: 0, totalBytes: 0 })).toEqual({
+      freeBytes: 0,
+      totalBytes: 0,
+    });
+  });
+
+  test.each([
+    null,
+    'x',
+    {},
+    { freeBytes: 1 },
+    { freeBytes: -1, totalBytes: 10 },
+    { freeBytes: 1.5, totalBytes: 10 },
+    { freeBytes: '1', totalBytes: 10 },
+    { freeBytes: 11, totalBytes: 10 },
+    { freeBytes: 1, totalBytes: 2 ** 60 },
+  ])('rejects %j', (value) => {
+    expect(parsePhoneStorage(value)).toBeNull();
   });
 });
