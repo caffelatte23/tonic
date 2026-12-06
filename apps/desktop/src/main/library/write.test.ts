@@ -62,6 +62,8 @@ const formats = Array.from({ length: 4 }, (_, i) => fixtureTrack(i));
 
 beforeAll(async () => {
   await makeFixtureLibrary(source, { count: 4, seconds: 2 });
+  // writeTags loads taglib (170 files) on the first edit; loaded here, a cold load in a busy run counts against 60 s, not the first test's 5 s
+  await import('node-taglib-sharp');
 }, 60_000);
 
 afterAll(() => rmSync(work, { recursive: true, force: true }));
