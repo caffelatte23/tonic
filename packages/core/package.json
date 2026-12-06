@@ -14,7 +14,8 @@
     "typecheck": "tsc"
   },
   "dependencies": {
-    "drizzle-orm": "^0.45.4"
+    "drizzle-orm": "^0.45.4",
+    "valibot": "^1.6.0"
   },
   "devDependencies": {
     "drizzle-kit": "^0.31.11"
