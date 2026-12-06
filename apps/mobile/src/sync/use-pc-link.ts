@@ -2,7 +2,13 @@ import { parsePairingOffer } from '@tonic/core/sync';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 
-import { allowLocalNetwork, hello, loadPairing, pair } from '@/sync/pc';
+import {
+  allowLocalNetwork,
+  hello,
+  loadPairing,
+  pair,
+  reportStorage,
+} from '@/sync/pc';
 
 export type PcLink =
   | { status: 'loading' }
@@ -35,7 +41,9 @@ export function usePcLink() {
     if (!pairing) return set({ status: 'unpaired' });
     if (!(await allowLocalNetwork())) return set({ status: 'no-permission' });
     const { pcName } = pairing;
-    set({ status: (await hello(pairing)) ? 'paired' : 'lost', pcName });
+    const found = await hello(pairing);
+    set({ status: found ? 'paired' : 'lost', pcName });
+    if (found) void reportStorage(pairing);
   }, []);
 
   useFocusEffect(
@@ -70,6 +78,7 @@ async function pairWithOffer(url: string, set: (next: PcLink) => void) {
   set({ status: 'connecting' });
   try {
     const pairing = await pair(offer);
+    if (pairing) void reportStorage(pairing);
     set(
       pairing
         ? { status: 'paired', pcName: pairing.pcName }
