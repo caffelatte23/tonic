@@ -189,7 +189,8 @@ function Room({ count, total }: { count: number; total: number }) {
             <div key={name}>
               <p className={css({ mb: '2' })}>
                 {name}
-                ：スマホの空き容量はまだ届いていません。スマホでアプリを開くと届きます
+                ：スマホの空き容量はまだ届いていません。スマホの Tonic
+                で設定を開くと届きます
               </p>
               <output title={exact}>{chosen}</output>
             </div>

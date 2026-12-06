@@ -4,7 +4,9 @@ import {
   type Pairing,
   type PairingOffer,
   type PairRequest,
+  type PhoneStorage,
 } from '@tonic/core/sync';
+import { Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import { PermissionsAndroid, Platform } from 'react-native';
 
@@ -81,5 +83,27 @@ export async function hello(pairing: Pairing) {
   } finally {
     // shows in logcat (ReactNativeJS), release builds included
     console.log(`[sync] hello ${Math.round(performance.now() - started)} ms`);
+  }
+}
+
+/** Tells the PC how much room the phone has. A failure is only logged: the pairing works without it. */
+export async function reportStorage(pairing: Pairing) {
+  try {
+    const body: PhoneStorage = {
+      freeBytes: Paths.availableDiskSpace,
+      totalBytes: Paths.totalDiskSpace,
+    };
+    const response = await request(`${v1(pairing)}/storage`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${pairing.token}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok)
+      console.warn(`[sync] storage report refused: ${response.status}`);
+  } catch (error) {
+    console.warn('[sync] storage report failed', error);
   }
 }
