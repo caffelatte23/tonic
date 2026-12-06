@@ -1,0 +1,486 @@
+import {
+  selectedTracks,
+  totalBytes,
+  type PlaylistId,
+  type SyncSelection,
+} from '@tonic/core';
+import { sizes } from '@tonic/tokens';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+
+import { css, cx } from '../../styled-system/css';
+import { input } from '../../styled-system/recipes';
+import { Checkbox } from '../ui/checkbox.ts';
+import { Input } from '../ui/input.ts';
+import { browser } from './browse.ts';
+import { bytes } from './bytes.ts';
+import { WindowedList } from './WindowedList.tsx';
+
+import type { LibraryView, PairedDevice } from '../preload/bridge.ts';
+
+const sub = css({ color: 'textSub' });
+const ellipsis = css({
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+});
+const heading = css({ textStyle: 'section', mb: '3' });
+const at = new Intl.DateTimeFormat('ja', {
+  month: 'long',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+type Album = {
+  key: string;
+  label: string;
+  artist: string | undefined;
+  count: number;
+  bytes: number;
+};
+
+/**
+ * What goes to the phone: playlists and albums to check, and the chosen songs' total against each phone's
+ * free space. A check shows at once and is saved after a short pause.
+ */
+export function Sync({ library }: { library: LibraryView }) {
+  const [selection, setSelection] = useState<SyncSelection | null>(null);
+  useEffect(() => {
+    void window.tonic.syncSelection().then(setSelection);
+  }, []);
+  const pending = useRef<SyncSelection | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const flush = useCallback(() => {
+    clearTimeout(timer.current);
+    if (pending.current) void window.tonic.setSyncSelection(pending.current);
+    pending.current = null;
+  }, []);
+  // leaving the screen during the pause still saves
+  useEffect(() => flush, [flush]);
+  const change = useCallback(
+    (next: SyncSelection) => {
+      setSelection(next);
+      pending.current = next;
+      clearTimeout(timer.current);
+      timer.current = setTimeout(flush, 300);
+    },
+    [flush],
+  );
+
+  const byId = useMemo(
+    () => new Map(library.tracks.map((track) => [track.id, track])),
+    [library.tracks],
+  );
+  const chosen = useMemo(
+    () =>
+      selection
+        ? // the time of the last reload or check is 'now' for smart playlists, as on their own screen
+          // oxlint-disable-next-line react/purity -- see above
+          selectedTracks(selection, library, Date.now())
+        : new Set<never>(),
+    [selection, library],
+  );
+  const total = useMemo(
+    () => totalBytes(chosen, (id) => byId.get(id)?.size ?? 0),
+    [chosen, byId],
+  );
+
+  const togglePlaylist = useCallback(
+    (id: string, on: boolean) => {
+      if (!selection) return;
+      const playlistId = Number(id) as PlaylistId;
+      const rest = selection.playlists.filter((p) => p !== playlistId);
+      change({
+        ...selection,
+        playlists: on ? [...rest, playlistId] : rest,
+      });
+    },
+    [change, selection],
+  );
+  const toggleAlbum = useCallback(
+    (key: string, on: boolean) => {
+      if (!selection) return;
+      const rest = selection.albums.filter((k) => k !== key);
+      change({ ...selection, albums: on ? [...rest, key] : rest });
+    },
+    [change, selection],
+  );
+
+  return (
+    <section
+      className={css({
+        flex: '1',
+        minH: '[0]',
+        display: 'flex',
+        flexDirection: 'column',
+      })}
+    >
+      <h1 className={css({ textStyle: 'title', mb: '6' })}>同期</h1>
+      <Room count={chosen.size} total={total} />
+      {selection && (
+        <div
+          className={css({
+            flex: '1',
+            minH: '[0]',
+            display: 'grid',
+            gridTemplateColumns: '[18rem minmax(0, 1fr)]',
+            gap: '6',
+            mt: '6',
+          })}
+        >
+          <Playlists
+            library={library}
+            chosen={selection.playlists}
+            onToggle={togglePlaylist}
+          />
+          <Albums
+            library={library}
+            chosen={selection.albums}
+            onToggle={toggleAlbum}
+          />
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Each paired phone's free space, with the chosen songs against it. */
+function Room({ count, total }: { count: number; total: number }) {
+  const [devices, setDevices] = useState<PairedDevice[] | null>(null);
+  useEffect(() => {
+    const reload = () => void window.tonic.pairedDevices().then(setDevices);
+    reload();
+    const offPaired = window.tonic.onPaired(reload);
+    const offStorage = window.tonic.onStorage(reload);
+    return () => {
+      offPaired();
+      offStorage();
+    };
+  }, []);
+  const chosen = `選んだ曲 ${count} 曲・${bytes(total)}`;
+  // the exact count, to set against Explorer's properties
+  const exact = `${total.toLocaleString()} バイト`;
+
+  if (!devices) return null;
+  if (devices.length === 0) {
+    return (
+      <div>
+        <p className={css({ mb: '2' })}>
+          スマホがまだペアリングされていません。設定の「スマホ」からペアリングできます
+        </p>
+        <output title={exact}>{chosen}</output>
+      </div>
+    );
+  }
+  return (
+    <div
+      className={css({ display: 'flex', flexDirection: 'column', gap: '5' })}
+    >
+      {devices.map(({ name, storage }) => {
+        if (!storage) {
+          return (
+            <div key={name}>
+              <p className={css({ mb: '2' })}>
+                {name}
+                ：スマホの空き容量はまだ届いていません。スマホでアプリを開くと届きます
+              </p>
+              <output title={exact}>{chosen}</output>
+            </div>
+          );
+        }
+        const free = storage.freeBytes;
+        const over = total > free;
+        const share = free === 0 ? 0 : total / free;
+        return (
+          <div key={name}>
+            <p className={css({ mb: '2' })}>
+              {name} の空き{' '}
+              <span title={`${free.toLocaleString()} バイト`}>
+                {bytes(free)}
+              </span>{' '}
+              / {bytes(storage.totalBytes)}
+              <span className={sub}>（{at.format(storage.at)} 時点）</span>
+            </p>
+            <meter
+              aria-label={`${name} の空きに対する選んだ曲`}
+              min={0}
+              max={Math.max(free, 1)}
+              value={Math.min(total, free)}
+              data-over={over || undefined}
+              className={css({
+                display: 'block',
+                appearance: 'none',
+                w: 'full',
+                h: '[8px]',
+                mb: '2',
+                '&::-webkit-meter-bar': {
+                  bg: 'surface',
+                  borderWidth: '1px',
+                  borderColor: 'line',
+                  rounded: 'pill',
+                },
+                '&::-webkit-meter-optimum-value': {
+                  bg: 'accent',
+                  rounded: 'pill',
+                },
+                '&[data-over]::-webkit-meter-optimum-value': { bg: 'danger' },
+              })}
+            />
+            <output
+              title={exact}
+              className={over ? css({ color: 'danger' }) : undefined}
+            >
+              {chosen}
+              {over
+                ? `（空きより ${bytes(total - free)} 多く、入りきりません）`
+                : `（空きの ${total > 0 && share < 0.01 ? '1% 未満' : `${Math.round(share * 100)}%`}）`}
+            </output>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** One checkable line; `value` comes back with the new state. */
+function Pick({
+  value,
+  checked,
+  onToggle,
+  children,
+  className,
+}: {
+  value: string;
+  checked: boolean;
+  onToggle: (value: string, on: boolean) => void;
+  children: ReactNode;
+  className?: string;
+}) {
+  const onCheckedChange = useCallback(
+    (next: boolean | 'indeterminate') => onToggle(value, next === true),
+    [onToggle, value],
+  );
+  return (
+    <label
+      className={cx(
+        css({
+          display: 'flex',
+          alignItems: 'center',
+          gap: '3',
+          cursor: 'pointer',
+          userSelect: 'none',
+        }),
+        className,
+      )}
+    >
+      <Checkbox.Root
+        checked={checked}
+        onCheckedChange={onCheckedChange}
+        className={css({
+          flexShrink: 0,
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          w: '[18px]',
+          h: '[18px]',
+          borderWidth: '1px',
+          borderColor: 'control',
+          rounded: 'thumb',
+          cursor: 'pointer',
+          _checked: { bg: 'accent', borderColor: 'accent' },
+        })}
+      >
+        <Checkbox.Indicator
+          aria-hidden
+          className={css({ color: 'onAccent', textStyle: 'caption' })}
+        >
+          ✓
+        </Checkbox.Indicator>
+      </Checkbox.Root>
+      {children}
+    </label>
+  );
+}
+
+function Playlists({
+  library,
+  chosen,
+  onToggle,
+}: {
+  library: LibraryView;
+  chosen: readonly PlaylistId[];
+  onToggle: (id: string, on: boolean) => void;
+}) {
+  const checked = useMemo(() => new Set(chosen), [chosen]);
+  return (
+    <section
+      aria-labelledby='sync-playlists'
+      className={css({ overflowY: 'auto', minH: '[0]' })}
+    >
+      <h2 id='sync-playlists' className={heading}>
+        プレイリスト
+      </h2>
+      {library.playlists.length === 0 && (
+        <p className={sub}>プレイリストはまだありません</p>
+      )}
+      <ul className={css({ display: 'flex', flexDirection: 'column' })}>
+        {library.playlists.map(({ id, name, smart }) => (
+          <li key={id}>
+            <Pick
+              value={String(id)}
+              checked={checked.has(id)}
+              onToggle={onToggle}
+              className={css({ h: 'control' })}
+            >
+              <span className={ellipsis}>
+                {smart && (
+                  <span
+                    aria-hidden
+                    title='スマートプレイリスト：条件で曲が決まります'
+                    className={css({ color: 'textSub', mr: '2' })}
+                  >
+                    ✦
+                  </span>
+                )}
+                {name}
+              </span>
+            </Pick>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Albums({
+  library,
+  chosen,
+  onToggle,
+}: {
+  library: LibraryView;
+  chosen: string[];
+  onToggle: (key: string, on: boolean) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const find = useMemo(() => browser(library.tracks), [library.tracks]);
+  // every album with its whole song count and size; the unknown-album group ('') cannot be chosen
+  const albums = useMemo(
+    () =>
+      find('albums', '').flatMap((group): Album[] =>
+        group.key === ''
+          ? []
+          : [
+              {
+                key: group.key,
+                label: group.label,
+                artist: group.sub,
+                count: group.tracks.length,
+                bytes: group.tracks.reduce((sum, t) => sum + t.size, 0),
+              },
+            ],
+      ),
+    [find],
+  );
+  const shown = useMemo(() => {
+    if (!query.trim()) return albums;
+    const keys = new Set(find('albums', query).map((group) => group.key));
+    return albums.filter((album) => keys.has(album.key));
+  }, [albums, find, query]);
+  const checked = useMemo(() => new Set(chosen), [chosen]);
+
+  const row = useCallback(
+    (album: Album) => (
+      <li key={album.key}>
+        <Pick
+          value={album.key}
+          checked={checked.has(album.key)}
+          onToggle={onToggle}
+          className={css({
+            display: 'grid',
+            gridTemplateColumns:
+              '[auto minmax(0, 2fr) minmax(0, 1fr) 4rem 5rem]',
+            gap: '4',
+            h: 'rowPc',
+            px: '3',
+            borderBottomWidth: '1px',
+            borderColor: 'line',
+            _hover: { bg: 'surface' },
+          })}
+        >
+          <span className={ellipsis}>{album.label}</span>
+          <span className={cx(ellipsis, sub)}>{album.artist}</span>
+          <span
+            className={css({
+              textStyle: 'data',
+              color: 'textSub',
+              textAlign: 'right',
+            })}
+          >
+            {album.count} 曲
+          </span>
+          <span
+            className={css({
+              textStyle: 'data',
+              color: 'textSub',
+              textAlign: 'right',
+            })}
+          >
+            {bytes(album.bytes)}
+          </span>
+        </Pick>
+      </li>
+    ),
+    [checked, onToggle],
+  );
+
+  return (
+    <section
+      aria-labelledby='sync-albums'
+      className={css({ display: 'flex', flexDirection: 'column', minH: '[0]' })}
+    >
+      <div
+        className={css({
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '4',
+          mb: '3',
+        })}
+      >
+        <h2 id='sync-albums' className={css({ textStyle: 'section' })}>
+          アルバム
+        </h2>
+        <Input.Root
+          type='search'
+          aria-label='アルバムを検索'
+          placeholder='アルバム・アーティスト・曲名'
+          value={query}
+          onValueChange={setQuery}
+          className={cx(input(), css({ w: '[18rem]' }))}
+        />
+      </div>
+      {shown.length === 0 ? (
+        <p className={sub}>
+          {albums.length === 0
+            ? 'アルバムのある曲はまだありません'
+            : '見つかりませんでした'}
+        </p>
+      ) : (
+        <WindowedList
+          as='ul'
+          items={shown}
+          rowHeight={sizes.rowPc}
+          row={row}
+          label='アルバム'
+        />
+      )}
+    </section>
+  );
+}
