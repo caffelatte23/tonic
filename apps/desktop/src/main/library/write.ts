@@ -7,11 +7,11 @@ import {
   formatOf,
   toTrackTags,
   type AudioFormat,
-  type TrackId,
+  parseOrThrow,
 } from '@tonic/core';
 import { parseFile, type IAudioMetadata } from 'music-metadata';
 
-import { maxTrackNo, type Cover, type TagEdit } from '../../preload/bridge.ts';
+import { tagEditRequest, type TagEdit } from '../../preload/bridge.ts';
 import { unscannedTempName } from './scan.ts';
 
 function shown(meta: IAudioMetadata, name: string) {
@@ -128,70 +128,6 @@ export async function writeTags(path: string, edit: TagEdit) {
   }
 }
 
-const starts = (data: Uint8Array, magic: number[]) =>
-  magic.every((byte, i) => data[i] === byte);
-
-export function coverOf(data: Uint8Array): Cover {
-  if (starts(data, [0xff, 0xd8, 0xff])) return { mime: 'image/jpeg', data };
-  if (starts(data, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
-    return { mime: 'image/png', data };
-  throw new Error('ジャケットは JPEG か PNG の画像にしてください');
-}
-
-const invalid = (what: string) => new Error(`library:edit-tags: ${what}`);
-
-export function parseTagEdit(
-  ids: unknown,
-  value: unknown,
-): { ids: TrackId[]; edit: TagEdit } {
-  if (
-    !Array.isArray(ids) ||
-    ids.length === 0 ||
-    !ids.every(Number.isSafeInteger) ||
-    new Set(ids).size !== ids.length
-  )
-    throw invalid('wants distinct song ids');
-  if (typeof value !== 'object' || value === null)
-    throw invalid('wants an edit');
-  const edit: TagEdit = {};
-  for (const [key, field] of Object.entries(value) as [string, unknown][]) {
-    switch (key) {
-      case 'title':
-      case 'artist':
-      case 'album':
-        if (typeof field !== 'string') throw invalid(`${key} is not text`);
-        edit[key] = field.trim();
-        break;
-      case 'trackNo':
-        if (
-          field !== null &&
-          !(
-            typeof field === 'number' &&
-            Number.isSafeInteger(field) &&
-            field > 0
-          )
-        )
-          throw invalid('trackNo is not a positive integer');
-        if (field !== null && field > maxTrackNo)
-          throw new Error(`曲番号は 1〜${maxTrackNo} にしてください`);
-        edit.trackNo = field;
-        break;
-      case 'cover': {
-        if (field === null) {
-          edit.cover = null;
-          break;
-        }
-        const { data } = field as Record<string, unknown>;
-        if (!(data instanceof Uint8Array)) throw invalid('cover is not bytes');
-        edit.cover = coverOf(data);
-        break;
-      }
-      default:
-        throw invalid(`unknown field ${key}`);
-    }
-  }
-  if (Object.keys(edit).length === 0) throw invalid('nothing to change');
-  if (ids.length > 1 && ('title' in edit || 'trackNo' in edit))
-    throw invalid('title and trackNo are for one song');
-  return { ids: ids as TrackId[], edit };
-}
+/** The renderer's editTags arguments; throws the message the renderer shows when they do not read. */
+export const parseTagEdit = (ids: unknown, edit: unknown) =>
+  parseOrThrow(tagEditRequest, [ids, edit]);

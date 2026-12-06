@@ -14,6 +14,8 @@ import { syncApp } from './server.ts';
 
 import type { PairResponse } from '@tonic/core/sync';
 
+// what the phone sends; Hono's JSON validator reads a body only under this content type
+const json = { 'content-type': 'application/json' };
 const names = (pairing: Pairing) => pairing.devices().map((d) => d.name);
 const tempFile = () =>
   join(mkdtempSync(join(tmpdir(), 'tonic-pairing-')), 'pairing.json');
@@ -106,7 +108,11 @@ describe('the server', () => {
     const onPaired = vi.fn<() => void>();
     const app = syncApp(pairing, 'DESK', onPaired, () => {});
     const pair = (body: unknown) =>
-      app.request('/v1/pair', { method: 'POST', body: JSON.stringify(body) });
+      app.request('/v1/pair', {
+        method: 'POST',
+        headers: json,
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+      });
     const hello = (authorization?: string) =>
       app.request('/v1/hello', {
         headers: authorization ? { authorization } : {},
@@ -137,7 +143,11 @@ describe('the server', () => {
     const { pairing, onPaired, pair } = setup();
     pairing.issueCode();
     expect((await pair({ code: 'wrong', deviceName: 'A' })).status).toBe(401);
-    expect((await pair('not an object')).status).toBe(401);
+    for (const body of ['"not an object"', '{', '']) {
+      const response = await pair(body);
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual({ error: 'invalid pairing code' });
+    }
     expect(onPaired).not.toHaveBeenCalled();
   });
 
@@ -165,11 +175,17 @@ describe('POST /v1/storage', () => {
     const auth = `Bearer ${pairing.redeem(pairing.issueCode().code, 'A')!}`;
     for (const body of [
       'nope',
+      '{',
       {},
       { freeBytes: 2, totalBytes: 1 },
       { freeBytes: -1, totalBytes: 1 },
-    ])
-      expect((await report(body, auth)).status).toBe(400);
+    ]) {
+      const response = await report(body, auth);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({
+        error: 'wants freeBytes and totalBytes',
+      });
+    }
     expect(onStorage).not.toHaveBeenCalled();
     expect(pairing.devices()[0]!.storage).toBeNull();
   });
@@ -210,8 +226,8 @@ function setupStorage() {
   const report = (body: unknown, authorization?: string) =>
     app.request('/v1/storage', {
       method: 'POST',
-      headers: authorization ? { authorization } : {},
-      body: JSON.stringify(body),
+      headers: authorization ? { ...json, authorization } : json,
+      body: body === '{' ? body : JSON.stringify(body),
     });
   return { file, pairing, onStorage, report };
 }

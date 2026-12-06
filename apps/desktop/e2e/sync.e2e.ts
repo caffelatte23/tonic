@@ -248,6 +248,7 @@ test('two albums and a playlist that overlaps one count each song once, against 
   const { token } = (await (
     await fetch(`${base}/pair`, {
       method: 'POST',
+      headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ code: offer.code, deviceName: 'e2e phone' }),
     })
   ).json()) as PairResponse;
@@ -255,7 +256,10 @@ test('two albums and a playlist that overlaps one count each song once, against 
   const report = (freeBytes: number) =>
     fetch(`${base}/storage`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${token}` },
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+      },
       body: JSON.stringify({ freeBytes, totalBytes: 128e9 }),
     }).then((r) => r.status);
 

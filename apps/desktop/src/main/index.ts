@@ -1,7 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { parseSmartQuery, parseSyncSelection } from '@tonic/core';
+import {
+  parseOrThrow,
+  parseSyncSelection,
+  rowId,
+  smartQuery,
+} from '@tonic/core';
 import {
   isThemePreference,
   resolveTheme,
@@ -18,10 +23,11 @@ import {
   powerMonitor,
   powerSaveBlocker,
 } from 'electron';
+import * as v from 'valibot';
 
-import { repeats, type Repeat } from '../preload/bridge.ts';
+import { coverOf, repeats } from '../preload/bridge.ts';
 import { openLibrary, parsePlaylistName } from './library/library.ts';
-import { coverOf, parseTagEdit } from './library/write.ts';
+import { parseTagEdit } from './library/write.ts';
 import { createPlayer } from './player/player.ts';
 import { loadSettings, saveSettings } from './settings.ts';
 import { loadSelection, saveSelection } from './sync/selection.ts';
@@ -62,36 +68,26 @@ void app.whenReady().then(() => {
   );
   app.on('will-quit', () => void library.close());
   ipcMain.handle('library:get', () => library.view());
-  const isId = (id: unknown): id is number =>
-    Number.isSafeInteger(id) && (id as number) > 0;
-  const playlistId = (id: unknown) => {
-    if (!isId(id)) throw new Error('wants a playlist id');
-    return id as PlaylistId;
-  };
-  const songIds = (ids: unknown) => {
-    if (!Array.isArray(ids) || !ids.every(isId))
-      throw new Error('wants song ids');
-    return ids as TrackId[];
-  };
+  const playlistId = (id: unknown) =>
+    parseOrThrow(v.message(rowId<PlaylistId>(), 'wants a playlist id'), id);
+  const songIds = (ids: unknown) =>
+    parseOrThrow(v.message(v.array(rowId<TrackId>()), 'wants song ids'), ids);
   ipcMain.handle(
     'library:create-playlist',
     (_event, name: unknown, ids: unknown) =>
       library.createPlaylist(parsePlaylistName(name), songIds(ids)),
   );
-  const smartQuery = (query: unknown) => {
-    const parsed = parseSmartQuery(query);
-    if (!parsed) throw new Error('wants a smart playlist rule');
-    return parsed;
-  };
+  const rule = (query: unknown) =>
+    parseOrThrow(v.message(smartQuery, 'wants a smart playlist rule'), query);
   ipcMain.handle(
     'library:create-smart-playlist',
     (_event, name: unknown, query: unknown) =>
-      library.createSmartPlaylist(parsePlaylistName(name), smartQuery(query)),
+      library.createSmartPlaylist(parsePlaylistName(name), rule(query)),
   );
   ipcMain.handle(
     'library:set-smart-query',
     (_event, id: unknown, query: unknown) =>
-      library.setSmartQuery(playlistId(id), smartQuery(query)),
+      library.setSmartQuery(playlistId(id), rule(query)),
   );
   ipcMain.handle(
     'library:rename-playlist',
@@ -138,51 +134,79 @@ void app.whenReady().then(() => {
   });
   app.on('will-quit', () => player.quit());
   powerMonitor.on('resume', () => void player.recover());
-  const isTrackId = (id: unknown): id is TrackId => Number.isSafeInteger(id);
+  // queue positions and the ids the queue holds are only checked to be whole numbers; the player looks them up
+  const position = v.pipe(v.number(), v.safeInteger());
+  const trackIds = v.array(
+    v.pipe(
+      position,
+      v.transform((id) => id as TrackId),
+    ),
+  );
   ipcMain.handle(
     'player:play',
     async (_event, ids: unknown, index: unknown) => {
-      if (
-        !Array.isArray(ids) ||
-        !ids.every(isTrackId) ||
-        !Number.isSafeInteger(index)
-      )
-        throw new Error('player:play wants song ids and an index');
-      await player.play(ids, index as number);
+      const [list, at] = parseOrThrow(
+        v.message(
+          v.tuple([trackIds, position]),
+          'player:play wants song ids and an index',
+        ),
+        [ids, index],
+      );
+      await player.play(list, at);
     },
   );
   ipcMain.handle('player:toggle', () => player.toggle());
   ipcMain.handle('player:seek', async (_event, ms: unknown) => {
-    if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0)
-      throw new Error('player:seek wants a position in ms');
-    await player.seek(ms);
+    await player.seek(
+      parseOrThrow(
+        v.message(
+          v.pipe(v.number(), v.finite(), v.minValue(0)),
+          'player:seek wants a position in ms',
+        ),
+        ms,
+      ),
+    );
   });
   ipcMain.handle('player:next', () => player.next());
   ipcMain.handle('player:prev', () => player.prev());
   ipcMain.handle('player:play-next', async (_event, ids: unknown) => {
-    if (!Array.isArray(ids) || !ids.every(isTrackId))
-      throw new Error('player:play-next wants song ids');
-    await player.playNext(ids);
+    await player.playNext(
+      parseOrThrow(v.message(trackIds, 'player:play-next wants song ids'), ids),
+    );
   });
   ipcMain.handle('player:move', async (_event, from: unknown, to: unknown) => {
-    if (!Number.isSafeInteger(from) || !Number.isSafeInteger(to))
-      throw new Error('player:move wants two queue positions');
-    await player.move(from as number, to as number);
+    const [a, b] = parseOrThrow(
+      v.message(
+        v.tuple([position, position]),
+        'player:move wants two queue positions',
+      ),
+      [from, to],
+    );
+    await player.move(a, b);
   });
   ipcMain.handle('player:remove', async (_event, index: unknown) => {
-    if (!Number.isSafeInteger(index))
-      throw new Error('player:remove wants a queue position');
-    await player.remove(index as number);
+    await player.remove(
+      parseOrThrow(
+        v.message(position, 'player:remove wants a queue position'),
+        index,
+      ),
+    );
   });
   ipcMain.handle('player:repeat', async (_event, repeat: unknown) => {
-    if (!repeats.includes(repeat as Repeat))
-      throw new Error(`unknown repeat: ${String(repeat)}`);
-    await player.setRepeat(repeat as Repeat);
+    await player.setRepeat(
+      parseOrThrow(
+        v.picklist(
+          repeats,
+          (issue) => `unknown repeat: ${String(issue.input)}`,
+        ),
+        repeat,
+      ),
+    );
   });
   ipcMain.handle('player:shuffle', async (_event, on: unknown) => {
-    if (typeof on !== 'boolean')
-      throw new Error('player:shuffle wants a boolean');
-    await player.setShuffle(on);
+    await player.setShuffle(
+      parseOrThrow(v.boolean('player:shuffle wants a boolean'), on),
+    );
   });
 
   ipcMain.handle(
