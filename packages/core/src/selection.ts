@@ -1,10 +1,17 @@
+import * as v from 'valibot';
+
 import { evaluate, type SmartQuery, type SmartTrack } from './smart.ts';
 import { albumKey } from './tags.ts';
+import { parseOrNull, rowId } from './valid.ts';
 
 import type { PlaylistId, TrackId, TrackTags } from './model.ts';
 
 /** What the user chose to send. Albums by `albumKey` (tags.ts), the key the アルバム view groups by. */
-export type SyncSelection = { playlists: PlaylistId[]; albums: string[] };
+export const syncSelection = v.object({
+  playlists: v.array(rowId<PlaylistId>()),
+  albums: v.array(v.string()),
+});
+export type SyncSelection = v.InferOutput<typeof syncSelection>;
 
 export const emptySelection: SyncSelection = { playlists: [], albums: [] };
 
@@ -15,19 +22,9 @@ export type SelectablePlaylist = {
   rule: SmartQuery | null;
 };
 
-const isId = (value: unknown) =>
-  Number.isSafeInteger(value) && (value as number) > 0;
-
 /** Untrusted JSON (the file, IPC) to a selection; null when anything is off. */
-export function parseSyncSelection(value: unknown): SyncSelection | null {
-  const { playlists, albums } = (value ?? {}) as Record<string, unknown>;
-  return Array.isArray(playlists) &&
-    playlists.every(isId) &&
-    Array.isArray(albums) &&
-    albums.every((key) => typeof key === 'string')
-    ? { playlists: playlists as PlaylistId[], albums: albums as string[] }
-    : null;
-}
+export const parseSyncSelection = (value: unknown) =>
+  parseOrNull(syncSelection, value);
 
 /**
  * The chosen songs, each once. Smart playlists are evaluated at `now`. A playlist that no longer exists,
