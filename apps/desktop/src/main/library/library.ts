@@ -527,6 +527,7 @@ export function openLibrary(file: string, onChange: () => void) {
             playCount: sql<number>`coalesce(${plays.count}, 0)`,
             lastPlayedAt: plays.last,
             addedAt: tracks.addedAt,
+            size: tracks.size,
           })
           .from(tracks)
           .innerJoin(roots, eq(roots.id, tracks.rootId))

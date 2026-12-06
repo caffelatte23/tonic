@@ -22,6 +22,7 @@ const track = (tags: Partial<TrackRow>): TrackRow => ({
   playCount: 0,
   lastPlayedAt: null,
   addedAt: 0,
+  size: 0,
   ...tags,
 });
 

@@ -5,6 +5,7 @@ import { hostname } from 'node:os';
 import { createAdaptorServer } from '@hono/node-server';
 import {
   pairingUrl,
+  parsePhoneStorage,
   protocolVersion,
   type Hello,
   type PairResponse,
@@ -21,6 +22,7 @@ export function syncApp(
   pairing: Pairing,
   pcName: string,
   onPaired: () => void,
+  onStorage: () => void,
 ) {
   const app = new Hono();
 
@@ -37,9 +39,10 @@ export function syncApp(
   });
 
   // registered after /v1/pair, which answers first; everything else, unknown paths included, needs a token
+  const tokenOf = (authorization = '') =>
+    authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
   app.use(async (c, next) => {
-    const auth = c.req.header('authorization') ?? '';
-    if (!auth.startsWith('Bearer ') || !pairing.authenticate(auth.slice(7))) {
+    if (!pairing.authenticate(tokenOf(c.req.header('authorization')))) {
       return c.json({ error: 'unauthorized' }, 401);
     }
     await next();
@@ -52,6 +55,15 @@ export function syncApp(
       protocol: protocolVersion,
     } satisfies Hello),
   );
+
+  app.post('/v1/storage', async (c) => {
+    const storage = parsePhoneStorage(await c.req.json().catch(() => null));
+    if (!storage)
+      return c.json({ error: 'wants freeBytes and totalBytes' }, 400);
+    pairing.reportStorage(tokenOf(c.req.header('authorization')), storage);
+    onStorage();
+    return c.body(null, 204);
+  });
 
   return app;
 }
@@ -77,10 +89,14 @@ function lanAddress() {
 }
 
 /** Starts the server on the port this PC always uses; a port taken since then gets a new one, and phones pair again. */
-export async function startSync(file: string, onPaired: () => void) {
+export async function startSync(
+  file: string,
+  onPaired: () => void,
+  onStorage: () => void,
+) {
   const pairing = openPairing(file);
   const pcName = hostname();
-  const app = syncApp(pairing, pcName, onPaired);
+  const app = syncApp(pairing, pcName, onPaired, onStorage);
   // below Windows' ephemeral range (49152+), where outgoing connections could take it while Tonic is closed
   const port = await listen(
     app,

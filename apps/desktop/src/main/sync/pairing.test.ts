@@ -4,11 +4,17 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { codeLifetimeMs, loadPairing, openPairing } from './pairing.ts';
+import {
+  codeLifetimeMs,
+  loadPairing,
+  openPairing,
+  type Pairing,
+} from './pairing.ts';
 import { syncApp } from './server.ts';
 
 import type { PairResponse } from '@tonic/core/sync';
 
+const names = (pairing: Pairing) => pairing.devices().map((d) => d.name);
 const tempFile = () =>
   join(mkdtempSync(join(tmpdir(), 'tonic-pairing-')), 'pairing.json');
 
@@ -23,7 +29,7 @@ describe('pairing code', () => {
     const token = pairing.redeem(code, 'XQ-FS44');
     expect(token).toMatch(/^[\w-]{43}$/);
     expect(pairing.redeem(code, 'XQ-FS44')).toBeNull();
-    expect(pairing.devices()).toEqual(['XQ-FS44']);
+    expect(names(pairing)).toEqual(['XQ-FS44']);
   });
 
   test('stops working when it expires', () => {
@@ -33,14 +39,14 @@ describe('pairing code', () => {
     expect(expiresAt - Date.now()).toBe(codeLifetimeMs);
     vi.setSystemTime(expiresAt);
     expect(pairing.redeem(code, 'XQ-FS44')).toBeNull();
-    expect(pairing.devices()).toEqual([]);
+    expect(names(pairing)).toEqual([]);
   });
 
   test('a phone that pairs again replaces its old token', () => {
     const pairing = openPairing(tempFile());
     const old = pairing.redeem(pairing.issueCode().code, 'XQ-FS44')!;
     const fresh = pairing.redeem(pairing.issueCode().code, 'XQ-FS44')!;
-    expect(pairing.devices()).toEqual(['XQ-FS44']);
+    expect(names(pairing)).toEqual(['XQ-FS44']);
     expect(pairing.authenticate(old)).toBe(false);
     expect(pairing.authenticate(fresh)).toBe(true);
   });
@@ -60,7 +66,7 @@ describe('pairing code', () => {
     expect(pairing.redeem(code, '  ')).toBeNull();
     expect(pairing.redeem(code, 'x'.repeat(65))).toBeNull();
     expect(pairing.redeem(code, ' A ')).not.toBeNull();
-    expect(pairing.devices()).toEqual(['A']);
+    expect(names(pairing)).toEqual(['A']);
   });
 });
 
@@ -74,7 +80,7 @@ describe('pairing.json', () => {
     const after = openPairing(file);
     expect(after.pcId).toBe(before.pcId);
     expect(after.port()).toBe(41234);
-    expect(after.devices()).toEqual(['XQ-FS44']);
+    expect(names(after)).toEqual(['XQ-FS44']);
     expect(after.authenticate(token)).toBe(true);
     expect(readFileSync(file, 'utf8')).not.toContain(token);
     expect(readdirSync(join(file, '..'))).toEqual(['pairing.json']);
@@ -98,7 +104,7 @@ describe('the server', () => {
   const setup = () => {
     const pairing = openPairing(tempFile());
     const onPaired = vi.fn<() => void>();
-    const app = syncApp(pairing, 'DESK', onPaired);
+    const app = syncApp(pairing, 'DESK', onPaired, () => {});
     const pair = (body: unknown) =>
       app.request('/v1/pair', { method: 'POST', body: JSON.stringify(body) });
     const hello = (authorization?: string) =>
@@ -141,3 +147,71 @@ describe('the server', () => {
     expect((await app.request('/')).status).toBe(401);
   });
 });
+
+describe('POST /v1/storage', () => {
+  const storage = { freeBytes: 44_258_000_000, totalBytes: 128_000_000_000 };
+
+  test('needs a paired token', async () => {
+    const { pairing, onStorage, report } = setupStorage();
+    pairing.redeem(pairing.issueCode().code, 'XQ-FS44');
+    expect((await report(storage)).status).toBe(401);
+    expect((await report(storage, 'Bearer wrong')).status).toBe(401);
+    expect(onStorage).not.toHaveBeenCalled();
+    expect(pairing.devices()[0]!.storage).toBeNull();
+  });
+
+  test('turns away a body that is not a storage report', async () => {
+    const { pairing, onStorage, report } = setupStorage();
+    const auth = `Bearer ${pairing.redeem(pairing.issueCode().code, 'A')!}`;
+    for (const body of [
+      'nope',
+      {},
+      { freeBytes: 2, totalBytes: 1 },
+      { freeBytes: -1, totalBytes: 1 },
+    ])
+      expect((await report(body, auth)).status).toBe(400);
+    expect(onStorage).not.toHaveBeenCalled();
+    expect(pairing.devices()[0]!.storage).toBeNull();
+  });
+
+  test('keeps the report on the phone that sent it, across a reload', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(1_800_000_000_000);
+    const { file, pairing, onStorage, report } = setupStorage();
+    const a = pairing.redeem(pairing.issueCode().code, 'A')!;
+    pairing.redeem(pairing.issueCode().code, 'B');
+    expect((await report(storage, `Bearer ${a}`)).status).toBe(204);
+    expect(onStorage).toHaveBeenCalledOnce();
+
+    const expected = [
+      { name: 'A', storage: { ...storage, at: 1_800_000_000_000 } },
+      { name: 'B', storage: null },
+    ];
+    expect(pairing.devices()).toEqual(expected);
+    expect(openPairing(file).devices()).toEqual(expected);
+  });
+
+  test('a stored report that does not read is dropped, the phone stays paired', () => {
+    const file = tempFile();
+    const pairing = openPairing(file);
+    pairing.redeem(pairing.issueCode().code, 'A');
+    const json = JSON.parse(readFileSync(file, 'utf8'));
+    json.devices[0].storage = { freeBytes: 'x', totalBytes: 1, at: 1 };
+    writeFileSync(file, JSON.stringify(json));
+    expect(openPairing(file).devices()).toEqual([{ name: 'A', storage: null }]);
+  });
+});
+
+function setupStorage() {
+  const file = tempFile();
+  const pairing = openPairing(file);
+  const onStorage = vi.fn<() => void>();
+  const app = syncApp(pairing, 'DESK', () => {}, onStorage);
+  const report = (body: unknown, authorization?: string) =>
+    app.request('/v1/storage', {
+      method: 'POST',
+      headers: authorization ? { authorization } : {},
+      body: JSON.stringify(body),
+    });
+  return { file, pairing, onStorage, report };
+}

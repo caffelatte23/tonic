@@ -68,4 +68,12 @@ contextBridge.exposeInMainWorld('tonic', {
     ipcRenderer.on('sync:paired', handler);
     return () => ipcRenderer.off('sync:paired', handler);
   },
+  onStorage(listener) {
+    const handler = () => listener();
+    ipcRenderer.on('sync:storage', handler);
+    return () => ipcRenderer.off('sync:storage', handler);
+  },
+  syncSelection: () => ipcRenderer.invoke('sync:selection'),
+  setSyncSelection: (selection) =>
+    ipcRenderer.invoke('sync:set-selection', selection),
 } satisfies Bridge);

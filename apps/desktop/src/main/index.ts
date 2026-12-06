@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { parseSmartQuery } from '@tonic/core';
+import { parseSmartQuery, parseSyncSelection } from '@tonic/core';
 import {
   isThemePreference,
   resolveTheme,
@@ -24,6 +24,7 @@ import { openLibrary, parsePlaylistName } from './library/library.ts';
 import { coverOf, parseTagEdit } from './library/write.ts';
 import { createPlayer } from './player/player.ts';
 import { loadSettings, saveSettings } from './settings.ts';
+import { loadSelection, saveSelection } from './sync/selection.ts';
 
 import type { Cover } from '../preload/bridge.ts';
 import type { PlaylistId, TrackId } from '@tonic/core';
@@ -266,13 +267,22 @@ void app.whenReady().then(() => {
   )
     .then(() => import('./sync/server.ts'))
     .then(({ startSync }) =>
-      startSync(join(app.getPath('userData'), 'pairing.json'), () =>
-        win.webContents.send('sync:paired'),
+      startSync(
+        join(app.getPath('userData'), 'pairing.json'),
+        () => win.webContents.send('sync:paired'),
+        () => win.webContents.send('sync:storage'),
       ),
     );
   sync.catch((error: unknown) => console.error('[sync] not started', error));
   ipcMain.handle('sync:devices', async () => (await sync).devices());
   ipcMain.handle('sync:offer', async () => (await sync).offer());
+  const selectionFile = join(app.getPath('userData'), 'sync-selection.json');
+  ipcMain.handle('sync:selection', () => loadSelection(selectionFile));
+  ipcMain.handle('sync:set-selection', (_event, selection: unknown) => {
+    const parsed = parseSyncSelection(selection);
+    if (!parsed) throw new Error('wants a sync selection');
+    saveSelection(selectionFile, parsed);
+  });
 
   void (process.env.VITE_DEV_SERVER_URL
     ? win.loadURL(process.env.VITE_DEV_SERVER_URL)
