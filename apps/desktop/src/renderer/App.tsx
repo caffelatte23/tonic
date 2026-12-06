@@ -10,12 +10,13 @@ import { Playlist } from './Playlist.tsx';
 import { QueuePanel } from './Queue.tsx';
 import { Settings } from './Settings.tsx';
 import { SmartPlaylist } from './SmartPlaylist.tsx';
+import { Sync } from './Sync.tsx';
 import { applyTheme } from './theme.ts';
 
 import type { LibraryView } from '../preload/bridge.ts';
 import type { ThemePreference } from '@tonic/tokens';
 
-type Screen = BrowseView | 'settings' | `playlist:${PlaylistId}`;
+type Screen = BrowseView | 'sync' | 'settings' | `playlist:${PlaylistId}`;
 
 const browseViews = Object.keys(views) as BrowseView[];
 
@@ -180,10 +181,19 @@ export function App() {
           </button>
           <button
             type='button'
+            aria-current={screen === 'sync' ? 'page' : undefined}
+            value='sync'
+            onClick={openScreen}
+            className={cx(navButton, css({ mt: '4' }))}
+          >
+            同期
+          </button>
+          <button
+            type='button'
             aria-current={screen === 'settings' ? 'page' : undefined}
             value='settings'
             onClick={openScreen}
-            className={cx(navButton, css({ mt: '4' }))}
+            className={navButton}
           >
             設定
           </button>
@@ -198,7 +208,9 @@ export function App() {
             py: '8',
           })}
         >
-          {screen === 'settings' ? (
+          {screen === 'sync' ? (
+            <Sync library={library} />
+          ) : screen === 'settings' ? (
             <Settings
               theme={theme}
               onTheme={chooseTheme}
