@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import {
+  parseOrThrow,
   parseSmartQuery,
   planScan,
   playEvents,
@@ -25,6 +26,7 @@ import Database from 'better-sqlite3';
 import { and, asc, eq, isNull, sql, type Column } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import * as v from 'valibot';
 
 import {
   maxPlaylistName,
@@ -44,14 +46,17 @@ type Root = { id: number; path: string };
 const inList = (column: Column, ids: readonly number[]) =>
   sql`${column} in (select value from json_each(${JSON.stringify(ids)}))`;
 
-/** A playlist name from the renderer, trimmed; throws when it is not 1 to `maxPlaylistName` characters. */
-export function parsePlaylistName(name: unknown): string {
-  if (typeof name !== 'string') throw new Error('a playlist name is text');
-  const trimmed = name.trim();
-  if (trimmed.length === 0 || trimmed.length > maxPlaylistName)
-    throw new Error(`名前は 1〜${maxPlaylistName} 文字にしてください`);
-  return trimmed;
-}
+const nameLength = `名前は 1〜${maxPlaylistName} 文字にしてください`;
+/** A playlist name from the renderer, trimmed, 1 to `maxPlaylistName` characters. */
+export const playlistName = v.pipe(
+  v.string('a playlist name is text'),
+  v.trim(),
+  v.minLength(1, nameLength),
+  v.maxLength(maxPlaylistName, nameLength),
+);
+/** Throws the message the renderer shows when the name does not fit. */
+export const parsePlaylistName = (name: unknown) =>
+  parseOrThrow(playlistName, name);
 
 // resolved at runtime, so it holds both for the TypeScript sources and for the bundled main
 const migrationsFolder = join(

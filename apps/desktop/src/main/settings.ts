@@ -1,17 +1,21 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
+import { parseOrNull } from '@tonic/core';
 import { isThemePreference, type ThemePreference } from '@tonic/tokens';
+import * as v from 'valibot';
 
-export type Settings = { theme: ThemePreference };
+export const settings = v.object({
+  theme: v.custom<ThemePreference>(isThemePreference),
+});
+export type Settings = v.InferOutput<typeof settings>;
 
 const defaults: Settings = { theme: 'system' };
 
 /** Missing, corrupt or unknown values fall back to the defaults instead of failing startup. */
 export function parseSettings(text: string): Settings {
   try {
-    const theme: unknown = JSON.parse(text)?.theme;
-    return isThemePreference(theme) ? { theme } : defaults;
+    return parseOrNull(settings, JSON.parse(text)) ?? defaults;
   } catch {
     return defaults;
   }

@@ -7,30 +7,47 @@ import {
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
+import { parseOrNull } from '@tonic/core';
 import {
-  isPcId,
-  parsePhoneStorage,
+  pcId,
+  phoneStorage,
   type DeviceToken,
   type PcId,
   type PhoneStorage,
 } from '@tonic/core/sync';
+import * as v from 'valibot';
 
-import type { StorageReport } from '../../preload/bridge.ts';
+/**
+ * A paired phone. Only the token's sha256 is kept, so pairing.json alone cannot talk to the PC. `storage` is
+ * absent until the phone first reports it; a stored report that does not read is dropped, not the device.
+ */
+const device = v.object({
+  name: v.string(),
+  tokenHash: v.pipe(v.string(), v.regex(/^[0-9a-f]{64}$/)),
+  pairedAt: v.number(),
+  storage: v.fallback(
+    v.optional(v.intersect([phoneStorage, v.object({ at: v.number() })])),
+    undefined,
+  ),
+});
+export type Device = v.InferOutput<typeof device>;
 
-/** A paired phone. Only the token's sha256 is kept, so pairing.json alone cannot talk to the PC. */
-export type Device = {
-  name: string;
-  tokenHash: string;
-  pairedAt: number;
-  /** Absent until the phone first reports it. */
-  storage?: StorageReport;
-};
-/** pairing.json. `port` is chosen on the first start and kept, so a paired phone finds the PC again. */
-export type PairingFile = {
-  pcId: PcId;
-  port: number | null;
-  devices: Device[];
-};
+/**
+ * pairing.json. `port` is chosen on the first start and kept, so a paired phone finds the PC again. Anything but
+ * the PC id that does not read falls back: no port, and only the devices that read.
+ */
+const pairingFile = v.object({
+  pcId,
+  port: v.fallback(v.nullable(v.pipe(v.number(), v.integer())), null),
+  devices: v.fallback(
+    v.pipe(
+      v.array(v.unknown()),
+      v.transform((list) => list.flatMap((d) => parseOrNull(device, d) ?? [])),
+    ),
+    [],
+  ),
+});
+export type PairingFile = v.InferOutput<typeof pairingFile>;
 
 export const codeLifetimeMs = 5 * 60_000;
 
@@ -38,39 +55,14 @@ const sha256 = (text: string) => createHash('sha256').update(text).digest();
 const sameHash = (a: Buffer, b: Buffer) =>
   a.length === b.length && timingSafeEqual(a, b);
 
-/** A device entry from the file, or null; a storage report that does not read is dropped, not the device. */
-function parseDevice(value: unknown): Device | null {
-  const { name, tokenHash, pairedAt, storage } = (value ?? {}) as Record<
-    string,
-    unknown
-  >;
-  if (
-    typeof name !== 'string' ||
-    typeof tokenHash !== 'string' ||
-    !/^[0-9a-f]{64}$/.test(tokenHash) ||
-    typeof pairedAt !== 'number'
-  )
-    return null;
-  const report = parsePhoneStorage(storage);
-  const at = (storage as { at?: unknown } | null)?.at;
-  return report && typeof at === 'number'
-    ? { name, tokenHash, pairedAt, storage: { ...report, at } }
-    : { name, tokenHash, pairedAt };
-}
-
 /** Missing or corrupt starts over with a new PC id, which makes every phone pair again. */
 export function loadPairing(file: string): PairingFile {
   try {
-    const { pcId, port, devices } = JSON.parse(readFileSync(file, 'utf8'));
-    if (isPcId(pcId)) {
-      return {
-        pcId,
-        port: Number.isInteger(port) ? port : null,
-        devices: Array.isArray(devices)
-          ? devices.flatMap((device) => parseDevice(device) ?? [])
-          : [],
-      };
-    }
+    const stored = parseOrNull(
+      pairingFile,
+      JSON.parse(readFileSync(file, 'utf8')),
+    );
+    if (stored) return stored;
   } catch {}
   return { pcId: randomUUID() as PcId, port: null, devices: [] };
 }

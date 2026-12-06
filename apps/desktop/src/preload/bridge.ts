@@ -1,3 +1,5 @@
+import * as v from 'valibot';
+
 import type {
   AudioFormat,
   PlaylistId,
@@ -62,14 +64,89 @@ export type Cover = { mime: 'image/jpeg' | 'image/png'; data: Uint8Array };
 /** The highest track number a tag edit takes: music-metadata reads only the low byte of an M4A one. */
 export const maxTrackNo = 255;
 
+const starts = (data: Uint8Array, magic: number[]) =>
+  magic.every((byte, i) => data[i] === byte);
+
+/** A JPEG or PNG cover told by its bytes, whatever type it claims; throws the message the user sees otherwise. */
+export function coverOf(data: Uint8Array): Cover {
+  if (starts(data, [0xff, 0xd8, 0xff])) return { mime: 'image/jpeg', data };
+  if (starts(data, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+    return { mime: 'image/png', data };
+  throw new Error('ジャケットは JPEG か PNG の画像にしてください');
+}
+
+const invalid = (what: string) => `library:edit-tags: ${what}`;
+const text = (key: string) =>
+  v.pipe(v.string(invalid(`${key} is not text`)), v.trim());
+
 /** Only the fields the user changed: an absent field keeps each song's own value. `''` and null clear. */
-export type TagEdit = {
-  title?: string;
-  artist?: string;
-  album?: string;
-  trackNo?: number | null;
-  cover?: Cover | null;
-};
+export const tagEdit = v.pipe(
+  v.strictObject(
+    {
+      title: v.exactOptional(text('title')),
+      artist: v.exactOptional(text('artist')),
+      album: v.exactOptional(text('album')),
+      trackNo: v.exactOptional(
+        v.nullable(
+          v.pipe(
+            v.message(
+              v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+              invalid('trackNo is not a positive integer'),
+            ),
+            v.maxValue(maxTrackNo, `曲番号は 1〜${maxTrackNo} にしてください`),
+          ),
+        ),
+      ),
+      cover: v.exactOptional(
+        v.nullable(
+          v.pipe(
+            v.message(
+              v.object({ data: v.instance(Uint8Array) }),
+              invalid('cover is not bytes'),
+            ),
+            v.transform(({ data }) => coverOf(data)),
+          ),
+        ),
+      ),
+    },
+    // the one message serves both of strictObject's issues: not an object, and a key it does not know
+    (issue) =>
+      invalid(
+        issue.expected === 'never'
+          ? `unknown field ${String(issue.input)}`
+          : 'wants an edit',
+      ),
+  ),
+  v.check((edit) => Object.keys(edit).length > 0, invalid('nothing to change')),
+);
+export type TagEdit = v.InferOutput<typeof tagEdit>;
+
+/** The arguments of `editTags`: distinct song ids, and an edit whose title and track number are for one song. */
+export const tagEditRequest = v.pipe(
+  v.tuple([
+    v.message(
+      v.pipe(
+        v.array(
+          v.pipe(
+            v.number(),
+            v.safeInteger(),
+            v.transform((id) => id as TrackId),
+          ),
+        ),
+        v.nonEmpty(),
+        v.check((ids) => new Set(ids).size === ids.length),
+      ),
+      invalid('wants distinct song ids'),
+    ),
+    tagEdit,
+  ]),
+  v.check(
+    ([ids, edit]) =>
+      ids.length === 1 || !('title' in edit || 'trackNo' in edit),
+    invalid('title and trackNo are for one song'),
+  ),
+  v.transform(([ids, edit]) => ({ ids, edit })),
+);
 
 /** A song whose file was left as it was, and why. */
 export type TagEditError = { id: TrackId; error: string };

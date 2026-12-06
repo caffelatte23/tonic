@@ -3,14 +3,17 @@ import { createSocket } from 'node:dgram';
 import { hostname } from 'node:os';
 
 import { createAdaptorServer } from '@hono/node-server';
+import { sValidator } from '@hono/standard-validator';
 import {
   pairingUrl,
-  parsePhoneStorage,
+  pairRequest,
+  phoneStorage,
   protocolVersion,
   type Hello,
   type PairResponse,
 } from '@tonic/core/sync';
-import { Hono } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 import QRCode from 'qrcode';
 
 import { openPairing, type Pairing } from './pairing.ts';
@@ -25,18 +28,29 @@ export function syncApp(
   onStorage: () => void,
 ) {
   const app = new Hono();
+  const refusePair = (c: Context) =>
+    c.json({ error: 'invalid pairing code' }, 401);
+  const refuseStorage = (c: Context) =>
+    c.json({ error: 'wants freeBytes and totalBytes' }, 400);
 
-  app.post('/v1/pair', async (c) => {
-    const body: unknown = await c.req.json().catch(() => null);
-    const { code, deviceName } = (body ?? {}) as Record<string, unknown>;
-    const token =
-      typeof code === 'string' && typeof deviceName === 'string'
-        ? pairing.redeem(code, deviceName)
-        : null;
-    if (!token) return c.json({ error: 'invalid pairing code' }, 401);
-    onPaired();
-    return c.json({ token, pcId: pairing.pcId, pcName } satisfies PairResponse);
-  });
+  app.post(
+    '/v1/pair',
+    notJson(refusePair),
+    sValidator('json', pairRequest, (result, c) =>
+      result.success ? undefined : refusePair(c),
+    ),
+    (c) => {
+      const { code, deviceName } = c.req.valid('json');
+      const token = pairing.redeem(code, deviceName);
+      if (!token) return refusePair(c);
+      onPaired();
+      return c.json({
+        token,
+        pcId: pairing.pcId,
+        pcName,
+      } satisfies PairResponse);
+    },
+  );
 
   // registered after /v1/pair, which answers first; everything else, unknown paths included, needs a token
   const tokenOf = (authorization = '') =>
@@ -56,17 +70,32 @@ export function syncApp(
     } satisfies Hello),
   );
 
-  app.post('/v1/storage', async (c) => {
-    const storage = parsePhoneStorage(await c.req.json().catch(() => null));
-    if (!storage)
-      return c.json({ error: 'wants freeBytes and totalBytes' }, 400);
-    pairing.reportStorage(tokenOf(c.req.header('authorization')), storage);
-    onStorage();
-    return c.body(null, 204);
-  });
+  app.post(
+    '/v1/storage',
+    notJson(refuseStorage),
+    sValidator('json', phoneStorage, (result, c) =>
+      result.success ? undefined : refuseStorage(c),
+    ),
+    (c) => {
+      pairing.reportStorage(
+        tokenOf(c.req.header('authorization')),
+        c.req.valid('json'),
+      );
+      onStorage();
+      return c.body(null, 204);
+    },
+  );
 
   return app;
 }
+
+/** Hono's JSON validator throws its own 400 for a body that is not JSON; this answers it as a body of the wrong shape. */
+const notJson =
+  (refuse: (c: Context) => Response): MiddlewareHandler =>
+  async (c, next) => {
+    await next();
+    if (c.error instanceof HTTPException) c.res = refuse(c);
+  };
 
 function listen(app: Hono, port: number) {
   const server = createAdaptorServer({ fetch: app.fetch });

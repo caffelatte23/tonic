@@ -148,6 +148,7 @@ test('a phone pairs through the QR code, and stays paired after a restart', asyn
   const base = `http://127.0.0.1:${offer.port}/v1`;
   const paired = await fetch(`${base}/pair`, {
     method: 'POST',
+    headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ code: offer.code, deviceName: 'e2e phone' }),
   });
   const { token } = (await paired.json()) as PairResponse;
