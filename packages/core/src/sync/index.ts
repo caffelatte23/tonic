@@ -1,5 +1,5 @@
 // The PC <-> phone protocol. Every route is under /v1 and needs `Authorization: Bearer <DeviceToken>`,
-// except POST /v1/pair. Later routes: GET /v1/changes?since=<Seq> (PR-12), GET /v1/files/:trackId (PR-12),
+// except POST /v1/pair. POST /v1/storage takes the phone's PhoneStorage. Later routes: GET /v1/changes?since=<Seq> (PR-12), GET /v1/files/:trackId (PR-12),
 // POST /v1/plays (PR-17). The phone imports this as @tonic/core/sync, so it must not import the DB schema.
 
 /** One per PC install, a UUID. Tells the phone it reached the PC it paired with, not another one. */
@@ -112,5 +112,19 @@ export function parseHello(json: unknown): Hello | null {
   const { pcId, pcName, protocol } = (json ?? {}) as Record<string, unknown>;
   return isPcId(pcId) && isText(pcName) && protocol === protocolVersion
     ? { pcId, pcName, protocol }
+    : null;
+}
+
+/** The phone's internal storage, in bytes, as it reports it. */
+export type PhoneStorage = { freeBytes: number; totalBytes: number };
+
+const isBytes = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && (value as number) >= 0;
+
+/** The body of POST /v1/storage, or null when it is not one: whole non-negative byte counts, free at most total. */
+export function parsePhoneStorage(json: unknown): PhoneStorage | null {
+  const { freeBytes, totalBytes } = (json ?? {}) as Record<string, unknown>;
+  return isBytes(freeBytes) && isBytes(totalBytes) && freeBytes <= totalBytes
+    ? { freeBytes, totalBytes }
     : null;
 }

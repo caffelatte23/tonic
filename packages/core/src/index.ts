@@ -4,3 +4,4 @@ export * from './reconcile.ts';
 export * from './schema.ts';
 export * from './listen.ts';
 export * from './smart.ts';
+export * from './selection.ts';
