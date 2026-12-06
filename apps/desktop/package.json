@@ -39,6 +39,7 @@
   "devDependencies": {
     "@pandacss/dev": "2.6.0",
     "@pandacss/preset-base": "2.6.0",
+    "@pandacss/vite": "2.6.0",
     "@standard-schema/spec": "^1.1.0",
     "@types/better-sqlite3": "^9.6.0",
     "@types/qrcode": "^1.5.6",
