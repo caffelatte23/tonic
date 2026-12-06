@@ -1,11 +1,12 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
 
 import {
   emptySelection,
   parseSyncSelection,
   type SyncSelection,
 } from '@tonic/core';
+
+import { saveJson } from '../save-json.ts';
 
 /** sync-selection.json; missing or corrupt reads as nothing chosen. */
 export function loadSelection(file: string): SyncSelection {
@@ -19,9 +20,5 @@ export function loadSelection(file: string): SyncSelection {
   }
 }
 
-/** Same temp-file-then-rename as settings.json: a crash mid-write never leaves a half file. */
-export function saveSelection(file: string, selection: SyncSelection) {
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(`${file}.tmp`, JSON.stringify(selection));
-  renameSync(`${file}.tmp`, file);
-}
+export const saveSelection = (file: string, selection: SyncSelection) =>
+  saveJson(file, selection);

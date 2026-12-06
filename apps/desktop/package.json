@@ -33,7 +33,8 @@
     "qrcode": "^1.5.4",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "valibot": "^1.6.0"
+    "valibot": "^1.6.0",
+    "write-file-atomic": "^8.0.0"
   },
   "devDependencies": {
     "@pandacss/dev": "2.6.0",
@@ -43,6 +44,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@types/write-file-atomic": "^4.0.3",
     "@vitejs/plugin-react": "6.3.0",
     "electron": "45.5.0",
     "electron-builder": "26.18.0",

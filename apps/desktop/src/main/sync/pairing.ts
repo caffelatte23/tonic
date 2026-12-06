@@ -4,8 +4,7 @@ import {
   randomUUID,
   timingSafeEqual,
 } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
 
 import { parseOrNull } from '@tonic/core';
 import {
@@ -16,6 +15,8 @@ import {
   type PhoneStorage,
 } from '@tonic/core/sync';
 import * as v from 'valibot';
+
+import { saveJson } from '../save-json.ts';
 
 /**
  * A paired phone. Only the token's sha256 is kept, so pairing.json alone cannot talk to the PC. `storage` is
@@ -67,12 +68,8 @@ export function loadPairing(file: string): PairingFile {
   return { pcId: randomUUID() as PcId, port: null, devices: [] };
 }
 
-/** Same temp-file-then-rename as settings.json: a crash mid-write never leaves a half file. */
-export function savePairing(file: string, pairing: PairingFile) {
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(`${file}.tmp`, JSON.stringify(pairing));
-  renameSync(`${file}.tmp`, file);
-}
+export const savePairing = (file: string, pairing: PairingFile) =>
+  saveJson(file, pairing);
 
 /** pairing.json plus the one pairing code on screen, which lives only in memory. */
 export function openPairing(file: string) {

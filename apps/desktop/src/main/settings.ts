@@ -1,9 +1,10 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
 
 import { parseOrNull } from '@tonic/core';
 import { isThemePreference, type ThemePreference } from '@tonic/tokens';
 import * as v from 'valibot';
+
+import { saveJson } from './save-json.ts';
 
 export const settings = v.object({
   theme: v.custom<ThemePreference>(isThemePreference),
@@ -29,9 +30,5 @@ export function loadSettings(file: string): Settings {
   }
 }
 
-/** Writes a temp file and renames it over the old one, so a crash mid-write never leaves a half file. */
-export function saveSettings(file: string, settings: Settings) {
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(`${file}.tmp`, JSON.stringify(settings));
-  renameSync(`${file}.tmp`, file);
-}
+export const saveSettings = (file: string, value: Settings) =>
+  saveJson(file, value);
