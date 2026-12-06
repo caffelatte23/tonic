@@ -2,9 +2,11 @@ import type {
   AudioFormat,
   PlaylistId,
   SmartQuery,
+  SyncSelection,
   TrackId,
   TrackTags,
 } from '@tonic/core';
+import type { PhoneStorage } from '@tonic/core/sync';
 import type { ThemePreference } from '@tonic/tokens';
 
 export type TrackRow = Pick<
@@ -30,6 +32,8 @@ export type TrackRow = Pick<
   lastPlayedAt: number | null;
   /** epoch ms the song came into the library. */
   addedAt: number;
+  /** The file's size in bytes. */
+  size: number;
 };
 
 export type PlaylistRow = {
@@ -92,6 +96,11 @@ export type QueueView = {
   shuffle: boolean;
 };
 
+/** What a phone last said about its storage, and when (epoch ms) the PC heard it. */
+export type StorageReport = PhoneStorage & { at: number };
+/** A paired phone; `storage` is null until it first reports it. */
+export type PairedDevice = { name: string; storage: StorageReport | null };
+
 /** A one-time pairing code: `url` is what the QR code holds, `svg` draws it. */
 export type PairingQr = { url: string; svg: string; expiresAt: number };
 
@@ -138,12 +147,17 @@ export type Bridge = {
   /** Same, for the queue. */
   onQueue(listener: (view: QueueView) => void): () => void;
 
-  /** Names of the paired phones. */
-  pairedDevices(): Promise<string[]>;
+  /** The paired phones. */
+  pairedDevices(): Promise<PairedDevice[]>;
   /** Issues a new pairing code; the one shown before stops working. */
   pairingQr(): Promise<PairingQr>;
   /** Calls `listener` when a phone pairs; returns the unsubscribe. */
   onPaired(listener: () => void): () => void;
+  /** Calls `listener` when a phone reports its storage; returns the unsubscribe. */
+  onStorage(listener: () => void): () => void;
+  /** What the user chose to send to the phone. */
+  syncSelection(): Promise<SyncSelection>;
+  setSyncSelection(selection: SyncSelection): Promise<void>;
 };
 
 declare global {

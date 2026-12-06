@@ -5,7 +5,11 @@ import { button } from '../../styled-system/recipes';
 import { Radio } from '../ui/radio.ts';
 import { AddFolder } from './Library.tsx';
 
-import type { LibraryView, PairingQr } from '../preload/bridge.ts';
+import type {
+  LibraryView,
+  PairedDevice,
+  PairingQr,
+} from '../preload/bridge.ts';
 import type { ThemePreference } from '@tonic/tokens';
 
 const themeOptions: [ThemePreference, string][] = [
@@ -102,7 +106,7 @@ export function Settings({
 
 /** Pairs a phone: shows a one-time QR code until it is used or expires, then lists the paired phone. */
 function Phones() {
-  const [devices, setDevices] = useState<string[]>([]);
+  const [devices, setDevices] = useState<PairedDevice[]>([]);
   const [qr, setQr] = useState<PairingQr | null>(null);
   const [error, setError] = useState(false);
 
@@ -133,7 +137,7 @@ function Phones() {
   return (
     <section className={css({ mb: '8' })}>
       <h2 className={heading}>スマホ</h2>
-      {devices.map((name) => (
+      {devices.map(({ name }) => (
         <p key={name} className={css({ mb: '1' })}>
           ペアリング済み：{name}
         </p>

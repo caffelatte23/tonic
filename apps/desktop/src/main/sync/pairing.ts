@@ -7,10 +7,24 @@ import {
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import { isPcId, type DeviceToken, type PcId } from '@tonic/core/sync';
+import {
+  isPcId,
+  parsePhoneStorage,
+  type DeviceToken,
+  type PcId,
+  type PhoneStorage,
+} from '@tonic/core/sync';
+
+import type { StorageReport } from '../../preload/bridge.ts';
 
 /** A paired phone. Only the token's sha256 is kept, so pairing.json alone cannot talk to the PC. */
-export type Device = { name: string; tokenHash: string; pairedAt: number };
+export type Device = {
+  name: string;
+  tokenHash: string;
+  pairedAt: number;
+  /** Absent until the phone first reports it. */
+  storage?: StorageReport;
+};
 /** pairing.json. `port` is chosen on the first start and kept, so a paired phone finds the PC again. */
 export type PairingFile = {
   pcId: PcId;
@@ -24,17 +38,24 @@ const sha256 = (text: string) => createHash('sha256').update(text).digest();
 const sameHash = (a: Buffer, b: Buffer) =>
   a.length === b.length && timingSafeEqual(a, b);
 
-function isDevice(value: unknown): value is Device {
-  const { name, tokenHash, pairedAt } = (value ?? {}) as Record<
+/** A device entry from the file, or null; a storage report that does not read is dropped, not the device. */
+function parseDevice(value: unknown): Device | null {
+  const { name, tokenHash, pairedAt, storage } = (value ?? {}) as Record<
     string,
     unknown
   >;
-  return (
-    typeof name === 'string' &&
-    typeof tokenHash === 'string' &&
-    /^[0-9a-f]{64}$/.test(tokenHash) &&
-    typeof pairedAt === 'number'
-  );
+  if (
+    typeof name !== 'string' ||
+    typeof tokenHash !== 'string' ||
+    !/^[0-9a-f]{64}$/.test(tokenHash) ||
+    typeof pairedAt !== 'number'
+  )
+    return null;
+  const report = parsePhoneStorage(storage);
+  const at = (storage as { at?: unknown } | null)?.at;
+  return report && typeof at === 'number'
+    ? { name, tokenHash, pairedAt, storage: { ...report, at } }
+    : { name, tokenHash, pairedAt };
 }
 
 /** Missing or corrupt starts over with a new PC id, which makes every phone pair again. */
@@ -45,7 +66,9 @@ export function loadPairing(file: string): PairingFile {
       return {
         pcId,
         port: Number.isInteger(port) ? port : null,
-        devices: Array.isArray(devices) ? devices.filter(isDevice) : [],
+        devices: Array.isArray(devices)
+          ? devices.flatMap((device) => parseDevice(device) ?? [])
+          : [],
       };
     }
   } catch {}
@@ -64,6 +87,12 @@ export function openPairing(file: string) {
   const state = loadPairing(file);
   let code: { hash: Buffer; expiresAt: number } | null = null;
   const save = () => savePairing(file, state);
+  const deviceOf = (token: string) => {
+    const hash = sha256(token);
+    return state.devices.find((device) =>
+      sameHash(hash, Buffer.from(device.tokenHash, 'hex')),
+    );
+  };
 
   return {
     pcId: state.pcId,
@@ -72,7 +101,12 @@ export function openPairing(file: string) {
       state.port = port;
       save();
     },
-    devices: () => state.devices.map((device) => device.name),
+    /** Each paired phone with its latest storage report, if any. */
+    devices: () =>
+      state.devices.map(({ name, storage }) => ({
+        name,
+        storage: storage ?? null,
+      })),
 
     /** A fresh code replaces the one before it. */
     issueCode() {
@@ -107,11 +141,14 @@ export function openPairing(file: string) {
     },
 
     /** Whether `token` belongs to a paired phone. */
-    authenticate(token: string) {
-      const hash = sha256(token);
-      return state.devices.some((device) =>
-        sameHash(hash, Buffer.from(device.tokenHash, 'hex')),
-      );
+    authenticate: (token: string) => deviceOf(token) !== undefined,
+
+    /** Keeps the storage the phone with `token` reported, stamped with when the PC heard it. */
+    reportStorage(token: string, storage: PhoneStorage) {
+      const device = deviceOf(token);
+      if (!device) return;
+      device.storage = { ...storage, at: Date.now() };
+      save();
     },
   };
 }
