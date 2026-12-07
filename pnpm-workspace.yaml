@@ -20,3 +20,7 @@ catalog:
 overrides:
   react: 'catalog:'
   react-dom: 'catalog:'
+# the media session never heard of songs added to a playlist, and crashed when playback reached them;
+# apps/mobile builds expo-audio from source for this. Drop both when a release has the fix.
+patchedDependencies:
+  expo-audio: patches/expo-audio.patch
