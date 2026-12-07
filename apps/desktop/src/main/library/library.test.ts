@@ -6,6 +6,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   unlinkSync,
   utimesSync,
   writeFileSync,
@@ -478,8 +479,8 @@ test('a stored rule that does not parse reads as a smart playlist with no rule, 
   expect(lib.view().playlists.find((p) => p.id === id)!.rule).toEqual(often);
 });
 
-test('opening a library made before smart playlists dates each song from its file time', () => {
-  const dir = join(work, 'before-smart');
+/** A DB file as the app left it when `tag` was its last migration, open for old rows to be put in. */
+function dbAsOf(dir: string, tag: string) {
   const migrations = join(dir, 'drizzle');
   cpSync(
     join(
@@ -495,7 +496,7 @@ test('opening a library made before smart playlists dates each song from its fil
   const all = JSON.parse(readFileSync(journal, 'utf8')) as {
     entries: { tag: string }[];
   };
-  const upTo = all.entries.findIndex((e) => e.tag === '0001_playlists');
+  const upTo = all.entries.findIndex((e) => e.tag === tag);
   writeFileSync(
     journal,
     JSON.stringify({ ...all, entries: all.entries.slice(0, upTo + 1) }),
@@ -503,6 +504,12 @@ test('opening a library made before smart playlists dates each song from its fil
   const file = join(dir, 'library.db');
   const sqlite = new Database(file);
   migrate(drizzle(sqlite), { migrationsFolder: migrations });
+  return { file, sqlite };
+}
+
+test('opening a library made before smart playlists dates each song from its file time', () => {
+  const dir = join(work, 'before-smart');
+  const { file, sqlite } = dbAsOf(dir, '0001_playlists');
   sqlite
     .prepare('insert into roots (id, path) values (1, ?)')
     .run(join(dir, 'gone'));
@@ -525,3 +532,27 @@ test('opening a library made before smart playlists dates each song from its fil
     { name: '朝', smart: false, rule: null },
   ]);
 });
+
+test('a long Opus song that an older version listed as 0:00 gets its length, and keeps its id', async () => {
+  const dir = join(work, 'zero-length');
+  const folder = join(dir, 'music');
+  await makeFixtureLibrary(folder, { count: 1, from: 2, seconds: 30 });
+  const { relPath } = fixtureTrack(2);
+  const { size, mtimeMs } = statSync(join(folder, relPath));
+  const { file, sqlite } = dbAsOf(dir, '0002_smart_playlists');
+  sqlite.prepare('insert into roots (id, path) values (1, ?)').run(folder);
+  sqlite
+    .prepare(
+      `insert into tracks (id, rootId, relPath, size, mtimeMs, format, title, durationMs, addedAt)
+       values (7, 1, ?, ?, ?, 'opus', 'Song 3', 0, 5)`,
+    )
+    .run(relPath, size, mtimeMs);
+  sqlite.close();
+
+  library = openLibrary(file, () => {});
+  await library.settled();
+  const [song, ...others] = library.view().tracks;
+  expect(others).toEqual([]);
+  expect(song).toMatchObject({ id: 7, title: 'Song 3', addedAt: 5 });
+  expect(Math.round(song!.durationMs / 1000)).toBe(30);
+}, 60_000);

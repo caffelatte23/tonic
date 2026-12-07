@@ -19,9 +19,11 @@ export async function readTags(
   const format = formatOf(file.relPath);
   if (!format) return null;
   try {
-    const meta = await parseFile(join(root, file.relPath), {
-      skipCovers: true,
-    });
+    const path = join(root, file.relPath);
+    let meta = await parseFile(path, { skipCovers: true });
+    // Opus, and VBR MP3 without a header, only tell their length when read to the end
+    if (meta.format.duration === undefined)
+      meta = await parseFile(path, { skipCovers: true, duration: true });
     return {
       ...file,
       format,
