@@ -1,7 +1,9 @@
+import { createHash, randomUUID } from 'node:crypto';
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -17,7 +19,14 @@ import {
   type SmartQuery,
   type TrackId,
 } from '@tonic/core';
-import { parsePairingOffer, type PairResponse } from '@tonic/core/sync';
+import {
+  parsePairingOffer,
+  parseTrackList,
+  toDownload,
+  type PairResponse,
+  type PhoneStorage,
+  type SyncProgress,
+} from '@tonic/core/sync';
 import Database from 'better-sqlite3';
 import {
   _electron,
@@ -82,6 +91,52 @@ const album = (page: Page, name: string) =>
     .getByRole('list', { name: 'アルバム' })
     .getByRole('checkbox', { name: new RegExp(`^${name}(?![0-9])`) });
 const status = (page: Page) => page.getByRole('main').locator('output');
+
+/** The folder button picks `music`; resolves once its 30 songs are in. */
+async function addMusic(page: Page) {
+  await page.getByRole('button', { name: 'フォルダを追加' }).click();
+  // the song table draws only the rows in view, so count what main has
+  await expect
+    .poll(() =>
+      page.evaluate(async () => (await window.tonic.library()).tracks.length),
+    )
+    .toBe(30);
+}
+
+/** A stand-in phone that pairs, and then talks to the PC as the real one does. */
+async function pairPhone(page: Page) {
+  const { url } = await page.evaluate(() => window.tonic.pairingQr());
+  const offer = parsePairingOffer(url)!;
+  const base = `http://127.0.0.1:${offer.port}/v1`;
+  const json = { 'content-type': 'application/json' };
+  const { token } = (await (
+    await fetch(`${base}/pair`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ code: offer.code, deviceName: 'e2e phone' }),
+    })
+  ).json()) as PairResponse;
+  const headers = { authorization: `Bearer ${token}` };
+  const get = (path: string) => fetch(`${base}/${path}`, { headers });
+  const post = (path: string, body: unknown) =>
+    fetch(`${base}/${path}`, {
+      method: 'POST',
+      headers: { ...headers, ...json },
+      body: JSON.stringify(body),
+    }).then((r) => r.status);
+  return {
+    tracks: async () =>
+      parseTrackList(await (await get('tracks')).json())!.tracks,
+    file: async (id: TrackId) => (await get(`files/${id}`)).bytes(),
+    report: (freeBytes: number, songBytes?: number) =>
+      post('storage', {
+        freeBytes,
+        totalBytes: 128e9,
+        songBytes,
+      } satisfies Partial<PhoneStorage>),
+    progress: (progress: SyncProgress) => post('progress', progress),
+  };
+}
 
 type Stats = { median: number; max: number };
 const stats = (ms: number[]): Stats => {
@@ -204,13 +259,7 @@ test('in a 10,000-song library with 500 albums and three smart playlists chosen,
 test('two albums and a playlist that overlaps one count each song once, against the phone free space, and stay chosen after a restart', async () => {
   const userData = join(work, 'profile');
   let page = await launch(userData);
-  await page.getByRole('button', { name: 'フォルダを追加' }).click();
-  // the song table draws only the rows in view, so count what main has
-  await expect
-    .poll(() =>
-      page.evaluate(async () => (await window.tonic.library()).tracks.length),
-    )
-    .toBe(30);
+  await addMusic(page);
 
   // Song 1, Song 2 (Album 1) and Song 25 (Album 3)
   const ids = await page.evaluate(async () => {
@@ -242,35 +291,17 @@ test('two albums and a playlist that overlaps one count each song once, against 
   await shoot(page, 'pr11-sync-chosen.png');
 
   // a phone pairs, then reports its storage
-  const { url } = await page.evaluate(() => window.tonic.pairingQr());
-  const offer = parsePairingOffer(url)!;
-  const base = `http://127.0.0.1:${offer.port}/v1`;
-  const { token } = (await (
-    await fetch(`${base}/pair`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ code: offer.code, deviceName: 'e2e phone' }),
-    })
-  ).json()) as PairResponse;
+  const { report } = await pairPhone(page);
   await page.getByText('スマホの空き容量はまだ届いていません').waitFor();
-  const report = (freeBytes: number) =>
-    fetch(`${base}/storage`, {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${token}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({ freeBytes, totalBytes: 128e9 }),
-    }).then((r) => r.status);
 
   const free = sum * 4;
   expect(await report(free)).toBe(204);
   await page.getByText(/^e2e phone の空き /).waitFor();
   await expect
     .poll(() => status(page).textContent())
-    .toMatch(/（空きの 25%）$/);
+    .toMatch(/（入る量の 25%）$/);
   const meter = page.getByRole('meter', {
-    name: 'e2e phone の空きに対する選んだ曲',
+    name: 'e2e phone に入る量に対する選んだ曲',
   });
   expect(await meter.evaluate((m: HTMLMeterElement) => m.value / m.max)).toBe(
     sum / free,
@@ -282,10 +313,15 @@ test('two albums and a playlist that overlaps one count each song once, against 
     .poll(() => status(page).textContent())
     .toMatch(/多く、入りきりません）$/);
   await shoot(page, 'pr11-sync-over.png');
+  // the same free space, with 2 MB of the songs on the phone already
+  expect(await report(sum - 1_000_000, 2_000_000)).toBe(204);
+  await expect
+    .poll(() => status(page).textContent())
+    .toMatch(/（入る量の \d+%）$/);
   expect(await report(free)).toBe(204);
   await expect
     .poll(() => status(page).textContent())
-    .toMatch(/（空きの 25%）$/);
+    .toMatch(/（入る量の 25%）$/);
 
   // the save waits out a short pause: leave the screen and close, then the choice is back
   await nav(page).getByRole('button', { name: '曲', exact: true }).click();
@@ -321,4 +357,103 @@ test('two albums and a playlist that overlaps one count each song once, against 
       albumKey({ album: name, albumArtist: 'Aoi Hoshino', artist: null }),
     ),
   });
+}, 90_000);
+
+test('a phone lists and downloads every chosen song, the screen follows it, and after a tag edit only that song differs', async () => {
+  const sha256 = (data: Uint8Array) =>
+    createHash('sha256').update(data).digest('hex');
+  const page = await launch(join(work, 'phone'));
+  await addMusic(page);
+  await openSync(page);
+  const log = page.getByRole('region', { name: '同期の記録' });
+  await log.getByText('まだ同期していません').waitFor();
+  const phone = await pairPhone(page);
+  expect(await phone.tracks()).toEqual([]);
+  await album(page, 'Album 1').click();
+  await album(page, 'Album 2').click();
+  // the choice is saved after a pause, and each song joins once it is hashed
+  await expect
+    .poll(async () => (await phone.tracks()).length, { timeout: 15_000 })
+    .toBe(20);
+  const wanted = await phone.tracks();
+  const onDisk = new Map(
+    Array.from({ length: 20 }, (_, i) => fixtureTrack(i)).map((track) => [
+      track.tags!.title,
+      sha256(readFileSync(join(music, track.relPath))),
+    ]),
+  );
+  expect(new Map(wanted.map(({ title, hash }) => [title, hash]))).toEqual(
+    onDisk,
+  );
+
+  const run: SyncProgress = {
+    run: randomUUID(),
+    state: 'running',
+    done: 0,
+    total: wanted.length,
+    failed: 0,
+    bytes: 0,
+  };
+  expect(await phone.progress(run)).toBe(204);
+  await log.getByText('0 / 20 曲・0.0 MB').waitFor();
+  const bar = log.getByRole('progressbar', { name: 'e2e phone の同期' });
+  const have = new Map<TrackId, (typeof wanted)[number]['hash']>();
+  for (const { id, hash, title } of wanted) {
+    const file = await phone.file(id);
+    expect(sha256(file)).toBe(onDisk.get(title));
+    have.set(id, hash);
+    run.done++;
+    run.bytes += file.length;
+    await phone.progress(run);
+    if (run.done === 12) {
+      await log.getByText(/^12 \/ 20 曲・\d+\.\d MB$/).waitFor();
+      await bar.and(log.locator('[aria-valuenow="12"]')).waitFor();
+      await shoot(page, 'pr12a-sync-running.png');
+    }
+  }
+  await phone.progress({ ...run, state: 'done' });
+  await log.getByText(/^完了・20 曲・\d+\.\d MB$/).waitFor();
+  expect(await bar.count()).toBe(0);
+  expect(await phone.report(44e9, run.bytes)).toBe(204);
+  await page.getByText(/・Tonic の曲 [0-9.]+ MB/).waitFor();
+  await shoot(page, 'pr12a-sync-done.png');
+
+  // edited through the app, so the file, its hash and the list follow
+  const edited = wanted.find(({ title }) => title === 'Song 4')!;
+  expect(
+    await page.evaluate(
+      (id) => window.tonic.editTags([id as TrackId], { title: '新しい題' }),
+      edited.id,
+    ),
+  ).toEqual([]);
+  await expect
+    .poll(async () => (await phone.tracks()).length, { timeout: 15_000 })
+    .toBe(20);
+  const changed = toDownload(await phone.tracks(), have);
+  expect(changed.map(({ id, title }) => [id, title])).toEqual([
+    [edited.id, '新しい題'],
+  ]);
+  expect(sha256(await phone.file(edited.id))).toBe(changed[0]!.hash);
+
+  await phone.progress({
+    ...run,
+    run: randomUUID(),
+    state: 'stopped',
+    done: 0,
+    total: 1,
+    bytes: 100_000,
+  });
+  await log.getByText('途中で止まりました・0 / 1 曲').waitFor();
+  await log.getByRole('button', { name: /前の記録（1 件）/ }).click();
+  await log.getByText(/^完了・20 曲・/).waitFor();
+  await shoot(page, 'pr12a-sync-stopped.png');
+  await phone.progress({
+    ...run,
+    run: randomUUID(),
+    state: 'done',
+    done: 0,
+    total: 0,
+    bytes: 0,
+  });
+  await log.getByText('完了・変更なし').waitFor();
 }, 90_000);

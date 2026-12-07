@@ -73,6 +73,12 @@ contextBridge.exposeInMainWorld('tonic', {
     ipcRenderer.on('sync:storage', handler);
     return () => ipcRenderer.off('sync:storage', handler);
   },
+  syncLog: () => ipcRenderer.invoke('sync:log'),
+  onSyncProgress(listener) {
+    const handler = () => listener();
+    ipcRenderer.on('sync:progress', handler);
+    return () => ipcRenderer.off('sync:progress', handler);
+  },
   syncSelection: () => ipcRenderer.invoke('sync:selection'),
   setSyncSelection: (selection) =>
     ipcRenderer.invoke('sync:set-selection', selection),

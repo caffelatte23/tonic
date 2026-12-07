@@ -133,6 +133,9 @@ export function openPairing(file: string) {
     /** Whether `token` belongs to a paired phone. */
     authenticate: (token: string) => deviceOf(token) !== undefined,
 
+    /** The paired phone's name. */
+    nameOf: (token: string) => deviceOf(token)?.name,
+
     /** Shows each paired phone that this is its PC, without the token itself. */
     proofs: (nonce: string) =>
       state.devices.map(({ tokenHash }) =>

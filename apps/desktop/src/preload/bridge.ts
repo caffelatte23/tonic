@@ -8,7 +8,7 @@ import type {
   TrackId,
   TrackTags,
 } from '@tonic/core';
-import type { PhoneStorage } from '@tonic/core/sync';
+import type { PhoneStorage, SyncProgress } from '@tonic/core/sync';
 import type { ThemePreference } from '@tonic/tokens';
 
 export type TrackRow = Pick<
@@ -178,6 +178,13 @@ export type StorageReport = PhoneStorage & { at: number };
 /** A paired phone; `storage` is null until it first reports it. */
 export type PairedDevice = { name: string; storage: StorageReport | null };
 
+/** One press of 「同期」 on a phone, as last reported. `startedAt` and `at` are the PC's clock, epoch ms. */
+export type SyncRun = SyncProgress & {
+  device: string;
+  startedAt: number;
+  at: number;
+};
+
 /** A one-time pairing code: `url` is what the QR code holds, `svg` draws it. */
 export type PairingQr = { url: string; svg: string; expiresAt: number };
 
@@ -232,6 +239,10 @@ export type Bridge = {
   onPaired(listener: () => void): () => void;
   /** Calls `listener` when a phone reports its storage; returns the unsubscribe. */
   onStorage(listener: () => void): () => void;
+  /** The last runs of 「同期」, newest first. */
+  syncLog(): Promise<SyncRun[]>;
+  /** Calls `listener` when a phone reports a run's progress; returns the unsubscribe. */
+  onSyncProgress(listener: () => void): () => void;
   /** What the user chose to send to the phone. */
   syncSelection(): Promise<SyncSelection>;
   setSyncSelection(selection: SyncSelection): Promise<void>;
