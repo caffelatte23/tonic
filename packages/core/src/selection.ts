@@ -58,6 +58,32 @@ export function selectedTracks(
   return ids;
 }
 
+/**
+ * The selection once `edit` is in the tags of `tracks`: a song of a chosen album stays chosen under the album's new
+ * name. The old name stays too, for the songs that were not edited.
+ */
+export function followAlbums(
+  selection: SyncSelection,
+  tracks: readonly Pick<TrackTags, 'album' | 'albumArtist' | 'artist'>[],
+  edit: { album?: string; artist?: string },
+): SyncSelection {
+  const chosen = new Set(selection.albums);
+  const albums = new Set(chosen);
+  const edited = (text: string | undefined, before: string | null) =>
+    text === undefined ? before : text.trim() || null;
+  for (const track of tracks) {
+    const before = albumKey(track);
+    if (before === null || !chosen.has(before)) continue;
+    const after = albumKey({
+      albumArtist: track.albumArtist,
+      album: edited(edit.album, track.album),
+      artist: edited(edit.artist, track.artist),
+    });
+    if (after !== null) albums.add(after);
+  }
+  return { ...selection, albums: [...albums] };
+}
+
 export const totalBytes = (
   ids: Iterable<TrackId>,
   sizeOf: (id: TrackId) => number,

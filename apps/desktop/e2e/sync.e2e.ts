@@ -385,6 +385,33 @@ test('unchecking an album sends removals, and checking it again withdraws them',
   ).toEqual([]);
 });
 
+test('a chosen album stays on the phone when its name is edited', async () => {
+  const page = await launch(join(work, 'renamed'));
+  await addMusic(page);
+  await openSync(page);
+  const phone = await pairPhone(page);
+  await album(page, 'Album 1').click();
+  await expect.poll(async () => (await phone.tracks()).length).toBe(10);
+  const ids = (await phone.tracks()).map(({ id }) => id);
+  const edit = (name: string) =>
+    page.evaluate(
+      ([songs, to]) => window.tonic.editTags(songs, { album: to }),
+      [ids, name] as const,
+    );
+  expect(await edit('Album 1 renamed')).toEqual([]);
+  try {
+    const { removed } = await phone.snapshot();
+    expect(removed?.filter(({ id }) => ids.includes(id))).toEqual([]);
+    await expect
+      .poll(async () => (await phone.tracks()).map((track) => track.album), {
+        timeout: 15_000,
+      })
+      .toEqual(ids.map(() => 'Album 1 renamed'));
+  } finally {
+    await edit('Album 1');
+  }
+});
+
 test('a phone lists and downloads every chosen song, the screen follows it, and after a tag edit only that song differs', async () => {
   const sha256 = (data: Uint8Array) =>
     createHash('sha256').update(data).digest('hex');

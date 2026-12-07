@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
+  followAlbums,
   parseOrThrow,
   parseSyncSelection,
   rowId,
@@ -56,6 +57,7 @@ app.on('window-all-closed', () => app.quit());
 // no top-level await: Electron emits 'ready' only after this module finishes evaluating
 void app.whenReady().then(() => {
   const settingsFile = join(app.getPath('userData'), 'settings.json');
+  const selectionFile = join(app.getPath('userData'), 'sync-selection.json');
   const { theme } = loadSettings(settingsFile);
   nativeTheme.themeSource = themeSource[theme];
 
@@ -218,6 +220,19 @@ void app.whenReady().then(() => {
     'library:edit-tags',
     async (_event, ids: unknown, edit: unknown) => {
       const parsed = parseTagEdit(ids, edit);
+      // before the files change: a phone that syncs in between would be told to remove the songs
+      const selection = readSelection(selectionFile);
+      if (selection) {
+        const edited = new Set(parsed.ids);
+        saveSelection(
+          selectionFile,
+          followAlbums(
+            selection,
+            library.view().tracks.filter(({ id }) => edited.has(id)),
+            parsed.edit,
+          ),
+        );
+      }
       await player.release(parsed.ids);
       return library.editTags(parsed.ids, parsed.edit);
     },
@@ -290,7 +305,6 @@ void app.whenReady().then(() => {
     }
   });
 
-  const selectionFile = join(app.getPath('userData'), 'sync-selection.json');
   const log = openLog(join(app.getPath('userData'), 'sync-log.json'));
   // started once the window is up, so the phone's server never delays it
   const sync = new Promise<void>((resolve) =>
