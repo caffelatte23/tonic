@@ -1,6 +1,6 @@
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
-import type { ContentHash, SyncTrack, TrackId } from '@tonic/core/sync';
+import type { ContentHash, PcId, SyncTrack, TrackId } from '@tonic/core/sync';
 
 /** The songs on this phone, as the PC listed them; `id` is the PC's. Each row's file is at `songFile(row)`. */
 export const songs = sqliteTable('songs', {
@@ -17,4 +17,6 @@ export const songs = sqliteTable('songs', {
   year: integer(),
   genre: text(),
   durationMs: integer().notNull(),
+  /** The PC the song came from; null on songs saved before this was kept. */
+  pcId: text().$type<PcId>(),
 });

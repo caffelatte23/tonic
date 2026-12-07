@@ -33,7 +33,7 @@ export type SyncPorts = {
   /** Deletes every file that is not one of these songs'. */
   keepOnly(tracks: readonly SyncTrack[]): void;
 
-  storedSongs(): Promise<StoredSong[]>;
+  allSongs(): Promise<StoredSong[]>;
   saveSong(track: SyncTrack, pcId: PcId): Promise<void>;
   removeSongs(ids: readonly TrackId[]): Promise<void>;
 };
@@ -73,7 +73,7 @@ export async function runSync(
   let pc = await ports.findPc();
   if (!pc) return { status: 'no-pc' };
 
-  const stored = await ports.storedSongs();
+  const stored = await ports.allSongs();
   // oxlint-disable-next-line react-doctor/server-sequential-independent-await -- read the selection after the local DB is ready
   const { tracks: wanted, removed = [] } = await ports.syncSnapshot(pc);
   const held = removed.length
@@ -138,8 +138,7 @@ export async function runSync(
     progress();
   }
 
-  if (songs.length || !removed.length)
-    ports.keepOnly(await ports.storedSongs());
+  if (songs.length || !removed.length) ports.keepOnly(await ports.allSongs());
   await end('done');
   return { status: 'done', ...counts };
 }
