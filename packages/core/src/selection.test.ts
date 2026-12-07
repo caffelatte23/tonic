@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import {
   emptySelection,
+  followAlbums,
   parseSyncSelection,
   selectedTracks,
   totalBytes,
@@ -116,5 +117,38 @@ describe('parseSyncSelection', () => {
     { playlists: {}, albums: [] },
   ])('rejects %j', (value) => {
     expect(parseSyncSelection(value)).toBeNull();
+  });
+});
+
+describe('followAlbums', () => {
+  const chosen: SyncSelection = { playlists: [], albums: [albumA] };
+  const key = (album: string, artist: string) =>
+    albumKey({ album, albumArtist: null, artist })!;
+
+  test.each([
+    ['a new album name', { album: ' New ' }, key('New', 'X')],
+    [
+      'a new artist, where no album artist is set',
+      { artist: 'Z' },
+      key('A', 'Z'),
+    ],
+  ])('%s is chosen too, and the old one stays', (_, edit, after) => {
+    expect(followAlbums(chosen, tracks.slice(0, 2), edit)).toEqual({
+      playlists: [],
+      albums: [albumA, after],
+    });
+  });
+
+  test.each([
+    ['songs of an album that is not chosen', tracks.slice(3), { album: 'New' }],
+    ['another tag', tracks.slice(0, 3), {}],
+    ['the album name removed', tracks.slice(0, 3), { album: '' }],
+    [
+      'an artist under an album artist',
+      [{ album: 'A', albumArtist: 'X', artist: 'Y' }],
+      { artist: 'Z' },
+    ],
+  ])('nothing is added for %s', (_, edited, edit) => {
+    expect(followAlbums(chosen, edited, edit)).toEqual(chosen);
   });
 });
