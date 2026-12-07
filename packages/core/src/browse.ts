@@ -31,6 +31,31 @@ export type View<T> = {
   order: (a: T, b: T) => number;
 };
 
+/** Where a text's first character sorts: signs, digits and Latin, then kana, then kanji, then other scripts. */
+function scriptRank(text: string) {
+  const c = text.codePointAt(0) ?? 0;
+  const within = (from: number, to: number) => c >= from && c <= to;
+  if (c < 0x370 || within(0x1e00, 0x1eff)) return 0;
+  if (
+    within(0x3041, 0x3096) ||
+    within(0x30a1, 0x30fa) ||
+    within(0xff66, 0xff9d)
+  )
+    return 1;
+  if (
+    within(0x3400, 0x9fff) ||
+    within(0xf900, 0xfaff) ||
+    within(0x20000, 0x3ffff)
+  )
+    return 2;
+  if (within(0x370, 0x1fff) || within(0xac00, 0xd7a3)) return 3;
+  return 0;
+}
+
+/** Japanese order. The rank comes first because Android's collator puts Latin after kanji and the PC's before kana. */
+export const compareText = (a: string, b: string) =>
+  scriptRank(a) - scriptRank(b) || collator.compare(a, b);
+
 type Field<T> = (track: T) => string | number | null;
 
 /** Missing values sort last; numbers by value, text in Japanese order with "2" before "10". */
@@ -46,7 +71,7 @@ export const compareBy =
       const order =
         typeof x === 'number' && typeof y === 'number'
           ? x - y
-          : collator.compare(String(x), String(y));
+          : compareText(String(x), String(y));
       if (order !== 0) return order;
     }
     return 0;
@@ -140,8 +165,8 @@ export function browser<T extends BrowseTrack, V extends string>(
       groups.sort(
         (a, b) =>
           Number(a.key === '') - Number(b.key === '') ||
-          collator.compare(a.label, b.label) ||
-          collator.compare(a.key, b.key),
+          compareText(a.label, b.label) ||
+          compareText(a.key, b.key),
       );
     } else {
       groups = [{ key: '', label, tracks: inOrder }];
