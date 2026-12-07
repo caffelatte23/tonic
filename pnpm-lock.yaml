@@ -51,6 +51,9 @@ importers:
       '@hono/standard-validator':
         specifier: ^0.4.1
         version: 0.4.1(@standard-schema/spec@1.1.0)(hono@4.13.23)
+      '@parcel/watcher':
+        specifier: 2.5.6
+        version: 2.5.6
       '@tonic/core':
         specifier: workspace:*
         version: link:../../packages/core
