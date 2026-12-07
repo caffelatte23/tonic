@@ -145,11 +145,17 @@ test('a tap on a song plays the list it is in, in the order shown, from that son
 function arrive(href: ReturnType<typeof groupHref>) {
   let state = getStateFromPath(resolveHref(href), {
     screens: {
-      '(library)': {
-        path: '(library)',
-        screens: { index: '', group: 'group' },
+      '(tabs)': {
+        path: '(tabs)',
+        screens: {
+          '(library)': {
+            path: '(library)',
+            screens: { index: '', group: 'group' },
+          },
+          settings: 'settings',
+        },
       },
-      settings: 'settings',
+      player: 'player',
     },
   } as never);
   while (state?.routes[0]?.state) state = state.routes[0].state as typeof state;

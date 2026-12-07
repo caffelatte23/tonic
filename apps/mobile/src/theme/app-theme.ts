@@ -10,6 +10,14 @@ export type AppTheme = {
 
 export const AppThemeContext = createContext<AppTheme | null>(null);
 
+/** For the screens of a stack. No title: a header cuts a long one off, so each screen shows its own. */
+export const headerOptions = (colors: NativeTheme['colors']) => ({
+  headerStyle: { backgroundColor: colors.bg },
+  headerTintColor: colors.text,
+  headerShadowVisible: false,
+  title: '',
+});
+
 export function useAppTheme() {
   const value = use(AppThemeContext);
   if (!value)
