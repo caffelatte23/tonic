@@ -3,7 +3,6 @@ import { useCallback, useEffect, useState, type MouseEvent } from 'react';
 
 import { css, cx } from '../../styled-system/css';
 import { button } from '../../styled-system/recipes';
-import { views, type BrowseView } from './browse.ts';
 import { Browse } from './Library.tsx';
 import { PlayerBar } from './PlayerBar.tsx';
 import { Playlist } from './Playlist.tsx';
@@ -12,6 +11,7 @@ import { Settings } from './Settings.tsx';
 import { SmartPlaylist } from './SmartPlaylist.tsx';
 import { Sync } from './Sync.tsx';
 import { applyTheme } from './theme.ts';
+import { views, type BrowseView } from './views.ts';
 
 import type { LibraryView } from '../preload/bridge.ts';
 import type { ThemePreference } from '@tonic/tokens';

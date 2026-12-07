@@ -1,28 +1,19 @@
 import { expect, test } from 'vitest';
 
-import { browser, views, type BrowseView } from './browse.ts';
+import { browser, views, type BrowseTrack } from './browse.ts';
 
-import type { TrackRow } from '../preload/bridge.ts';
-import type { TrackId } from '@tonic/core';
+type Song = BrowseTrack & { id: number };
+type BrowseView = keyof typeof views;
 
 let nextId = 1;
-const track = (tags: Partial<TrackRow>): TrackRow => ({
-  id: nextId++ as TrackId,
+const track = (tags: Partial<Song>): Song => ({
+  id: nextId++,
   title: `Song ${nextId}`,
   artist: null,
   albumArtist: null,
   album: null,
   trackNo: null,
   discNo: null,
-  genre: null,
-  durationMs: 1000,
-  format: 'flac',
-  root: 'D:\\Music',
-  folder: '',
-  playCount: 0,
-  lastPlayedAt: null,
-  addedAt: 0,
-  size: 0,
   ...tags,
 });
 
@@ -44,12 +35,10 @@ const library = [
     artist: 'Guest',
     albumArtist: 'Various Artists',
     album: 'Blue',
-    genre: 'Jazz',
-    folder: 'VA',
   }),
-  track({ title: 'Loose', genre: 'Jazz' }),
+  track({ title: 'Loose' }),
 ];
-const browse = browser(library);
+const browse = browser(views, library);
 const titles = (view: BrowseView, query = '') =>
   browse(view, query).flatMap((g) => g.tracks.map((t) => t.title));
 
@@ -78,10 +67,6 @@ test('unknown values share one group, listed last', () => {
     'ハナレグミ',
     '不明なアーティスト',
   ]);
-  expect(browse('genres', '').map((g) => g.label)).toEqual([
-    'Jazz',
-    'ジャンルなし',
-  ]);
 });
 
 test('an album is one album artist and lists disc, then track number', () => {
@@ -101,23 +86,8 @@ test('an album is one album artist and lists disc, then track number', () => {
 });
 
 test('search keeps only the groups that still have a match', () => {
-  const groups = browse('folders', 'cover');
-  expect(groups.map((g) => [g.label, g.sub, g.tracks.length])).toEqual([
-    ['VA', 'Music', 1],
-  ]);
-});
-
-test('a folder shows its own name, and where it sits under its music folder', () => {
-  const folders = browser([
-    track({ root: 'E:\\', folder: '' }),
-    track({ root: 'E:\\', folder: 'Live/2024' }),
-    track({ root: 'D:\\Music', folder: 'Live/2024' }),
-    track({ root: '/home/me/Music', folder: '' }),
-  ])('folders', '');
-  expect(folders.map((g) => [g.label, g.sub])).toEqual([
-    ['2024', 'Music\\Live'],
-    ['2024', 'E:\\Live'],
-    ['E:', 'E:\\'],
-    ['Music', '/home/me/Music'],
+  const groups = browse('artists', 'cover');
+  expect(groups.map((g) => [g.label, g.tracks.length])).toEqual([
+    ['Various Artists', 1],
   ]);
 });
