@@ -1,17 +1,23 @@
 import {
   parseHello,
   parsePairResponse,
+  parseTrackList,
   pcHost,
   proofInput,
   type Pairing,
   type PairingOffer,
   type PairRequest,
   type PhoneStorage,
+  type SyncProgress,
+  type SyncTrack,
+  type TrackId,
 } from '@tonic/core/sync';
 import * as Crypto from 'expo-crypto';
 import { Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import { PermissionsAndroid, Platform } from 'react-native';
+
+import { songTotals } from '@/library/songs';
 
 const pairingKey = 'pairing';
 
@@ -38,9 +44,9 @@ const v1 = ({ host, port }: { host: string; port: number }) =>
   `http://${host}:${port}/v1`;
 
 // fetch waits as long as the OS does for an address that no longer answers
-async function request(url: string, init: RequestInit = {}) {
+async function request(url: string, init: RequestInit = {}, timeoutMs = 5000) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(url, { ...init, signal: controller.signal });
   } finally {
@@ -107,22 +113,46 @@ export async function findPc(pairing: Pairing): Promise<Pairing | null> {
   return found;
 }
 
+const bearer = ({ token }: Pairing) => ({ authorization: `Bearer ${token}` });
+
+const post = (pc: Pairing, path: string, body: unknown) =>
+  request(`${v1(pc)}/${path}`, {
+    method: 'POST',
+    headers: { ...bearer(pc), 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+/** Every song chosen on the PC. Throws when the PC does not answer with a list this version reads whole. */
+export async function wantedSongs(pc: Pairing): Promise<SyncTrack[]> {
+  // a large library takes the PC a moment to list
+  const response = await request(
+    `${v1(pc)}/tracks`,
+    { headers: bearer(pc) },
+    30_000,
+  );
+  const list = response.ok ? parseTrackList(await response.json()) : null;
+  if (!list) throw new Error(`no song list: ${response.status}`);
+  return list.tracks;
+}
+
+export const songRequest = (pc: Pairing, id: TrackId) => ({
+  url: `${v1(pc)}/files/${id}`,
+  headers: bearer(pc),
+});
+
+export async function reportProgress(pc: Pairing, progress: SyncProgress) {
+  await post(pc, 'progress', progress);
+}
+
 /** Tells the PC how much room the phone has. A failure is only logged: the pairing works without it. */
 export async function reportStorage(pairing: Pairing) {
   try {
     const body: PhoneStorage = {
       freeBytes: Paths.availableDiskSpace,
       totalBytes: Paths.totalDiskSpace,
-      songBytes: 0,
+      songBytes: (await songTotals()).bytes,
     };
-    const response = await request(`${v1(pairing)}/storage`, {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${pairing.token}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify(body),
-    });
+    const response = await post(pairing, 'storage', body);
     if (!response.ok)
       console.warn(`[sync] storage report refused: ${response.status}`);
   } catch (error) {

@@ -69,6 +69,8 @@ const config: ExpoConfig = {
       monochromeImage: './assets/images/android-icon-monochrome.png',
     },
     predictiveBackGestureEnabled: false,
+    // a restore would bring back the song DB without the song files
+    allowBackup: false,
     // Android 17 asks before an app reaches the PC on the LAN (src/sync/pc.ts requests it)
     permissions: ['android.permission.ACCESS_LOCAL_NETWORK'],
   },
