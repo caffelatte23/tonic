@@ -1,4 +1,5 @@
 import {
+  bytes,
   selectedTracks,
   totalBytes,
   type PlaylistId,
@@ -19,7 +20,6 @@ import { input } from '../../styled-system/recipes';
 import { Checkbox } from '../ui/checkbox.ts';
 import { Input } from '../ui/input.ts';
 import { browser } from './browse.ts';
-import { bytes } from './bytes.ts';
 import { WindowedList } from './WindowedList.tsx';
 
 import type { LibraryView, PairedDevice } from '../preload/bridge.ts';

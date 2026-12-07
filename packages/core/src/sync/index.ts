@@ -1,9 +1,19 @@
 // The PC <-> phone protocol. Every route is under /v1 and needs `Authorization: Bearer <DeviceToken>`,
-// except POST /v1/pair and GET /v1/hello. POST /v1/storage takes the phone's PhoneStorage. Later routes: GET /v1/changes?since=<Seq> (PR-12), GET /v1/files/:trackId (PR-12),
-// POST /v1/plays (PR-17). The phone imports this as @tonic/core/sync, so it must not import the DB schema.
+// except POST /v1/pair and GET /v1/hello.
+//   POST /v1/storage    takes PhoneStorage
+//   GET  /v1/tracks     every song chosen on the PC, as TrackList
+//   GET  /v1/files/:id  the song's file; its sha256 is the listed `hash`
+//   POST /v1/progress   takes SyncProgress
+// Later: POST /v1/plays (PR-17). The phone imports this as @tonic/core/sync, so it must not import the DB schema.
 import * as v from 'valibot';
 
-import { parseOrNull } from '../valid.ts';
+import { audioFormats } from '../model.ts';
+import { parseOrNull, rowId } from '../valid.ts';
+
+import type { ContentHash, TrackId } from '../model.ts';
+
+export { bytes } from '../bytes.ts';
+export type { ContentHash, TrackId } from '../model.ts';
 
 /** One per PC install, a UUID. Tells the phone it reached the PC it paired with, not another one. */
 export type PcId = string & { __brand: 'PcId' };
@@ -17,9 +27,15 @@ const base64url = v.pipe(v.string(), v.regex(/^[\w-]+$/));
 const text = v.pipe(v.string(), v.nonEmpty());
 const digits = v.pipe(v.string(), v.regex(/^\d{1,15}$/), v.transform(Number));
 
-export const pcId = v.pipe(
+const uuid = v.pipe(
   v.string(),
   v.regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+);
+/** A count of bytes or songs. */
+const count = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
+
+export const pcId = v.pipe(
+  uuid,
   v.transform((id) => id as PcId),
 );
 export const isPcId = (value: unknown): value is PcId => v.is(pcId, value);
@@ -124,11 +140,15 @@ export const parsePairResponse = (json: unknown) =>
 /** The PC's answer to GET /v1/hello, or null when it is not one this version speaks. */
 export const parseHello = (json: unknown) => parseOrNull(hello, json);
 
-/** The body of POST /v1/storage, in bytes as the phone reports them: whole and non-negative, free at most total. */
+/**
+ * The body of POST /v1/storage, in bytes as the phone reports them: whole and non-negative, free at most total.
+ * `songBytes` is what Tonic's songs already take on the phone.
+ */
 export const phoneStorage = v.pipe(
   v.object({
-    freeBytes: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
-    totalBytes: v.pipe(v.number(), v.safeInteger(), v.minValue(0)),
+    freeBytes: count,
+    totalBytes: count,
+    songBytes: v.optional(count, 0),
   }),
   v.check(({ freeBytes, totalBytes }) => freeBytes <= totalBytes),
 );
@@ -137,3 +157,57 @@ export type PhoneStorage = v.InferOutput<typeof phoneStorage>;
 /** The body of POST /v1/storage, or null when it is not one. */
 export const parsePhoneStorage = (json: unknown) =>
   parseOrNull(phoneStorage, json);
+
+const tag = v.nullable(v.string());
+const tagNumber = v.nullable(v.number());
+
+/** A song as the phone receives it. `hash` alone decides whether the phone's copy is current: tags are in the file. */
+export const syncTrack = v.object({
+  id: rowId<TrackId>(),
+  hash: v.pipe(
+    v.string(),
+    v.regex(/^[0-9a-f]{64}$/),
+    v.transform((hash) => hash as ContentHash),
+  ),
+  size: count,
+  format: v.picklist(audioFormats),
+  title: v.string(),
+  artist: tag,
+  albumArtist: tag,
+  album: tag,
+  trackNo: tagNumber,
+  discNo: tagNumber,
+  year: tagNumber,
+  genre: tag,
+  durationMs: v.number(),
+});
+export type SyncTrack = v.InferOutput<typeof syncTrack>;
+
+export const trackList = v.object({ tracks: v.array(syncTrack) });
+export type TrackList = v.InferOutput<typeof trackList>;
+
+/** The PC's answer to GET /v1/tracks, or null when anything in it is off. */
+export const parseTrackList = (json: unknown) => parseOrNull(trackList, json);
+
+/**
+ * The chosen songs whose current version the phone does not hold. A song on the phone that is missing from
+ * `wanted` is no reason to touch it.
+ */
+export const toDownload = (
+  wanted: readonly SyncTrack[],
+  have: ReadonlyMap<TrackId, ContentHash>,
+) => wanted.filter(({ id, hash }) => have.get(id) !== hash);
+
+/**
+ * The body of POST /v1/progress. `done`, `total` and `failed` count songs; `bytes` is what was transferred so far,
+ * the song on its way included.
+ */
+export const syncProgress = v.object({
+  run: uuid,
+  state: v.picklist(['running', 'done', 'stopped']),
+  done: count,
+  total: count,
+  failed: count,
+  bytes: count,
+});
+export type SyncProgress = v.InferOutput<typeof syncProgress>;

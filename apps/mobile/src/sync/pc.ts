@@ -113,6 +113,7 @@ export async function reportStorage(pairing: Pairing) {
     const body: PhoneStorage = {
       freeBytes: Paths.availableDiskSpace,
       totalBytes: Paths.totalDiskSpace,
+      songBytes: 0,
     };
     const response = await request(`${v1(pairing)}/storage`, {
       method: 'POST',
