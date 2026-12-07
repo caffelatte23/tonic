@@ -1,12 +1,13 @@
 import { randomInt } from 'node:crypto';
-import { createSocket } from 'node:dgram';
 import { hostname } from 'node:os';
 
 import { createAdaptorServer } from '@hono/node-server';
 import { sValidator } from '@hono/standard-validator';
 import {
+  helloQuery,
   pairingUrl,
   pairRequest,
+  pcHost,
   phoneStorage,
   protocolVersion,
   type Hello,
@@ -16,11 +17,12 @@ import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import QRCode from 'qrcode';
 
+import { addressFacing, answerName } from './mdns.ts';
 import { openPairing, type Pairing } from './pairing.ts';
 
 import type { AddressInfo } from 'node:net';
 
-/** The phone's side of the PC: POST /v1/pair is the only route that works without a device token. */
+/** The phone's side of the PC: only POST /v1/pair and GET /v1/hello work without a device token. */
 export function syncApp(
   pairing: Pairing,
   pcName: string,
@@ -52,7 +54,14 @@ export function syncApp(
     },
   );
 
-  // registered after /v1/pair, which answers first; everything else, unknown paths included, needs a token
+  app.get('/v1/hello', sValidator('query', helloQuery), (c) =>
+    c.json({
+      protocol: protocolVersion,
+      proofs: pairing.proofs(c.req.valid('query').nonce),
+    } satisfies Hello),
+  );
+
+  // registered after /v1/pair and /v1/hello, which answer first; everything else, unknown paths included, needs a token
   const tokenOf = (authorization = '') =>
     authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
   app.use(async (c, next) => {
@@ -61,14 +70,6 @@ export function syncApp(
     }
     await next();
   });
-
-  app.get('/v1/hello', (c) =>
-    c.json({
-      pcId: pairing.pcId,
-      pcName,
-      protocol: protocolVersion,
-    } satisfies Hello),
-  );
 
   app.post(
     '/v1/storage',
@@ -107,16 +108,6 @@ function listen(app: Hono, port: number) {
   });
 }
 
-/** The address of the interface the default route uses, which is the one the phone's Wi-Fi shares. */
-function lanAddress() {
-  const socket = createSocket('udp4');
-  return new Promise<string>((resolve, reject) => {
-    socket.once('error', reject);
-    // connecting a UDP socket sends nothing; the OS only picks the outgoing interface
-    socket.connect(53, '8.8.8.8', () => resolve(socket.address().address));
-  }).finally(() => socket.close());
-}
-
 /** Starts the server on the port this PC always uses; a port taken since then gets a new one, and phones pair again. */
 export async function startSync(
   file: string,
@@ -132,6 +123,7 @@ export async function startSync(
     pairing.port() ?? randomInt(20000, 49152),
   ).catch(() => listen(app, 0));
   if (port !== pairing.port()) pairing.setPort(port);
+  answerName(pcHost(pairing.pcId));
 
   return {
     devices: pairing.devices,
@@ -140,7 +132,8 @@ export async function startSync(
       const url = pairingUrl({
         v: protocolVersion,
         pcId: pairing.pcId,
-        host: await lanAddress(),
+        // an address outside picks the default route's interface, which is the one the phone's Wi-Fi shares
+        host: await addressFacing('8.8.8.8'),
         port,
         code,
         expiresAt,

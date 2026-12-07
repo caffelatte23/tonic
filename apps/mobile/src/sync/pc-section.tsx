@@ -76,10 +76,11 @@ function LinkStatus({
       return (
         <>
           {note(
-            `PC（${link.pcName}）が見つかりません。IPアドレスが変わった可能性があります。PCで新しいQRコードを表示して、ペアリングし直してください。`,
+            `PC（${link.pcName}）が見つかりません。PCで Tonic が開いているか、同じWi-Fiにつながっているか確かめてください。`,
             colors.danger,
           )}
-          <Button label='ペアリングし直す' onPress={onScan} />
+          <Button label='もう一度試す' onPress={onRetry} />
+          <Button kind='secondary' label='ペアリングし直す' onPress={onScan} />
         </>
       );
     case 'no-permission':

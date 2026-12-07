@@ -1,5 +1,5 @@
 // The PC <-> phone protocol. Every route is under /v1 and needs `Authorization: Bearer <DeviceToken>`,
-// except POST /v1/pair. POST /v1/storage takes the phone's PhoneStorage. Later routes: GET /v1/changes?since=<Seq> (PR-12), GET /v1/files/:trackId (PR-12),
+// except POST /v1/pair and GET /v1/hello. POST /v1/storage takes the phone's PhoneStorage. Later routes: GET /v1/changes?since=<Seq> (PR-12), GET /v1/files/:trackId (PR-12),
 // POST /v1/plays (PR-17). The phone imports this as @tonic/core/sync, so it must not import the DB schema.
 import * as v from 'valibot';
 
@@ -23,6 +23,9 @@ export const pcId = v.pipe(
   v.transform((id) => id as PcId),
 );
 export const isPcId = (value: unknown): value is PcId => v.is(pcId, value);
+
+/** The name the PC answers to over mDNS, so the phone finds it after its IP address changed. */
+export const pcHost = (id: PcId) => `tonic-${id}.local`;
 
 /**
  * What the QR code holds, as a `tonic://pair?…` URL so a plain camera app opens Tonic too. The schema reads
@@ -73,11 +76,22 @@ export const pairResponse = v.object({
 });
 export type PairResponse = v.InferOutput<typeof pairResponse>;
 
-export const hello = v.object({
-  pcId,
-  pcName: text,
-  protocol: v.literal(protocolVersion),
+/** GET /v1/hello?nonce=…: a fresh random value, so an old answer cannot be played back. */
+export const helloQuery = v.object({
+  nonce: v.pipe(v.string(), v.regex(/^[\w-]{16,64}$/)),
 });
+
+/**
+ * How the phone knows its PC before it sends the token: any machine can take the PC's address or mDNS name, but
+ * only the PC holds the token's hash. One proof per paired phone, the sha256 (hex) of `proofInput`.
+ */
+export const hello = v.object({
+  protocol: v.literal(protocolVersion),
+  proofs: v.array(v.string()),
+});
+/** `tokenHash` is the token's sha256 in hex. */
+export const proofInput = (nonce: string, tokenHash: string) =>
+  `${nonce}.${tokenHash}`;
 export type Hello = v.InferOutput<typeof hello>;
 
 // every value is URL-safe by construction, so neither side encodes or decodes

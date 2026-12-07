@@ -1,10 +1,12 @@
-import { afterEach, expect, test, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 
-import { reportStorage } from '@/sync/pc';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+
+import { findPc, reportStorage } from '@/sync/pc';
 
 import type { DeviceToken, Pairing, PcId } from '@tonic/core/sync';
 
-// the native modules pc.ts reaches for; only the storage numbers matter here
+// the native modules pc.ts reaches for
 vi.mock('react-native', () => ({}));
 vi.mock('expo-secure-store', () => ({}));
 vi.mock('expo-file-system', () => ({
@@ -14,11 +16,20 @@ vi.mock('expo-file-system', () => ({
   },
 }));
 
+vi.mock('expo-crypto', () => ({
+  CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+  digestStringAsync: async (_: string, text: string) => sha256(text),
+  randomUUID: () => crypto.randomUUID(),
+}));
+
+const sha256 = (text: string) =>
+  createHash('sha256').update(text).digest('hex');
+
 const pairing: Pairing = {
   pcId: '0b7e2c4a-1f3d-4e5f-8a9b-0c1d2e3f4a5b' as PcId,
   host: '192.168.150.102',
   port: 41234,
-  token: 'abc' as DeviceToken,
+  token: 'phone-token' as DeviceToken,
   pcName: 'DESK',
 };
 
@@ -37,7 +48,7 @@ test('posts the free and total bytes with the token', async () => {
   const [url, init = {}] = post.mock.calls[0]!;
   expect(url).toBe('http://192.168.150.102:41234/v1/storage');
   expect(init.method).toBe('POST');
-  expect(init.headers).toMatchObject({ authorization: 'Bearer abc' });
+  expect(init.headers).toMatchObject({ authorization: 'Bearer phone-token' });
   expect(JSON.parse(init.body as string)).toEqual({
     freeBytes: 44_258_000_000,
     totalBytes: 110_000_000_000,
@@ -59,4 +70,46 @@ test('a PC that cannot be reached or refuses is only logged', async () => {
   );
   await expect(reportStorage(pairing)).resolves.toBeUndefined();
   expect(warn).toHaveBeenCalledTimes(2);
+});
+
+describe('findPc', () => {
+  const name = 'tonic-0b7e2c4a-1f3d-4e5f-8a9b-0c1d2e3f4a5b.local';
+  /** A LAN where each host answers hello as a PC that gave a phone that token; other hosts do not answer. */
+  const lan = (tokens: Record<string, string>) => {
+    const get = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      const token = tokens[url.hostname];
+      if (!token) throw new TypeError('Network request failed');
+      const proof = sha256(`${url.searchParams.get('nonce')}.${sha256(token)}`);
+      return Response.json({ protocol: 1, proofs: ['other phone', proof] });
+    });
+    vi.stubGlobal('fetch', get);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    return get;
+  };
+
+  test('finds the PC at the address it paired at, without mDNS', async () => {
+    lan({ [pairing.host]: pairing.token });
+    expect(await findPc(pairing)).toEqual(pairing);
+  });
+
+  test('finds the PC by its name after its IP changed', async () => {
+    lan({ [name]: pairing.token });
+    expect(await findPc(pairing)).toEqual({ ...pairing, host: name });
+  });
+
+  test('passes over another PC that took the old address', async () => {
+    lan({ [pairing.host]: 'another', [name]: pairing.token });
+    expect((await findPc(pairing))?.host).toBe(name);
+  });
+
+  test('finds nothing when only other PCs answer, and never shows them the token', async () => {
+    const get = lan({ [pairing.host]: 'another', [name]: 'another' });
+    expect(await findPc(pairing)).toBeNull();
+    expect(get).toHaveBeenCalledTimes(2);
+    for (const [url, init] of get.mock.calls) {
+      expect(String(url)).not.toContain(pairing.token);
+      expect(init?.headers).toBeUndefined();
+    }
+  });
 });

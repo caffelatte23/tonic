@@ -1,10 +1,12 @@
+import { createSocket } from 'node:dgram';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { parsePairingOffer, type PairResponse } from '@tonic/core/sync';
+import { parsePairingOffer, pcHost, type PairResponse } from '@tonic/core/sync';
 import { themes, type ThemeName } from '@tonic/tokens';
+import multicastDns from 'multicast-dns';
 import {
   _electron,
   type ElectronApplication,
@@ -164,10 +166,33 @@ test('a phone pairs through the QR code, and stays paired after a restart', asyn
   page = await launch();
   await openSettings(page);
   await page.getByText('ペアリング済み：e2e phone').waitFor();
-  const hello = (authorization: string) =>
-    fetch(`${base}/hello`, { headers: { authorization } }).then(
-      (r) => r.status,
-    );
-  await expect.poll(() => hello(`Bearer ${token}`)).toBe(200);
-  expect(await hello('Bearer wrong')).toBe(401);
+  const report = (authorization: string) =>
+    fetch(`${base}/storage`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization },
+      body: JSON.stringify({ freeBytes: 1, totalBytes: 2 }),
+    }).then((r) => r.status);
+  await expect.poll(() => report(`Bearer ${token}`)).toBe(204);
+  expect(await report('Bearer wrong')).toBe(401);
+
+  // looks the PC up as Android does: from a port of its own, where the answer has to come back
+  const lookup = multicastDns({
+    socket: createSocket('udp4'),
+    port: 0,
+    multicast: false,
+  });
+  const answers: string[] = [];
+  lookup.on('response', (response) => {
+    for (const a of response.answers) if (a.type === 'A') answers.push(a.data);
+  });
+  await expect
+    .poll(() => {
+      lookup.query(
+        { id: 7, questions: [{ name: pcHost(offer.pcId), type: 'A' }] },
+        { address: '224.0.0.251', port: 5353 },
+      );
+      return answers[0];
+    })
+    .toBe(offer.host);
+  lookup.destroy();
 });

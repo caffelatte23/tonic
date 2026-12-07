@@ -1,11 +1,14 @@
 import {
   parseHello,
   parsePairResponse,
+  pcHost,
+  proofInput,
   type Pairing,
   type PairingOffer,
   type PairRequest,
   type PhoneStorage,
 } from '@tonic/core/sync';
+import * as Crypto from 'expo-crypto';
 import { Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import { PermissionsAndroid, Platform } from 'react-native';
@@ -69,21 +72,39 @@ export async function pair(offer: PairingOffer): Promise<Pairing | null> {
   return pairing;
 }
 
-/** Whether the paired PC still answers at its address, as itself and accepting this phone's token. */
-export async function hello(pairing: Pairing) {
+const sha256 = (text: string) =>
+  Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, text);
+
+/** Whether the paired PC is what answers at `pairing`'s address. Does not send the token. */
+async function isPc(pairing: Pairing) {
+  const nonce = Crypto.randomUUID();
+  const response = await request(`${v1(pairing)}/hello?nonce=${nonce}`);
+  const answer = response.ok ? parseHello(await response.json()) : null;
+  const proof = await sha256(proofInput(nonce, await sha256(pairing.token)));
+  return answer?.proofs.includes(proof) ?? false;
+}
+
+/**
+ * The pairing at the address where the PC answers now, or null. Asks at the address it paired at and at its mDNS
+ * name at once: the address goes stale when the PC's IP changes, and some networks drop mDNS.
+ */
+export async function findPc(pairing: Pairing): Promise<Pairing | null> {
   const started = performance.now();
+  let found: Pairing | null = null;
   try {
-    const response = await request(`${v1(pairing)}/hello`, {
-      headers: { authorization: `Bearer ${pairing.token}` },
-    });
-    const answer = response.ok ? parseHello(await response.json()) : null;
-    return answer?.pcId === pairing.pcId;
-  } catch {
-    return false;
-  } finally {
-    // shows in logcat (ReactNativeJS), release builds included
-    console.log(`[sync] hello ${Math.round(performance.now() - started)} ms`);
-  }
+    found = await Promise.any(
+      [pairing.host, pcHost(pairing.pcId)].map(async (host) => {
+        const there = { ...pairing, host };
+        if (!(await isPc(there))) throw new Error('not the paired PC');
+        return there;
+      }),
+    );
+  } catch {}
+  // shows in logcat (ReactNativeJS), release builds included
+  console.log(
+    `[sync] PC ${found ? `at ${found.host}` : 'not found'} ${Math.round(performance.now() - started)} ms`,
+  );
+  return found;
 }
 
 /** Tells the PC how much room the phone has. A failure is only logged: the pairing works without it. */

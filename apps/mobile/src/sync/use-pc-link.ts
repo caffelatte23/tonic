@@ -4,7 +4,7 @@ import { useCallback, useRef, useState } from 'react';
 
 import {
   allowLocalNetwork,
-  hello,
+  findPc,
   loadPairing,
   pair,
   reportStorage,
@@ -15,7 +15,7 @@ export type PcLink =
   | { status: 'unpaired' }
   | { status: 'connecting' }
   | { status: 'paired'; pcName: string }
-  /** Paired, but the PC did not answer at its address, or another PC did. */
+  /** Paired, but the PC did not answer, or another PC did. */
   | { status: 'lost'; pcName: string }
   | { status: 'no-permission' }
   | { status: 'failed'; message: string };
@@ -41,9 +41,9 @@ export function usePcLink() {
     if (!pairing) return set({ status: 'unpaired' });
     if (!(await allowLocalNetwork())) return set({ status: 'no-permission' });
     const { pcName } = pairing;
-    const found = await hello(pairing);
+    const found = await findPc(pairing);
     set({ status: found ? 'paired' : 'lost', pcName });
-    if (found) void reportStorage(pairing);
+    if (found) void reportStorage(found);
   }, []);
 
   useFocusEffect(

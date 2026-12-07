@@ -10,6 +10,7 @@ import { parseOrNull } from '@tonic/core';
 import {
   pcId,
   phoneStorage,
+  proofInput,
   type DeviceToken,
   type PcId,
   type PhoneStorage,
@@ -131,6 +132,12 @@ export function openPairing(file: string) {
 
     /** Whether `token` belongs to a paired phone. */
     authenticate: (token: string) => deviceOf(token) !== undefined,
+
+    /** Shows each paired phone that this is its PC, without the token itself. */
+    proofs: (nonce: string) =>
+      state.devices.map(({ tokenHash }) =>
+        sha256(proofInput(nonce, tokenHash)).toString('hex'),
+      ),
 
     /** Keeps the storage the phone with `token` reported, stamped with when the PC heard it. */
     reportStorage(token: string, storage: PhoneStorage) {

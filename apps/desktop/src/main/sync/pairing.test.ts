@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -113,15 +114,11 @@ describe('the server', () => {
         headers: json,
         body: typeof body === 'string' ? body : JSON.stringify(body),
       });
-    const hello = (authorization?: string) =>
-      app.request('/v1/hello', {
-        headers: authorization ? { authorization } : {},
-      });
-    return { pairing, onPaired, app, pair, hello };
+    return { pairing, onPaired, app, pair };
   };
 
-  test('answers hello only with a paired token', async () => {
-    const { pairing, onPaired, pair, hello } = setup();
+  test('proves itself in hello to the phone it paired, anew for each nonce', async () => {
+    const { pairing, onPaired, app, pair } = setup();
     const response = await pair({
       code: pairing.issueCode().code,
       deviceName: 'XQ-FS44',
@@ -131,12 +128,18 @@ describe('the server', () => {
     expect({ pcId, pcName }).toEqual({ pcId: pairing.pcId, pcName: 'DESK' });
     expect(onPaired).toHaveBeenCalledOnce();
 
-    expect((await hello()).status).toBe(401);
-    expect((await hello(`Bearer ${token}x`)).status).toBe(401);
-    expect((await hello(token)).status).toBe(401);
-    const ok = await hello(`Bearer ${token}`);
-    expect(ok.status).toBe(200);
-    expect(await ok.json()).toEqual({ pcId, pcName: 'DESK', protocol: 1 });
+    const sha256 = (text: string) =>
+      createHash('sha256').update(text).digest('hex');
+    for (const nonce of ['nonce-0000000001', 'nonce-0000000002']) {
+      const ok = await app.request(`/v1/hello?nonce=${nonce}`);
+      expect(ok.status).toBe(200);
+      expect(await ok.json()).toEqual({
+        protocol: 1,
+        proofs: [sha256(`${nonce}.${sha256(token)}`)],
+      });
+    }
+    expect((await app.request('/v1/hello')).status).toBe(400);
+    expect((await app.request('/v1/hello?nonce=short')).status).toBe(400);
   });
 
   test('turns away a wrong code and a broken body', async () => {
