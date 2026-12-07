@@ -1,19 +1,23 @@
 import { memo, type ReactElement, type Ref } from 'react';
 import {
   FlatList,
+  Keyboard,
   Pressable,
   Text,
   useWindowDimensions,
   View,
 } from 'react-native';
 
+import { queueFrom, type Line } from '@/library/browse';
+import { player } from '@/player/use-player';
 import { useAppTheme } from '@/theme/app-theme';
-
-import type { Line } from '@/library/browse';
 
 const keyOf = ({ type, key }: Line) => `${type}:${key}`;
 
-/** Songs, groups and headings, edge to edge. Every line is as tall, so a long list is laid out without measuring. */
+/**
+ * Songs, groups and headings, edge to edge. A song plays the list from there.
+ * Every line is as tall, so a long list is laid out without measuring.
+ */
 export function LineList({
   lines,
   header,
@@ -30,8 +34,18 @@ export function LineList({
   // the text grows with the phone's font size setting, and the line with it
   const { fontScale } = useWindowDimensions();
   const height = Math.round(theme.sizes.rowPhone * Math.max(1, fontScale));
+  const onPlay = (key: string) => {
+    // the keyboard of the search would cover the player bar
+    Keyboard.dismiss();
+    const { queue, index } = queueFrom(lines, key);
+    void player.play(queue, index);
+  };
   const renderLine = ({ item }: { item: Line }) => (
-    <LineRow line={item} height={height} onOpen={onOpen} />
+    <LineRow
+      line={item}
+      height={height}
+      onPress={item.type === 'song' ? onPlay : onOpen}
+    />
   );
   return (
     <FlatList
@@ -55,11 +69,11 @@ export function LineList({
 const LineRow = memo(function LineRow({
   line,
   height,
-  onOpen,
+  onPress,
 }: {
   line: Line;
   height: number;
-  onOpen?: (key: string) => void;
+  onPress?: (key: string) => void;
 }) {
   const { theme } = useAppTheme();
   const { colors, space } = theme;
@@ -103,28 +117,21 @@ const LineRow = memo(function LineRow({
     </View>
   );
 
-  if (line.type === 'group')
-    return (
-      <Pressable
-        accessibilityRole='button'
-        onPress={() => onOpen?.(line.key)}
-        android_ripple={{ color: colors.selected }}
-        style={row}
-      >
-        {texts}
-      </Pressable>
-    );
-
   const data = [theme.text.data, { color: colors.textSub }];
   return (
-    <View accessible style={row}>
-      {line.no !== undefined && (
+    <Pressable
+      accessibilityRole='button'
+      onPress={() => onPress?.(line.key)}
+      android_ripple={{ color: colors.selected }}
+      style={row}
+    >
+      {line.type === 'song' && line.no !== undefined && (
         <Text style={[data, { minWidth: space[6], textAlign: 'right' }]}>
           {line.no}
         </Text>
       )}
       {texts}
-      <Text style={data}>{line.time}</Text>
-    </View>
+      {line.type === 'song' && <Text style={data}>{line.time}</Text>}
+    </Pressable>
   );
 });

@@ -22,6 +22,7 @@ export type Line =
   | {
       type: 'song';
       key: string;
+      track: SyncTrack;
       /** Its place in the album; absent where the list is not one album. */
       no?: string;
       title: string;
@@ -45,6 +46,7 @@ function artistText(group: SongGroup) {
 const songLine = (track: SyncTrack, sub: string | null, no?: string): Line => ({
   type: 'song',
   key: String(track.id),
+  track,
   no,
   title: track.title,
   sub: sub ?? '',
@@ -85,6 +87,14 @@ export function matching(
     ),
   );
   return lines.filter(({ key }) => found.has(key));
+}
+
+/** What a tap on a song's line plays: the songs of the whole list as it is shown, from that one. */
+export function queueFrom(lines: Line[], key: string) {
+  const queue = lines.flatMap((line) =>
+    line.type === 'song' ? [line.track] : [],
+  );
+  return { queue, index: queue.findIndex(({ id }) => String(id) === key) };
 }
 
 /** What an artist's or an album's screen says above its songs. */
