@@ -52,7 +52,10 @@ function scriptRank(text: string) {
   return 0;
 }
 
-/** Japanese order. The rank comes first because Android's collator puts Latin after kanji and the PC's before kana. */
+/**
+ * Japanese order. The rank comes first because Android's collator puts Latin after kanji and the PC's before kana.
+ * shortcut: only the first character is ranked, so "ハナEcho" and "ハナレ" can still swap; rank every character if that shows.
+ */
 export const compareText = (a: string, b: string) =>
   scriptRank(a) - scriptRank(b) || collator.compare(a, b);
 
