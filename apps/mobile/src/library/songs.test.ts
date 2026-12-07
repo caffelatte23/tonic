@@ -12,13 +12,7 @@ import { Paths } from 'expo-file-system';
 import { afterAll, expect, test, vi } from 'vitest';
 
 import { hasFile, keepOnly } from '@/library/files';
-import {
-  allSongs,
-  removeSongs,
-  saveSong,
-  songTotals,
-  storedSongs,
-} from '@/library/songs';
+import { allSongs, removeSongs, saveSong, songTotals } from '@/library/songs';
 import { runSync } from '@/sync/run';
 
 import type {
@@ -134,16 +128,13 @@ test('a song reads back as the PC listed it, and a new version replaces the old 
   await saveSong(song(7, 'a', 3_000_000_000), pcId);
   await saveSong({ ...song(1, 'b', 250), album: null }, pcId);
   expect(await allSongs()).toEqual([
-    { ...song(1, 'b', 250), album: null },
-    song(7, 'a', 3_000_000_000),
-  ]);
-  expect(await songTotals()).toEqual({ count: 2, bytes: 3_000_000_250 });
-  expect(await storedSongs()).toMatchObject([{ pcId }, { pcId }]);
-  await removeSongs([1 as TrackId]);
-  await removeSongs([1 as TrackId]);
-  expect(await storedSongs()).toEqual([
+    { ...song(1, 'b', 250), album: null, pcId },
     { ...song(7, 'a', 3_000_000_000), pcId },
   ]);
+  expect(await songTotals()).toEqual({ count: 2, bytes: 3_000_000_250 });
+  await removeSongs([1 as TrackId]);
+  await removeSongs([1 as TrackId]);
+  expect(await allSongs()).toEqual([{ ...song(7, 'a', 3_000_000_000), pcId }]);
   expect(await songTotals()).toEqual({ count: 1, bytes: 3_000_000_000 });
 });
 
@@ -187,7 +178,7 @@ test('removes 500 songs from SQLite and their files in under ten seconds on the 
       hashPart: unexpectedDownload,
       finishPart: unexpectedDownload,
       keepOnly,
-      storedSongs,
+      allSongs,
       saveSong,
       removeSongs,
     },
@@ -195,7 +186,7 @@ test('removes 500 songs from SQLite and their files in under ten seconds on the 
   );
   const elapsed = performance.now() - start;
   expect(result).toMatchObject({ status: 'done', total: 0, failed: 0 });
-  expect(await allSongs()).toEqual([selected]);
+  expect(await allSongs()).toEqual([{ ...selected, pcId }]);
   expect(readdirSync(directory)).toEqual([name(selected)]);
   expect(elapsed).toBeLessThan(10_000);
   console.info(

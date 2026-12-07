@@ -152,7 +152,7 @@ function phone(
         for (const name of files.keys())
           if (!names.has(name)) files.delete(name);
       },
-      storedSongs: () =>
+      allSongs: () =>
         step(() =>
           [...rows.values()].map((track) => ({
             ...track,
