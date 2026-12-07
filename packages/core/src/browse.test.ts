@@ -1,6 +1,7 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
-import { browser, views, type BrowseTrack } from './browse.ts';
+import { browser, compareText, views, type BrowseTrack } from './browse.ts';
+import { collator } from './smart.ts';
 
 type Song = BrowseTrack & { id: number };
 type BrowseView = keyof typeof views;
@@ -90,4 +91,38 @@ test('search keeps only the groups that still have a match', () => {
   expect(groups.map((g) => [g.label, g.tracks.length])).toEqual([
     ['Various Artists', 1],
   ]);
+});
+
+test('text sorts Latin, kana, kanji, other scripts, whatever order the device gives them', () => {
+  const inOrder = [
+    '・点',
+    '「序」',
+    '2 Hearts',
+    '10 Years',
+    'ＡＢＣ',
+    'artist',
+    'Éclair',
+    'Zoo',
+    'さくら',
+    'ハナレ',
+    'ﾋｶﾘ',
+    '雨',
+    '東京',
+    'Мир',
+    '사랑',
+  ];
+  expect([...inOrder].reverse().sort(compareText)).toEqual(inOrder);
+  // the PC's own collator already gives this order, so the rank changes nothing there
+  expect([...inOrder].reverse().sort(collator.compare)).toEqual(inOrder);
+
+  // Android's: Latin after everything else
+  const latinLast = vi
+    .spyOn(Intl.Collator.prototype, 'compare', 'get')
+    .mockReturnValue((a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0));
+  expect(['東京', 'Zoo', 'さくら'].sort(compareText)).toEqual([
+    'Zoo',
+    'さくら',
+    '東京',
+  ]);
+  latinLast.mockRestore();
 });
