@@ -16,6 +16,9 @@ vi.mock('expo-file-system', () => ({
   },
 }));
 
+vi.mock('@/library/songs', () => ({
+  songTotals: async () => ({ count: 100, bytes: 3_000_000_000 }),
+}));
 vi.mock('expo-crypto', () => ({
   CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
   digestStringAsync: async (_: string, text: string) => sha256(text),
@@ -52,7 +55,7 @@ test('posts the free and total bytes with the token', async () => {
   expect(JSON.parse(init.body as string)).toEqual({
     freeBytes: 44_258_000_000,
     totalBytes: 110_000_000_000,
-    songBytes: 0,
+    songBytes: 3_000_000_000,
   });
 });
 
