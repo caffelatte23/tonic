@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
 import { allSongs } from '@/library/songs';
 import { LibraryContext, type Songs } from '@/library/use-library';
+import { player } from '@/player/use-player';
 import { useSync } from '@/sync/use-sync';
 
 import type { BrowseView } from '@/library/browse';
@@ -18,6 +19,7 @@ async function readSongs(): Promise<Songs> {
   const tracks = await allSongs();
   const count = tracks.length;
   logSince(started, `${count} songs read`);
+  player.refresh(tracks);
 
   started = performance.now();
   const find = browser(views, tracks);

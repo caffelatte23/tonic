@@ -9,6 +9,7 @@ import {
   groupLines,
   matching,
   openedGroup,
+  queueFrom,
   viewLines,
   type BrowseView,
   type GroupView,
@@ -118,6 +119,26 @@ test('the songs without an album are one list, with no numbers', () => {
     [undefined, 'Nameless', '', '3:05'],
     [undefined, 'Single', 'Aoi', '3:05'],
   ]);
+});
+
+test('a tap on a song plays the list it is in, in the order shown, from that song', () => {
+  const tap = (lines: Line[], title: string) => {
+    const line = lines.find((each) => each.title === title)!;
+    const { queue, index } = queueFrom(lines, line.key);
+    return [queue.map((track) => track.title).join(' '), queue[index]?.title];
+  };
+  const shown = matching(viewLines(find, 'songs'), find, 'songs', '');
+  expect(tap(shown, 'Early')).toEqual([
+    'A B D2 Early Nameless Single',
+    'Early',
+  ]);
+  const searching = matching(viewLines(find, 'songs'), find, 'songs', 'best');
+  expect(tap(searching, 'B')).toEqual(['A B D2', 'B']);
+
+  const artist = groupLines('artists', open('artists', 'Aoi'));
+  expect(tap(artist, 'A')).toEqual(['Early A B D2 Single', 'A']);
+  const album = groupLines('albums', open('albums', 'Best'));
+  expect(tap(album, 'D2')).toEqual(['A B D2', 'D2']);
 });
 
 /** The parameters a screen gets: expo-router's own way there, and the extra decoding in useLocalSearchParams. */
