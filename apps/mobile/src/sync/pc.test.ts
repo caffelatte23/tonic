@@ -52,6 +52,7 @@ test('posts the free and total bytes with the token', async () => {
   expect(JSON.parse(init.body as string)).toEqual({
     freeBytes: 44_258_000_000,
     totalBytes: 110_000_000_000,
+    songBytes: 0,
   });
 });
 

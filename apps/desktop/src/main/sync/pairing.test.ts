@@ -162,7 +162,11 @@ describe('the server', () => {
 });
 
 describe('POST /v1/storage', () => {
-  const storage = { freeBytes: 44_258_000_000, totalBytes: 128_000_000_000 };
+  const storage = {
+    freeBytes: 44_258_000_000,
+    totalBytes: 128_000_000_000,
+    songBytes: 3_000_000_000,
+  };
 
   test('needs a paired token', async () => {
     const { pairing, onStorage, report } = setupStorage();

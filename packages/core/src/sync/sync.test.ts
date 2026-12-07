@@ -1,3 +1,4 @@
+import * as v from 'valibot';
 import { describe, expect, test } from 'vitest';
 
 import {
@@ -6,8 +7,14 @@ import {
   parsePairingOffer,
   parsePairResponse,
   parsePhoneStorage,
+  parseTrackList,
+  syncProgress,
+  toDownload,
+  type ContentHash,
   type PairingOffer,
   type PcId,
+  type SyncTrack,
+  type TrackId,
 } from './index.ts';
 
 const now = 1_800_000_000_000;
@@ -82,11 +89,19 @@ describe('responses from the PC', () => {
 
 describe('parsePhoneStorage', () => {
   test('reads the byte counts the phone sends', () => {
-    const storage = { freeBytes: 44_258_000_000, totalBytes: 128_000_000_000 };
+    const storage = {
+      freeBytes: 44_258_000_000,
+      totalBytes: 128_000_000_000,
+      songBytes: 3_000_000_000,
+    };
     expect(parsePhoneStorage(storage)).toEqual(storage);
+  });
+
+  test('a phone that says nothing about its songs has none', () => {
     expect(parsePhoneStorage({ freeBytes: 0, totalBytes: 0 })).toEqual({
       freeBytes: 0,
       totalBytes: 0,
+      songBytes: 0,
     });
   });
 
@@ -100,7 +115,99 @@ describe('parsePhoneStorage', () => {
     { freeBytes: '1', totalBytes: 10 },
     { freeBytes: 11, totalBytes: 10 },
     { freeBytes: 1, totalBytes: 2 ** 60 },
+    { freeBytes: 1, totalBytes: 10, songBytes: -1 },
   ])('rejects %j', (value) => {
     expect(parsePhoneStorage(value)).toBeNull();
+  });
+});
+
+const song = (id: number, version = 'a'): SyncTrack => ({
+  id: id as TrackId,
+  hash: version.repeat(64) as ContentHash,
+  size: 8_200_000,
+  format: 'flac',
+  title: `Song ${id}`,
+  artist: 'Aoi Hoshino',
+  albumArtist: null,
+  album: 'Album 1',
+  trackNo: 1,
+  discNo: null,
+  year: 2020,
+  genre: null,
+  durationMs: 180_000,
+});
+
+describe('toDownload', () => {
+  const holds = (...songs: SyncTrack[]) =>
+    new Map(songs.map(({ id, hash }) => [id, hash]));
+
+  test('the first sync takes every song', () => {
+    expect(toDownload([song(1), song(2)], holds())).toEqual([song(1), song(2)]);
+  });
+
+  test('nothing when the phone holds every song', () => {
+    expect(toDownload([song(1), song(2)], holds(song(1), song(2)))).toEqual([]);
+  });
+
+  test('only the song whose file changed', () => {
+    expect(
+      toDownload([song(1), song(2, 'b')], holds(song(1), song(2))),
+    ).toEqual([song(2, 'b')]);
+  });
+
+  test('a song the phone holds and the list does not changes nothing', () => {
+    expect(toDownload([song(1)], holds(song(1), song(2)))).toEqual([]);
+    expect(toDownload([], holds(song(1), song(2)))).toEqual([]);
+  });
+});
+
+describe('parseTrackList', () => {
+  test('reads the songs the PC lists', () => {
+    const list = { tracks: [song(1), song(2, 'b')] };
+    expect(parseTrackList(list)).toEqual(list);
+    expect(parseTrackList({ tracks: [] })).toEqual({ tracks: [] });
+  });
+
+  test.each([
+    ['not an object', null],
+    ['no list', {}],
+    ['id 0', { tracks: [{ ...song(1), id: 0 }] }],
+    ['a short hash', { tracks: [{ ...song(1), hash: 'abc' }] }],
+    [
+      'a hash with a path',
+      { tracks: [{ ...song(1), hash: '../'.repeat(22) }] },
+    ],
+    ['a negative size', { tracks: [{ ...song(1), size: -1 }] }],
+    ['an unknown format', { tracks: [{ ...song(1), format: 'exe' }] }],
+    ['no title', { tracks: [{ ...song(1), title: null }] }],
+    ['one bad song of two', { tracks: [song(1), { ...song(2), id: 'x' }] }],
+  ])('rejects %s', (_, json) => {
+    expect(parseTrackList(json)).toBeNull();
+  });
+});
+
+describe('syncProgress', () => {
+  const progress = {
+    run: '0b7e2c4a-1f3d-4e5f-8a9b-0c1d2e3f4a5b',
+    state: 'running',
+    done: 12,
+    total: 50,
+    failed: 0,
+    bytes: 84_100_000,
+  };
+
+  test('takes the counts of a run', () => {
+    expect(v.is(syncProgress, progress)).toBe(true);
+  });
+
+  test.each([
+    { run: 'x' },
+    { state: 'paused' },
+    { done: -1 },
+    { total: 1.5 },
+    { bytes: '1' },
+    { failed: undefined },
+  ])('rejects %j', (change) => {
+    expect(v.is(syncProgress, { ...progress, ...change })).toBe(false);
   });
 });

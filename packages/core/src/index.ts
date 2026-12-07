@@ -6,3 +6,4 @@ export * from './listen.ts';
 export * from './smart.ts';
 export * from './selection.ts';
 export * from './valid.ts';
+export * from './bytes.ts';
