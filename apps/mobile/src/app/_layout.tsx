@@ -62,7 +62,7 @@ export default function RootLayout() {
             selected: { ...tabLabel, color: colors.text },
           }}
         >
-          <NativeTabs.Trigger name='index'>
+          <NativeTabs.Trigger name='(library)'>
             <NativeTabs.Trigger.Icon md='library_music' />
             <NativeTabs.Trigger.Label>ライブラリ</NativeTabs.Trigger.Label>
           </NativeTabs.Trigger>

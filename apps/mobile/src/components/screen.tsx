@@ -1,16 +1,18 @@
-import { Text } from 'react-native';
+import { Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppTheme } from '@/theme/app-theme';
 
 import type { ReactNode } from 'react';
 
-/** A tab screen: themed background below the status bar, with the screen title. */
+/** A tab screen: themed background below the status bar, with the screen title and an action to its right. */
 export function Screen({
   title,
+  action,
   children,
 }: {
   title: string;
+  action?: ReactNode;
   children: ReactNode;
 }) {
   const { theme } = useAppTheme();
@@ -25,12 +27,21 @@ export function Screen({
         backgroundColor: theme.colors.bg,
       }}
     >
-      <Text
-        accessibilityRole='header'
-        style={[theme.text.title, { color: theme.colors.text }]}
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: theme.space[3],
+        }}
       >
-        {title}
-      </Text>
+        <Text
+          accessibilityRole='header'
+          style={[theme.text.title, { flex: 1, color: theme.colors.text }]}
+        >
+          {title}
+        </Text>
+        {action}
+      </View>
       {children}
     </SafeAreaView>
   );

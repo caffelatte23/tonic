@@ -1,9 +1,9 @@
 import { bytes } from '@tonic/core/sync';
 import { Text, View } from 'react-native';
 
-import { Button } from '@/components/button';
-import { useSync, type SyncView } from '@/sync/use-sync';
 import { useAppTheme } from '@/theme/app-theme';
+
+import type { SyncView } from '@/sync/use-sync';
 
 const again = 'もう一度「同期」を押すと、続きから始めます。';
 
@@ -54,37 +54,32 @@ function message(view: SyncView): { text: string; bad?: boolean } | null {
   }
 }
 
-/** The songs on the phone, and 「同期」 with its progress and result. */
-export function SyncSection() {
+/** The run's progress, its result, or why it stopped; nothing while there is nothing to say. */
+export function SyncLine({ view }: { view: SyncView }) {
   const { theme } = useAppTheme();
   const { colors, space } = theme;
-  const { view, songCount, start } = useSync();
-  const said = message(view);
-  const busy = view.status === 'looking' || view.status === 'running';
-  return (
-    <View style={{ gap: space[3] }}>
-      <Text style={[theme.text.bodyLg, { color: colors.text }]}>
-        スマホの曲 {songCount ?? '…'} 曲
-      </Text>
-      {view.status === 'running' && (
+  if (view.status === 'running')
+    return (
+      <View style={{ gap: space[3] }}>
         <Progress
           share={view.totalBytes === 0 ? 0 : view.bytes / view.totalBytes}
           text={`${view.done} / ${view.total} 曲・${bytes(view.bytes)} / ${bytes(view.totalBytes)}`}
         />
-      )}
-      {said && (
-        <Text
-          accessibilityLiveRegion='polite'
-          style={[
-            theme.text.body,
-            { color: said.bad ? colors.danger : colors.textSub },
-          ]}
-        >
-          {said.text}
-        </Text>
-      )}
-      {!busy && <Button label='同期' onPress={() => void start()} />}
-    </View>
+      </View>
+    );
+  const said = message(view);
+  return (
+    said && (
+      <Text
+        accessibilityLiveRegion='polite'
+        style={[
+          theme.text.body,
+          { color: said.bad ? colors.danger : colors.textSub },
+        ]}
+      >
+        {said.text}
+      </Text>
+    )
   );
 }
 
