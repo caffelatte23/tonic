@@ -1,14 +1,13 @@
 import { nativeTheme, resolveTheme } from '@tonic/tokens';
 import { NavigationBar } from 'expo-navigation-bar';
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
-import { NativeTabs } from 'expo-router/native-tabs';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import Storage from 'expo-sqlite/kv-store';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect, useState } from 'react';
 import { useColorScheme } from 'react-native';
 
-import { AppThemeContext } from '@/theme/app-theme';
+import { AppThemeContext, headerOptions } from '@/theme/app-theme';
 import { readThemePreference, saveThemePreference } from '@/theme/preference';
 
 export default function RootLayout() {
@@ -42,35 +41,19 @@ export default function RootLayout() {
       notification: colors.accent,
     },
   };
-  const tabLabel = {
-    fontFamily: theme.text.label.fontFamily,
-    fontSize: theme.text.label.fontSize,
-  };
 
   return (
     <AppThemeContext value={appTheme}>
       <ThemeProvider value={navigationTheme}>
         <StatusBar style={dark ? 'light' : 'dark'} />
         <NavigationBar style={dark ? 'light' : 'dark'} />
-        <NativeTabs
-          backgroundColor={colors.bar}
-          indicatorColor={colors.selected}
-          rippleColor={colors.selected}
-          iconColor={{ default: colors.textSub, selected: colors.text }}
-          labelStyle={{
-            default: { ...tabLabel, color: colors.textSub },
-            selected: { ...tabLabel, color: colors.text },
-          }}
-        >
-          <NativeTabs.Trigger name='(library)'>
-            <NativeTabs.Trigger.Icon md='library_music' />
-            <NativeTabs.Trigger.Label>ライブラリ</NativeTabs.Trigger.Label>
-          </NativeTabs.Trigger>
-          <NativeTabs.Trigger name='settings'>
-            <NativeTabs.Trigger.Icon md='settings' />
-            <NativeTabs.Trigger.Label>設定</NativeTabs.Trigger.Label>
-          </NativeTabs.Trigger>
-        </NativeTabs>
+        <Stack screenOptions={headerOptions(colors)}>
+          <Stack.Screen name='(tabs)' options={{ headerShown: false }} />
+          <Stack.Screen
+            name='player'
+            options={{ animation: 'slide_from_bottom' }}
+          />
+        </Stack>
       </ThemeProvider>
     </AppThemeContext>
   );
