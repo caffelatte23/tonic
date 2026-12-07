@@ -101,7 +101,7 @@ export function openLibrary(file: string, onChange: () => void) {
   migrate(db, { migrationsFolder });
 
   const hasher = createHasher();
-  const unwatch = new Map<number, () => void>();
+  const unwatch = new Map<number, () => Promise<void>>();
   /** Files that could not be hashed this session; a scan that changes anything gives them another try. */
   const unhashable = new Set<TrackId>();
   let closed = false;
@@ -279,9 +279,9 @@ export function openLibrary(file: string, onChange: () => void) {
 
   async function reconcile(root: Root, dirs: string[]) {
     // an unplugged drive looks like a folder whose songs were all deleted: do nothing instead
-    if (!isDir(root.path)) return;
+    if (closed || !isDir(root.path)) return;
     // also re-attaches the watch on a drive that came back
-    if (!unwatch.has(root.id)) watch(root);
+    if (!unwatch.has(root.id)) await watch(root);
     const { files, skipped } = await walk(root.path, dirs);
     const indexed: IndexedTrack[] = db
       .select({
@@ -321,10 +321,12 @@ export function openLibrary(file: string, onChange: () => void) {
     void fillHashes();
   }
 
-  function watch(root: Root) {
-    const stop = watchRoot(
+  async function watch(root: Root) {
+    const stop = await watchRoot(
       root.path,
-      (dirs) => void serialize(() => reconcile(root, dirs)),
+      (dirs) => {
+        if (!closed) void serialize(() => reconcile(root, dirs));
+      },
       () => unwatch.delete(root.id),
     );
     if (stop) unwatch.set(root.id, stop);
@@ -616,8 +618,8 @@ export function openLibrary(file: string, onChange: () => void) {
 
     async close() {
       closed = true;
-      for (const stop of unwatch.values()) stop();
       await queue;
+      await Promise.all([...unwatch.values()].map((stop) => stop()));
       await hasher.close();
       sqlite.close();
     },

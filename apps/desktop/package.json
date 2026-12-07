@@ -21,6 +21,7 @@
     "@fontsource/ibm-plex-sans-jp": "^5.3.1",
     "@hono/node-server": "^2.1.11",
     "@hono/standard-validator": "^0.4.1",
+    "@parcel/watcher": "2.5.6",
     "@tonic/core": "workspace:*",
     "@tonic/tokens": "workspace:*",
     "@ui-sdk/core": "0.1.0-beta.23",

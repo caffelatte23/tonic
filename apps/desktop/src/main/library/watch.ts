@@ -1,40 +1,61 @@
-import { watch, type FSWatcher } from 'node:fs';
+import { relative } from 'node:path';
+
+import watcher from '@parcel/watcher';
 
 /**
- * Collects the parent folders of whatever changed under `root` and, 500 ms after the last change,
- * asks for them to be walked again. Folders are relative and `/`-separated; `''` is the root.
+ * Batches changes under `root` and asks for their parent folders to be walked again.
+ * Folders are relative and `/`-separated; `''` is the root.
  * Returns null when the root cannot be watched (an unplugged drive); `onEnd` runs when a watch dies.
  */
-export function watchRoot(
+export async function watchRoot(
   root: string,
   onChange: (dirs: string[]) => void,
   onEnd: () => void,
-): (() => void) | null {
+): Promise<(() => Promise<void>) | null> {
   const dirs = new Set<string>();
   let timer: NodeJS.Timeout | undefined;
-  let watcher: FSWatcher;
-  try {
-    watcher = watch(root, { recursive: true }, (_event, name) => {
-      const relPath = name?.replaceAll('\\', '/') ?? '';
+  let stopping: Promise<void> | undefined;
+  const subscription = watcher.subscribe(root, (error, events) => {
+    if (stopping) return;
+    if (
+      error ||
+      events.some(
+        ({ path, type }) => type === 'delete' && relative(root, path) === '',
+      )
+    ) {
+      if (error) console.warn(`[library] stopped watching ${root}:`, error);
+      void stop();
+      onEnd();
+      return;
+    }
+
+    for (const { path } of events) {
+      const relPath = relative(root, path).replaceAll('\\', '/');
       dirs.add(relPath.slice(0, Math.max(0, relPath.lastIndexOf('/'))));
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        onChange([...dirs]);
-        dirs.clear();
-      }, 500);
-    });
+    }
+    clearTimeout(timer);
+    // Parcel also waits 50 ms to batch closely spaced events.
+    timer = setTimeout(() => {
+      onChange([...dirs]);
+      dirs.clear();
+    }, 450);
+  });
+
+  function stop() {
+    clearTimeout(timer);
+    stopping ??= subscription
+      .then((handle) => handle.unsubscribe())
+      .catch((error: unknown) =>
+        console.warn(`[library] cannot unsubscribe from ${root}:`, error),
+      );
+    return stopping;
+  }
+
+  try {
+    await subscription;
+    return stopping ? null : stop;
   } catch (error) {
     console.warn(`[library] cannot watch ${root}:`, error);
     return null;
   }
-  const stop = () => {
-    clearTimeout(timer);
-    watcher.close();
-  };
-  watcher.on('error', (error) => {
-    console.warn(`[library] stopped watching ${root}:`, error);
-    stop();
-    onEnd();
-  });
-  return stop;
 }

@@ -6,7 +6,7 @@ import electron from 'vite-plugin-electron/simple';
 // The plugin only externalizes electron and node builtins. Native modules must load
 // from node_modules; everything else is bundled, because loading drizzle-orm and
 // music-metadata as hundreds of separate ESM files cost about 1 s at startup.
-const nativeDeps = ['better-sqlite3'];
+const nativeDeps = ['@parcel/watcher', 'better-sqlite3'];
 const external = (id: string) =>
   nativeDeps.some((name) => id === name || id.startsWith(`${name}/`));
 
