@@ -5,6 +5,7 @@ import {
   type PlaylistId,
   type SyncSelection,
 } from '@tonic/core';
+import { browser, views } from '@tonic/core/browse';
 import { sizes } from '@tonic/tokens';
 import {
   useCallback,
@@ -19,7 +20,6 @@ import { css, cx } from '../../styled-system/css';
 import { input } from '../../styled-system/recipes';
 import { Checkbox } from '../ui/checkbox.ts';
 import { Input } from '../ui/input.ts';
-import { browser } from './browse.ts';
 import { dateTime } from './clock.ts';
 import { SyncLog } from './SyncLog.tsx';
 import { WindowedList } from './WindowedList.tsx';
@@ -371,7 +371,7 @@ function Albums({
   onToggle: (key: string, on: boolean) => void;
 }) {
   const [query, setQuery] = useState('');
-  const find = useMemo(() => browser(library.tracks), [library.tracks]);
+  const find = useMemo(() => browser(views, library.tracks), [library.tracks]);
   // every album with its whole song count and size; the unknown-album group ('') cannot be chosen
   const albums = useMemo(
     () =>
