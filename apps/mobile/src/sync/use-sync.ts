@@ -10,7 +10,7 @@ import {
   hashPart,
   keepOnly,
 } from '@/library/files';
-import { allSongs, saveSong } from '@/library/songs';
+import { removeSongs, saveSong, storedSongs } from '@/library/songs';
 import {
   allowLocalNetwork,
   findPc,
@@ -18,7 +18,7 @@ import {
   reportProgress,
   reportStorage,
   songRequest,
-  wantedSongs,
+  syncSnapshot,
 } from '@/sync/pc';
 import { runSync, type SyncState } from '@/sync/run';
 
@@ -36,7 +36,7 @@ async function syncNow(show: (view: SyncView) => void): Promise<SyncView> {
   return runSync(
     {
       findPc: () => findPc(pairing),
-      wantedSongs,
+      syncSnapshot,
       report: reportProgress,
       reportStorage,
       newRun: randomUUID,
@@ -47,8 +47,9 @@ async function syncNow(show: (view: SyncView) => void): Promise<SyncView> {
       hashPart,
       finishPart,
       keepOnly,
-      allSongs,
+      storedSongs,
       saveSong,
+      removeSongs,
     },
     show,
   );

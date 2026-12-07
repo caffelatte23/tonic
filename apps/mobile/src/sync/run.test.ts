@@ -15,6 +15,7 @@ import type {
   Pairing,
   PcId,
   SyncProgress,
+  SyncRemoval,
   SyncTrack,
   TrackId,
 } from '@tonic/core/sync';
@@ -48,9 +49,14 @@ const nameOf = ({ id, hash, format }: SyncTrack) => `${id}.${hash}.${format}`;
 /** The app killed at that moment: nothing after it happens. */
 const never = () => new Promise<never>(() => {});
 
-function phone(holds: SyncTrack[]) {
+function phone(
+  holds: SyncTrack[],
+  owner: PcId | null = pairing.pcId,
+  pc = pairing,
+) {
   const files = new Map(holds.map((track) => [nameOf(track), track.title]));
   const rows = new Map(holds.map((track) => [track.id, track]));
+  const owners = new Map(holds.map(({ id }) => [id, owner]));
 
   /**
    * One run against a PC that lists `wanted`. `stopAt` counts the moments before, after and (for a download) halfway
@@ -63,11 +69,13 @@ function phone(holds: SyncTrack[]) {
       how = 'die',
       sent = {},
       freeBytes = 1e9,
+      removed,
     }: {
       stopAt?: number;
       how?: 'die' | 'cut';
       sent?: Record<number, string | null>;
       freeBytes?: number;
+      removed?: SyncRemoval[];
     } = {},
   ) {
     let moment = 0;
@@ -98,11 +106,11 @@ function phone(holds: SyncTrack[]) {
     };
 
     const ports: SyncPorts = {
-      findPc: () => step(() => (cut ? null : pairing)),
-      wantedSongs: () =>
+      findPc: () => step(() => (cut ? null : pc)),
+      syncSnapshot: () =>
         step(() => {
           online();
-          return wanted;
+          return { tracks: wanted, removed };
         }),
       report: async (_, progress) => {
         online();
@@ -144,8 +152,25 @@ function phone(holds: SyncTrack[]) {
         for (const name of files.keys())
           if (!names.has(name)) files.delete(name);
       },
-      allSongs: () => step(() => [...rows.values()]),
-      saveSong: (track) => step(() => void rows.set(track.id, track)),
+      storedSongs: () =>
+        step(() =>
+          [...rows.values()].map((track) => ({
+            ...track,
+            pcId: owners.get(track.id) ?? null,
+          })),
+        ),
+      saveSong: (track, pcId) =>
+        step(() => {
+          rows.set(track.id, track);
+          owners.set(track.id, pcId);
+        }),
+      removeSongs: (ids) =>
+        step(() => {
+          for (const id of ids) {
+            rows.delete(id);
+            owners.delete(id);
+          }
+        }),
     };
 
     const result: SyncResult | 'died' | 'failed' = await Promise.race([
@@ -260,6 +285,46 @@ test('a PC that lists nothing deletes nothing', async () => {
   const { result } = await xperia.sync([]);
   expect(result).toMatchObject({ status: 'done', total: 0 });
   expect(contents(xperia)).toEqual(contents(phone(before)));
+});
+
+test('removes only explicitly named songs, keeps reselected songs, and can retry', async () => {
+  const xperia = phone(before);
+  const removed = [song(1, 'one'), song(9, 'nine edited on the PC')];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    expect((await xperia.sync([before[0]!], { removed })).result).toMatchObject(
+      {
+        status: 'done',
+        total: 0,
+      },
+    );
+    expect(contents(xperia)).toEqual(contents(phone(before.slice(0, 2))));
+  }
+});
+
+test('keeps another PC’s songs and legacy songs whose hash cannot be confirmed', async () => {
+  const removed = [before[0]!, song(2, 'two edited')];
+  const other = phone(before, 'another-PC' as PcId);
+  await other.sync([], { removed });
+  expect(contents(other)).toEqual(contents(phone(before)));
+  const rePaired = phone(before, null, {
+    ...pairing,
+    legacyPcId: 'another-PC' as PcId,
+  });
+  await rePaired.sync([], { removed });
+  expect(contents(rePaired)).toEqual(contents(phone(before)));
+  const legacy = phone(before, null);
+  await legacy.sync([], { removed });
+  expect(contents(legacy)).toEqual(contents(phone(before.slice(1))));
+});
+
+test('retry frees the space after the app stops following removal of the DB rows', async () => {
+  const xperia = phone(before);
+  const removed = [before[2]!];
+  expect((await xperia.sync([], { removed, stopAt: 7 })).result).toBe('died');
+  expect(xperia.rows.has(removed[0]!.id)).toBe(false);
+  expect(xperia.files.has(nameOf(removed[0]!))).toBe(true);
+  await xperia.sync([], { removed });
+  expect(contents(xperia)).toEqual(contents(phone(before.slice(0, 2))));
 });
 
 test('a song whose file was lost or cut short comes again', async () => {

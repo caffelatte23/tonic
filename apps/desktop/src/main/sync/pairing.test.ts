@@ -23,6 +23,7 @@ const host: SyncHost = {
   library: {
     view: () => ({ roots: [], tracks: [], playlists: [] }),
     syncTracks: () => [],
+    syncRemovals: () => [],
     pathOf: () => undefined,
   },
   selection: () => emptySelection,

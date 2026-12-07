@@ -41,7 +41,7 @@ import { isUnder, walk } from './scan.ts';
 import { watchRoot } from './watch.ts';
 import { writeTags } from './write.ts';
 
-import type { SyncTrack } from '@tonic/core/sync';
+import type { SyncRemoval, SyncTrack } from '@tonic/core/sync';
 
 type Root = { id: number; path: string };
 
@@ -600,6 +600,27 @@ export function openLibrary(file: string, onChange: () => void) {
         )
         .orderBy(asc(tracks.id))
         .all();
+    },
+
+    /** Known songs outside the current selection, including the library's tombstones. */
+    syncRemovals(chosen: ReadonlySet<TrackId>): SyncRemoval[] {
+      const availableRoots = new Map<string, boolean>();
+      return db
+        .select({
+          id: tracks.id,
+          hash: tracks.hash,
+          root: roots.path,
+        })
+        .from(tracks)
+        .innerJoin(roots, eq(roots.id, tracks.rootId))
+        .all()
+        .filter(({ id, root }) => {
+          if (chosen.has(id)) return false;
+          const available = availableRoots.get(root) ?? isDir(root);
+          availableRoots.set(root, available);
+          return available;
+        })
+        .map(({ id, hash }) => ({ id, hash }));
     },
 
     /**

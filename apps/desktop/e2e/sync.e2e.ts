@@ -124,9 +124,11 @@ async function pairPhone(page: Page) {
       headers: { ...headers, ...json },
       body: JSON.stringify(body),
     }).then((r) => r.status);
+  const snapshot = async () =>
+    parseTrackList(await (await get('tracks')).json())!;
   return {
-    tracks: async () =>
-      parseTrackList(await (await get('tracks')).json())!.tracks,
+    snapshot,
+    tracks: async () => (await snapshot()).tracks,
     file: async (id: TrackId) => (await get(`files/${id}`)).bytes(),
     report: (freeBytes: number, songBytes?: number) =>
       post('storage', {
@@ -359,6 +361,30 @@ test('two albums and a playlist that overlaps one count each song once, against 
   });
 }, 90_000);
 
+test('unchecking an album sends removals, and checking it again withdraws them', async () => {
+  const page = await launch(join(work, 'removals'));
+  await addMusic(page);
+  await openSync(page);
+  const phone = await pairPhone(page);
+  const first = album(page, 'Album 1');
+  await first.click();
+  await expect.poll(async () => (await phone.tracks()).length).toBe(10);
+  const songs = await phone.tracks();
+  await first.click();
+  await expect
+    .poll(async () => (await phone.snapshot()).removed?.length)
+    .toBe(30);
+  expect((await phone.snapshot()).removed).toEqual(
+    expect.arrayContaining(songs.map(({ id, hash }) => ({ id, hash }))),
+  );
+  await first.click();
+  await expect.poll(async () => (await phone.tracks()).length).toBe(10);
+  const selected = new Set(songs.map(({ id }) => id));
+  expect(
+    (await phone.snapshot()).removed?.filter(({ id }) => selected.has(id)),
+  ).toEqual([]);
+});
+
 test('a phone lists and downloads every chosen song, the screen follows it, and after a tag edit only that song differs', async () => {
   const sha256 = (data: Uint8Array) =>
     createHash('sha256').update(data).digest('hex');
@@ -371,7 +397,7 @@ test('a phone lists and downloads every chosen song, the screen follows it, and 
   expect(await phone.tracks()).toEqual([]);
   await album(page, 'Album 1').click();
   await album(page, 'Album 2').click();
-  // the choice is saved after a pause, and each song joins once it is hashed
+  // Each song joins once it is hashed.
   await expect
     .poll(async () => (await phone.tracks()).length, { timeout: 15_000 })
     .toBe(20);

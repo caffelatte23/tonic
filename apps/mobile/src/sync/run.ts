@@ -1,16 +1,20 @@
 import {
   toDownload,
   type Pairing,
+  type PcId,
   type SyncProgress,
   type SyncTrack,
+  type TrackId,
+  type TrackList,
 } from '@tonic/core/sync';
+
+import type { StoredSong } from '@/library/songs';
 
 /** What a run needs from the PC, the files and the DB, passed in so it runs under vitest. */
 export type SyncPorts = {
   /** The PC at the address where it answers now, or null. */
   findPc(): Promise<Pairing | null>;
-  /** Every song chosen on the PC. */
-  wantedSongs(pc: Pairing): Promise<SyncTrack[]>;
+  syncSnapshot(pc: Pairing): Promise<TrackList>;
   report(pc: Pairing, progress: SyncProgress): Promise<void>;
   reportStorage(pc: Pairing): Promise<void>;
   newRun(): string;
@@ -29,8 +33,9 @@ export type SyncPorts = {
   /** Deletes every file that is not one of these songs'. */
   keepOnly(tracks: readonly SyncTrack[]): void;
 
-  allSongs(): Promise<SyncTrack[]>;
-  saveSong(track: SyncTrack): Promise<void>;
+  storedSongs(): Promise<StoredSong[]>;
+  saveSong(track: SyncTrack, pcId: PcId): Promise<void>;
+  removeSongs(ids: readonly TrackId[]): Promise<void>;
 };
 
 type Counts = {
@@ -57,7 +62,7 @@ const sizeOf = (tracks: SyncTrack[]) =>
 
 /**
  * Brings the phone to what is chosen on the PC. It works only from what the PC lists and what is on the phone now,
- * so a run cut off anywhere is finished by the next one. A song that is not listed is left alone.
+ * so a run cut off anywhere is finished by the next one. Only explicit removals delete songs.
  * Throws when the list cannot be read or the DB fails.
  */
 export async function runSync(
@@ -68,12 +73,16 @@ export async function runSync(
   let pc = await ports.findPc();
   if (!pc) return { status: 'no-pc' };
 
-  const wanted = await ports.wantedSongs(pc);
+  const stored = await ports.storedSongs();
+  // oxlint-disable-next-line react-doctor/server-sequential-independent-await -- read the selection after the local DB is ready
+  const { tracks: wanted, removed = [] } = await ports.syncSnapshot(pc);
+  const held = removed.length
+    ? await applyRemovals(ports, pc, stored, wanted, removed)
+    : stored;
   // a row whose file is missing or cut short does not count, so the song comes again
-  const held = (await ports.allSongs()).filter(ports.hasFile);
   const songs = toDownload(
     wanted,
-    new Map(held.map(({ id, hash }) => [id, hash])),
+    new Map(held.filter(ports.hasFile).map(({ id, hash }) => [id, hash])),
   );
   const needBytes = sizeOf(songs.filter((track) => !ports.hasFile(track)));
   const counts: Counts = {
@@ -129,9 +138,38 @@ export async function runSync(
     progress();
   }
 
-  ports.keepOnly(await ports.allSongs());
+  if (songs.length || !removed.length)
+    ports.keepOnly(await ports.storedSongs());
   await end('done');
   return { status: 'done', ...counts };
+}
+
+async function applyRemovals(
+  ports: SyncPorts,
+  pc: Pairing,
+  stored: StoredSong[],
+  wanted: SyncTrack[],
+  removed: NonNullable<TrackList['removed']>,
+) {
+  const selected = new Set(wanted.map(({ id }) => id));
+  const removals = new Map(removed.map(({ id, hash }) => [id, hash]));
+  const legacyPcId = pc.legacyPcId === undefined ? pc.pcId : pc.legacyPcId;
+  const ids = new Set<TrackId>();
+  for (const song of stored) {
+    if (selected.has(song.id) || !removals.has(song.id)) continue;
+    if (
+      song.pcId === pc.pcId ||
+      (song.pcId === null &&
+        legacyPcId === pc.pcId &&
+        removals.get(song.id) === song.hash)
+    )
+      ids.add(song.id);
+  }
+  // Drop rows first so a crash can only leave unreferenced files.
+  if (ids.size) await ports.removeSongs([...ids]);
+  const remaining = stored.filter(({ id }) => !ids.has(id));
+  ports.keepOnly([...remaining, ...wanted]);
+  return remaining;
 }
 
 /** The row comes last: it says that the whole, checked file is in place. */
@@ -148,5 +186,5 @@ async function bring(
     if (hash !== track.hash) throw new Error(`hash is ${hash}`);
     await ports.finishPart(track);
   }
-  await ports.saveSong(track);
+  await ports.saveSong(track, pc.pcId);
 }

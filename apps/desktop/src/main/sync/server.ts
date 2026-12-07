@@ -31,8 +31,8 @@ import type { AddressInfo } from 'node:net';
 
 /** What the phone's side needs from the rest of the PC. */
 export type SyncHost = {
-  library: Pick<Library, 'view' | 'syncTracks' | 'pathOf'>;
-  selection(): SyncSelection;
+  library: Pick<Library, 'view' | 'syncTracks' | 'syncRemovals' | 'pathOf'>;
+  selection(): SyncSelection | null;
   onPaired(): void;
   onStorage(): void;
   onProgress(device: string, progress: SyncProgress): void;
@@ -100,13 +100,22 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
     },
   );
 
-  app.get('/v1/tracks', (c) =>
-    c.json({
-      tracks: host.library.syncTracks(
-        selectedTracks(host.selection(), host.library.view(), Date.now()),
-      ),
-    } satisfies TrackList),
-  );
+  app.get('/v1/tracks', (c) => {
+    c.header('cache-control', 'no-store');
+    const selection = host.selection();
+    if (!selection)
+      return c.json({ tracks: [], removed: [] } satisfies TrackList);
+    const library = host.library.view();
+    const chosen = selectedTracks(selection, library, Date.now());
+    const playlistIds = new Set(selection.playlists);
+    const unreadablePlaylist = library.playlists.some(
+      ({ smart, rule, id }) => smart && !rule && playlistIds.has(id),
+    );
+    return c.json({
+      tracks: host.library.syncTracks(chosen),
+      removed: unreadablePlaylist ? [] : host.library.syncRemovals(chosen),
+    } satisfies TrackList);
+  });
 
   app.get('/v1/files/:id{[0-9]+}', async (c) => {
     const id = Number(c.req.param('id')) as TrackId;
