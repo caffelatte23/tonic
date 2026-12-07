@@ -1,0 +1,150 @@
+import {
+  browser,
+  clock,
+  discOf,
+  playTime,
+  views,
+  type Group,
+} from '@tonic/core/browse';
+
+import type { SyncTrack } from '@tonic/core/sync';
+
+export type BrowseView = keyof typeof views;
+/** The views that list groups to open. */
+export type GroupView = Exclude<BrowseView, 'songs'>;
+export type SongGroup = Group<SyncTrack>;
+export type Find = (view: BrowseView, query: string) => SongGroup[];
+
+/** One line of a list. `key` is the group's key, or the song's id. */
+export type Line =
+  | { type: 'heading'; key: string; title: string }
+  | { type: 'group'; key: string; title: string; sub: string }
+  | {
+      type: 'song';
+      key: string;
+      /** Its place in the album; absent where the list is not one album. */
+      no?: string;
+      title: string;
+      sub: string;
+      time: string;
+    };
+
+const joined = (...parts: (string | null | undefined)[]) =>
+  parts.filter(Boolean).join(' · ');
+
+const songCount = ({ tracks }: SongGroup) => `${tracks.length} 曲`;
+
+function artistText(group: SongGroup) {
+  // songs without an album count as songs only
+  const albums = new Set(
+    group.tracks.flatMap(({ album }) => (album === null ? [] : [album])),
+  ).size;
+  return albums === 0 ? songCount(group) : `${albums} 枚・${songCount(group)}`;
+}
+
+const songLine = (track: SyncTrack, sub: string | null, no?: string): Line => ({
+  type: 'song',
+  key: String(track.id),
+  no,
+  title: track.title,
+  sub: sub ?? '',
+  time: clock(track.durationMs),
+});
+
+/** A whole view, as the list screen shows it. */
+export function viewLines(find: Find, view: BrowseView): Line[] {
+  const groups = find(view, '');
+  if (view === 'songs')
+    return groups.flatMap(({ tracks }) =>
+      tracks.map((track) =>
+        songLine(track, joined(track.artist ?? track.albumArtist, track.album)),
+      ),
+    );
+  return groups.map((group) => ({
+    type: 'group',
+    key: group.key,
+    title: group.label,
+    sub:
+      view === 'artists'
+        ? artistText(group)
+        : joined(group.sub, songCount(group)),
+  }));
+}
+
+/** The lines with a match. A group's line still counts all of its songs, because opening it shows them all. */
+export function matching(
+  lines: Line[],
+  find: Find,
+  view: BrowseView,
+  query: string,
+): Line[] {
+  if (!query.trim()) return lines;
+  const found = new Set(
+    find(view, query).flatMap((group) =>
+      view === 'songs' ? group.tracks.map(({ id }) => String(id)) : [group.key],
+    ),
+  );
+  return lines.filter(({ key }) => found.has(key));
+}
+
+/** What an artist's or an album's screen says above its songs. */
+export function groupFacts(view: GroupView, group: SongGroup): string[] {
+  if (view === 'artists') return [artistText(group)];
+  const year = group.tracks.find((track) => track.year !== null)?.year;
+  const ms = group.tracks.reduce((sum, track) => sum + track.durationMs, 0);
+  const facts = joined(year?.toString(), songCount(group), playTime(ms));
+  return group.sub === undefined ? [facts] : [group.sub, facts];
+}
+
+/** An artist's songs under album headings, or an album's with numbers and, past one disc, disc headings. */
+export function groupLines(view: GroupView, group: SongGroup): Line[] {
+  // the screen already names this artist, so only another one is worth a second line
+  const named = view === 'artists' ? group.key : group.sub;
+  const other = ({ artist }: SyncTrack) => (artist === named ? null : artist);
+
+  if (view === 'artists')
+    return browser(views, group.tracks)('albums', '').flatMap(
+      (album): Line[] => [
+        { type: 'heading', key: album.key, title: album.label },
+        ...album.tracks.map((track) => songLine(track, other(track))),
+      ],
+    );
+
+  // songs without an album come from anywhere: their disc and track numbers say nothing together
+  if (group.key === '')
+    return group.tracks.map((track) => songLine(track, other(track)));
+  const manyDiscs = new Set(group.tracks.map(discOf)).size > 1;
+  return group.tracks.flatMap((track, index): Line[] => {
+    const disc = discOf(track);
+    const previous = group.tracks[index - 1];
+    const line = songLine(track, other(track), track.trackNo?.toString() ?? '');
+    return manyDiscs && (!previous || discOf(previous) !== disc)
+      ? [
+          { type: 'heading', key: String(disc), title: `ディスク ${disc}` },
+          line,
+        ]
+      : [line];
+  });
+}
+
+/**
+ * A group's key as a URL parameter. A key is any tag text, and expo-router decodes a parameter once more than it
+ * encodes it ("100%25" arrives as "100%"), so the parameter holds only characters that no URL step changes.
+ */
+const keyParam = (key: string) =>
+  Array.from(key, (char) => char.codePointAt(0)!.toString(36)).join('.');
+
+export const groupHref = (view: GroupView, key: string) => ({
+  pathname: '/group' as const,
+  params: { view, key: keyParam(key) },
+});
+
+/** The group that the parameters of `groupHref` name, whole; null when there is none (any more). */
+export function openedGroup(
+  find: Find,
+  { view, key }: { view?: unknown; key?: unknown },
+): { view: GroupView; group: SongGroup } | null {
+  if (view !== 'artists' && view !== 'albums') return null;
+  const group = find(view, '').find((each) => keyParam(each.key) === key);
+  return group ? { view, group } : null;
+}

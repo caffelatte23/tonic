@@ -1,7 +1,7 @@
 import { randomUUID } from 'expo-crypto';
 import { Paths } from 'expo-file-system';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import {
   downloadPart,
@@ -10,7 +10,7 @@ import {
   hashPart,
   keepOnly,
 } from '@/library/files';
-import { allSongs, saveSong, songTotals } from '@/library/songs';
+import { allSongs, saveSong } from '@/library/songs';
 import {
   allowLocalNetwork,
   findPc,
@@ -58,18 +58,9 @@ const awakeTag = 'sync';
 // outside the hook: one run at a time, whatever the screen does
 let running = false;
 
-/** 「同期」: the run's state, and how many songs are on the phone. */
-export function useSync() {
+/** 「同期」: the run's state. `onEnd` is called after each run, whatever came of it. */
+export function useSync(onEnd: () => void) {
   const [view, setView] = useState<SyncView>({ status: 'idle' });
-  const [songCount, setSongCount] = useState<number | null>(null);
-  const done = 'done' in view ? view.done : 0;
-
-  useEffect(() => {
-    songTotals().then(
-      ({ count }) => setSongCount(count),
-      (error: unknown) => console.warn('[library] not read', error),
-    );
-  }, [done, view.status]);
 
   const start = useCallback(async () => {
     if (running) return;
@@ -84,8 +75,18 @@ export function useSync() {
     } finally {
       running = false;
       void deactivateKeepAwake(awakeTag);
+      onEnd();
     }
-  }, []);
+  }, [onEnd]);
 
-  return { view, songCount, start };
+  /** Takes a finished run off the screen; one with songs missing stays until the next run. */
+  const dismiss = useCallback(
+    () =>
+      setView((now) =>
+        now.status === 'done' && now.failed === 0 ? { status: 'idle' } : now,
+      ),
+    [],
+  );
+
+  return { view, start, dismiss };
 }
