@@ -40,7 +40,6 @@ export const native: PlayerPorts = {
           count: status.trackCount,
           positionMs: Math.round(status.currentTime * 1000),
           playing: status.playing,
-          buffering: status.isBuffering,
           loaded: status.isLoaded,
           finished: status.didJustFinish,
           error: status.error ? (status.error.message ?? 'unknown') : null,

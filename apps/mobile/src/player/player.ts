@@ -9,9 +9,8 @@ export type NativeStatus = {
   index: number;
   count: number;
   positionMs: number;
+  /** Says what was asked for only when `loaded`: it is also false while a song opens, and just before an `error`. */
   playing: boolean;
-  /** Not to be heard yet, so `playing` does not say what was asked for. */
-  buffering: boolean;
   loaded: boolean;
   /** The last song of the native playlist has just ended. */
   finished: boolean;
@@ -182,7 +181,7 @@ export function createPlayer(ports: PlayerPorts) {
     if (status.finished) return goOn({ ...state, index, playing: true });
 
     setPosition(status.positionMs);
-    const playing = status.buffering ? state.playing : status.playing;
+    const playing = status.loaded ? status.playing : state.playing;
     const changed = index !== state.index;
     const now: Active = {
       ...state,

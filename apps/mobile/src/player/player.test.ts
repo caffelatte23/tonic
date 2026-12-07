@@ -56,7 +56,6 @@ function phone() {
         count: tracks.length,
         positionMs,
         playing: phase === 'ready' && wanted,
-        buffering: phase === 'opening',
         loaded: phase === 'ready',
         finished: false,
         error: null,
@@ -87,6 +86,12 @@ function phone() {
       tick(ms: number) {
         positionMs += ms;
         report();
+      },
+      /** The song plays to its end, and the next one opens but breaks off at once: both are told after it is over. */
+      endOntoCutOff() {
+        phase = 'dead';
+        move(index + 1);
+        report({ error: 'Source error' });
       },
       /** The song plays to its end. The next one is opened while the last seconds still sound. */
       end() {
@@ -324,6 +329,14 @@ test('when no song can be played it stops, says so, and frees everything; play t
   on.settle();
   expect(on.heard()).toBe('Song 1');
   expect(on.now()).toEqual({ title: 'Song 1', playing: true, failed: null });
+});
+
+test('a next song that breaks off as it starts is skipped, and the music goes on', async () => {
+  const { heard, now, list, settle } = await playing(songs(3), 0);
+  list().endOntoCutOff();
+  settle();
+  expect(heard()).toBe('Song 3');
+  expect(now()).toEqual({ title: 'Song 3', playing: true, failed: 'Song 2' });
 });
 
 test('skipping onto a broken song while paused stays paused', async () => {
