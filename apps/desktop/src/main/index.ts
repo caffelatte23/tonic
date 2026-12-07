@@ -31,7 +31,11 @@ import { parseTagEdit } from './library/write.ts';
 import { createPlayer } from './player/player.ts';
 import { loadSettings, saveSettings } from './settings.ts';
 import { openLog } from './sync/log.ts';
-import { loadSelection, saveSelection } from './sync/selection.ts';
+import {
+  loadSelection,
+  readSelection,
+  saveSelection,
+} from './sync/selection.ts';
 
 import type { Cover } from '../preload/bridge.ts';
 import type { PlaylistId, TrackId } from '@tonic/core';
@@ -296,7 +300,7 @@ void app.whenReady().then(() => {
     .then(({ startSync }) =>
       startSync(join(app.getPath('userData'), 'pairing.json'), {
         library,
-        selection: () => loadSelection(selectionFile),
+        selection: () => readSelection(selectionFile),
         onPaired: () => win.webContents.send('sync:paired'),
         onStorage: () => win.webContents.send('sync:storage'),
         onProgress: (device, progress) => {

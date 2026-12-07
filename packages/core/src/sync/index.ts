@@ -1,7 +1,7 @@
 // The PC <-> phone protocol. Every route is under /v1 and needs `Authorization: Bearer <DeviceToken>`,
 // except POST /v1/pair and GET /v1/hello.
 //   POST /v1/storage    takes PhoneStorage
-//   GET  /v1/tracks     every song chosen on the PC, as TrackList
+//   GET  /v1/tracks     every chosen song and explicit removals, as TrackList
 //   GET  /v1/files/:id  the song's file; its sha256 is the listed `hash`
 //   POST /v1/progress   takes SyncProgress
 // Later: POST /v1/plays (PR-17). The phone imports this as @tonic/core/sync, so it must not import the DB schema.
@@ -74,6 +74,8 @@ export type Pairing = {
   port: number;
   token: DeviceToken;
   pcName: string;
+  /** Which PC may identify songs saved before the phone started recording their source. */
+  legacyPcId?: PcId | null;
 };
 
 export const pairRequest = v.object({
@@ -160,15 +162,17 @@ export const parsePhoneStorage = (json: unknown) =>
 
 const tag = v.nullable(v.string());
 const tagNumber = v.nullable(v.number());
+const trackId = rowId<TrackId>();
+const contentHash = v.pipe(
+  v.string(),
+  v.regex(/^[0-9a-f]{64}$/),
+  v.transform((hash) => hash as ContentHash),
+);
 
 /** A song as the phone receives it. `hash` alone decides whether the phone's copy is current: tags are in the file. */
 export const syncTrack = v.object({
-  id: rowId<TrackId>(),
-  hash: v.pipe(
-    v.string(),
-    v.regex(/^[0-9a-f]{64}$/),
-    v.transform((hash) => hash as ContentHash),
-  ),
+  id: trackId,
+  hash: contentHash,
   size: count,
   format: v.picklist(audioFormats),
   title: v.string(),
@@ -183,7 +187,13 @@ export const syncTrack = v.object({
 });
 export type SyncTrack = v.InferOutput<typeof syncTrack>;
 
-export const trackList = v.object({ tracks: v.array(syncTrack) });
+const syncRemoval = v.object({ id: trackId, hash: v.nullable(contentHash) });
+export type SyncRemoval = v.InferOutput<typeof syncRemoval>;
+
+export const trackList = v.object({
+  tracks: v.array(syncTrack),
+  removed: v.optional(v.array(syncRemoval)),
+});
 export type TrackList = v.InferOutput<typeof trackList>;
 
 /** The PC's answer to GET /v1/tracks, or null when anything in it is off. */

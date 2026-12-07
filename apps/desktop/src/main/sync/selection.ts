@@ -8,17 +8,17 @@ import {
 
 import { saveJson } from '../save-json.ts';
 
-/** sync-selection.json; missing or corrupt reads as nothing chosen. */
-export function loadSelection(file: string): SyncSelection {
+export function readSelection(file: string): SyncSelection | null {
   try {
-    return (
-      parseSyncSelection(JSON.parse(readFileSync(file, 'utf8'))) ??
-      emptySelection
-    );
+    return parseSyncSelection(JSON.parse(readFileSync(file, 'utf8')));
   } catch {
-    return emptySelection;
+    return null;
   }
 }
+
+/** sync-selection.json; missing or corrupt reads as nothing chosen in the UI. */
+export const loadSelection = (file: string) =>
+  readSelection(file) ?? emptySelection;
 
 export const saveSelection = (file: string, selection: SyncSelection) =>
   saveJson(file, selection);

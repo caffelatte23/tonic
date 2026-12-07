@@ -11,7 +11,6 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -44,31 +43,17 @@ type Album = {
 
 /**
  * What goes to the phone: playlists and albums to check, and the chosen songs' total against each phone's
- * free space. A check shows at once and is saved after a short pause.
+ * free space.
  */
 export function Sync({ library }: { library: LibraryView }) {
   const [selection, setSelection] = useState<SyncSelection | null>(null);
   useEffect(() => {
     void window.tonic.syncSelection().then(setSelection);
   }, []);
-  const pending = useRef<SyncSelection | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const flush = useCallback(() => {
-    clearTimeout(timer.current);
-    if (pending.current) void window.tonic.setSyncSelection(pending.current);
-    pending.current = null;
+  const change = useCallback((next: SyncSelection) => {
+    void window.tonic.setSyncSelection(next);
+    setSelection(next);
   }, []);
-  // leaving the screen during the pause still saves
-  useEffect(() => flush, [flush]);
-  const change = useCallback(
-    (next: SyncSelection) => {
-      setSelection(next);
-      pending.current = next;
-      clearTimeout(timer.current);
-      timer.current = setTimeout(flush, 300);
-    },
-    [flush],
-  );
 
   const byId = useMemo(
     () => new Map(library.tracks.map((track) => [track.id, track])),

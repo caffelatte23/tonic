@@ -2,13 +2,26 @@ import { createHash } from 'node:crypto';
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { findPc, reportStorage } from '@/sync/pc';
+import { findPc, loadPairing, pair, reportStorage } from '@/sync/pc';
 
-import type { DeviceToken, Pairing, PcId } from '@tonic/core/sync';
+import type {
+  DeviceToken,
+  Pairing,
+  PairingOffer,
+  PcId,
+} from '@tonic/core/sync';
 
 // the native modules pc.ts reaches for
-vi.mock('react-native', () => ({}));
-vi.mock('expo-secure-store', () => ({}));
+vi.mock('react-native', () => ({
+  Platform: { OS: 'android', constants: { Model: 'Test' } },
+}));
+const secure = vi.hoisted(() => ({ json: '' }));
+vi.mock('expo-secure-store', () => ({
+  getItemAsync: async () => secure.json,
+  setItemAsync: async (_: string, json: string) => {
+    secure.json = json;
+  },
+}));
 vi.mock('expo-file-system', () => ({
   Paths: {
     availableDiskSpace: 44_258_000_000,
@@ -37,8 +50,34 @@ const pairing: Pairing = {
 };
 
 afterEach(() => {
+  secure.json = '';
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+test('pairing with another PC does not transfer permission to remove legacy songs', async () => {
+  secure.json = JSON.stringify(pairing);
+  const offer: PairingOffer = {
+    v: 1,
+    pcId: 'acf59572-1910-4db9-a523-598739614069' as PcId,
+    host: '192.168.150.20',
+    port: 41234,
+    code: 'test',
+    expiresAt: Date.now() + 1000,
+  };
+  vi.stubGlobal('fetch', async () =>
+    Response.json({
+      pcId: offer.pcId,
+      token: 'other',
+      pcName: 'Other',
+    }),
+  );
+  await pair(offer);
+  await pair(offer);
+  expect(await loadPairing()).toMatchObject({
+    pcId: offer.pcId,
+    legacyPcId: pairing.pcId,
+  });
 });
 
 test('posts the free and total bytes with the token', async () => {

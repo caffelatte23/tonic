@@ -58,7 +58,7 @@ afterAll(async () => {
   rmSync(work, { recursive: true, force: true });
 });
 
-let selection = emptySelection;
+let selection: ReturnType<SyncHost['selection']> = emptySelection;
 beforeEach(() => {
   selection = emptySelection;
 });
@@ -73,6 +73,7 @@ function setup(change: Partial<SyncHost['library']> = {}) {
     library: {
       view: library.view,
       syncTracks: library.syncTracks,
+      syncRemovals: library.syncRemovals,
       pathOf: library.pathOf,
       ...change,
     },
@@ -83,9 +84,10 @@ function setup(change: Partial<SyncHost['library']> = {}) {
   });
   const headers = { authorization: `Bearer ${token}` };
   const get = (path: string) => app.request(path, { headers });
-  const list = async (): Promise<SyncTrack[]> =>
-    parseTrackList(await (await get('/v1/tracks')).json())!.tracks;
-  return { app, headers, get, list, onProgress };
+  const snapshot = async () =>
+    parseTrackList(await (await get('/v1/tracks')).json())!;
+  const list = async () => (await snapshot()).tracks;
+  return { app, headers, get, list, snapshot, onProgress };
 }
 
 const titles = (tracks: SyncTrack[]) => tracks.map(({ title }) => title);
@@ -100,6 +102,57 @@ test('none of the song routes answers without a token', async () => {
 });
 
 describe('GET /v1/tracks', () => {
+  test('sends explicit removals and withdraws them when the album is selected again', async () => {
+    const { snapshot, list } = setup();
+    selection = { playlists: [], albums: [album(2)] };
+    const sent = await list();
+    selection = emptySelection;
+    expect(await snapshot()).toMatchObject({
+      tracks: [],
+      removed: expect.arrayContaining(
+        sent.map(({ id, hash }) => ({ id, hash })),
+      ),
+    });
+    selection = { playlists: [], albums: [album(2)] };
+    const { removed } = await snapshot();
+    for (const { id } of sent)
+      expect(removed).not.toContainEqual(expect.objectContaining({ id }));
+  });
+
+  test('reports a tombstone while its album is still chosen', async () => {
+    const { snapshot } = setup();
+    selection = { playlists: [], albums: [album(2)] };
+    const [track] = (await snapshot()).tracks;
+    const db = new Database(dbFile);
+    const mark = db.prepare('update tracks set removedAt = ? where id = ?');
+    mark.run(Date.now(), track!.id);
+    try {
+      const { tracks, removed } = await snapshot();
+      expect(tracks.map(({ id }) => id)).not.toContain(track!.id);
+      expect(removed).toContainEqual({ id: track!.id, hash: track!.hash });
+    } finally {
+      mark.run(null, track!.id);
+      db.close();
+    }
+  });
+
+  test('sends no removals for an unreadable selection or an unavailable library root', async () => {
+    const { snapshot } = setup();
+    selection = null;
+    expect(await snapshot()).toEqual({ tracks: [], removed: [] });
+    selection = emptySelection;
+    const db = new Database(dbFile);
+    const rename = db.prepare('update roots set path = ? where path = ?');
+    const unavailable = join(work, 'unavailable');
+    rename.run(unavailable, music);
+    try {
+      expect(await snapshot()).toEqual({ tracks: [], removed: [] });
+    } finally {
+      rename.run(music, unavailable);
+      db.close();
+    }
+  });
+
   test('lists only the chosen songs, those of an album chosen later too', async () => {
     const { list } = setup();
     expect(await list()).toEqual([]);
@@ -124,7 +177,7 @@ describe('GET /v1/tracks', () => {
   });
 
   test('leaves out a song whose hash is not in yet', async () => {
-    const { list } = setup();
+    const { list, snapshot } = setup();
     selection = { playlists: [], albums: [album(2)] };
     const db = new Database(dbFile);
     const hash = db
@@ -136,6 +189,11 @@ describe('GET /v1/tracks', () => {
     );
     setHash.run(null);
     expect(titles(await list())).toEqual(['Song 12']);
+    expect(
+      (await snapshot()).removed?.every(
+        ({ hash: removedHash }) => removedHash !== null,
+      ),
+    ).toBe(true);
     setHash.run(hash);
     db.close();
     expect(await list()).toHaveLength(2);

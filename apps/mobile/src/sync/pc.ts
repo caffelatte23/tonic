@@ -9,8 +9,8 @@ import {
   type PairRequest,
   type PhoneStorage,
   type SyncProgress,
-  type SyncTrack,
   type TrackId,
+  type TrackList,
 } from '@tonic/core/sync';
 import * as Crypto from 'expo-crypto';
 import { Paths } from 'expo-file-system';
@@ -67,12 +67,18 @@ export async function pair(offer: PairingOffer): Promise<Pairing | null> {
   });
   const answer = response.ok ? parsePairResponse(await response.json()) : null;
   if (answer?.pcId !== offer.pcId) return null;
+  const previous = await loadPairing();
+  const legacyPcId =
+    previous?.legacyPcId === undefined
+      ? (previous?.pcId ?? null)
+      : previous.legacyPcId;
   const pairing: Pairing = {
     pcId: answer.pcId,
     host: offer.host,
     port: offer.port,
     token: answer.token,
     pcName: answer.pcName,
+    legacyPcId,
   };
   await SecureStore.setItemAsync(pairingKey, JSON.stringify(pairing));
   return pairing;
@@ -122,8 +128,8 @@ const post = (pc: Pairing, path: string, body: unknown) =>
     body: JSON.stringify(body),
   });
 
-/** Every song chosen on the PC. Throws when the PC does not answer with a list this version reads whole. */
-export async function wantedSongs(pc: Pairing): Promise<SyncTrack[]> {
+/** The PC's song list and any explicit removals. */
+export async function syncSnapshot(pc: Pairing): Promise<TrackList> {
   // a large library takes the PC a moment to list
   const response = await request(
     `${v1(pc)}/tracks`,
@@ -132,7 +138,7 @@ export async function wantedSongs(pc: Pairing): Promise<SyncTrack[]> {
   );
   const list = response.ok ? parseTrackList(await response.json()) : null;
   if (!list) throw new Error(`no song list: ${response.status}`);
-  return list.tracks;
+  return list;
 }
 
 export const songRequest = (pc: Pairing, id: TrackId) => ({

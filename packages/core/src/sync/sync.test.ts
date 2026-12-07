@@ -168,9 +168,23 @@ describe('parseTrackList', () => {
     expect(parseTrackList({ tracks: [] })).toEqual({ tracks: [] });
   });
 
+  test('accepts explicit removals with and without a known hash', () => {
+    const { id, hash } = song(1);
+    const list = {
+      tracks: [],
+      removed: [
+        { id, hash },
+        { id: 2, hash: null },
+      ],
+    };
+    expect(parseTrackList(list)).toEqual(list);
+  });
+
   test.each([
     ['not an object', null],
     ['no list', {}],
+    ['invalid removal id', { tracks: [], removed: [{ id: 0, hash: null }] }],
+    ['invalid removal hash', { tracks: [], removed: [{ id: 1, hash: 'abc' }] }],
     ['id 0', { tracks: [{ ...song(1), id: 0 }] }],
     ['a short hash', { tracks: [{ ...song(1), hash: 'abc' }] }],
     [
