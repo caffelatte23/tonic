@@ -72,10 +72,10 @@ describe('responses from the PC', () => {
   });
 
   test('parseHello takes only protocol 1', () => {
-    const hello = { pcId: offer.pcId, pcName: 'DESK', protocol: 1 };
+    const hello = { protocol: 1, proofs: ['ab12'] };
     expect(parseHello(hello)).toEqual(hello);
     expect(parseHello({ ...hello, protocol: 2 })).toBeNull();
-    expect(parseHello({ ...hello, pcId: 'x' })).toBeNull();
+    expect(parseHello({ ...hello, proofs: 'ab12' })).toBeNull();
     expect(parseHello('nope')).toBeNull();
   });
 });
