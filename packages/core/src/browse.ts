@@ -5,6 +5,8 @@ import { albumKey } from './tags.ts';
 
 import type { TrackTags } from './model.ts';
 
+export { clock, playTime } from './clock.ts';
+
 /** What the shared views and search read from a song. */
 export type BrowseTrack = Pick<
   TrackTags,

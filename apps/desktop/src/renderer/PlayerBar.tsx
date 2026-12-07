@@ -1,10 +1,10 @@
+import { clock } from '@tonic/core';
 import { icon } from '@tonic/tokens';
 import { useCallback, useEffect, useState } from 'react';
 
 import { css, cx } from '../../styled-system/css';
 import { iconButton } from '../../styled-system/recipes';
 import { Slider } from '../ui/slider.ts';
-import { clock } from './clock.ts';
 import { useQueue } from './useQueue.ts';
 
 import type { PlayerView, Repeat, TrackRow } from '../preload/bridge.ts';
