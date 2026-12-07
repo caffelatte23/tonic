@@ -10,3 +10,11 @@ export const total = (ms: number) => {
     ? clock(ms)
     : `${Math.floor(minutes / 60)} 時間 ${minutes % 60} 分`;
 };
+
+/** When something happened: month, day and time. */
+export const dateTime = new Intl.DateTimeFormat('ja', {
+  month: 'long',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});

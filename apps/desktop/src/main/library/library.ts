@@ -13,6 +13,7 @@ import {
   roots,
   syncState,
   tracks,
+  type ContentHash,
   type IndexedTrack,
   type LibraryOp,
   type PlayEvent,
@@ -23,7 +24,7 @@ import {
   type TrackId,
 } from '@tonic/core';
 import Database from 'better-sqlite3';
-import { and, asc, eq, isNull, sql, type Column } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, sql, type Column } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import * as v from 'valibot';
@@ -39,6 +40,8 @@ import { readTags } from './read.ts';
 import { isUnder, walk } from './scan.ts';
 import { watchRoot } from './watch.ts';
 import { writeTags } from './write.ts';
+
+import type { SyncTrack } from '@tonic/core/sync';
 
 type Root = { id: number; path: string };
 
@@ -567,6 +570,36 @@ export function openLibrary(file: string, onChange: () => void) {
         .where(eq(tracks.id, id))
         .get();
       return row && join(row.root, row.relPath);
+    },
+
+    /** The live songs among `ids` as the phone receives them; a song whose hash is not in yet is left out. */
+    syncTracks(ids: Iterable<TrackId>): SyncTrack[] {
+      return db
+        .select({
+          id: tracks.id,
+          hash: sql<ContentHash>`${tracks.hash}`,
+          size: tracks.size,
+          format: tracks.format,
+          title: tracks.title,
+          artist: tracks.artist,
+          albumArtist: tracks.albumArtist,
+          album: tracks.album,
+          trackNo: tracks.trackNo,
+          discNo: tracks.discNo,
+          year: tracks.year,
+          genre: tracks.genre,
+          durationMs: tracks.durationMs,
+        })
+        .from(tracks)
+        .where(
+          and(
+            inList(tracks.id, [...ids]),
+            isNull(tracks.removedAt),
+            isNotNull(tracks.hash),
+          ),
+        )
+        .orderBy(asc(tracks.id))
+        .all();
     },
 
     /**

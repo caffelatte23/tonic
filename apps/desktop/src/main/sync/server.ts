@@ -1,8 +1,11 @@
 import { randomInt } from 'node:crypto';
+import { open } from 'node:fs/promises';
 import { hostname } from 'node:os';
+import { Readable } from 'node:stream';
 
 import { createAdaptorServer } from '@hono/node-server';
 import { sValidator } from '@hono/standard-validator';
+import { selectedTracks, type SyncSelection, type TrackId } from '@tonic/core';
 import {
   helloQuery,
   pairingUrl,
@@ -10,8 +13,11 @@ import {
   pcHost,
   phoneStorage,
   protocolVersion,
+  syncProgress,
   type Hello,
   type PairResponse,
+  type SyncProgress,
+  type TrackList,
 } from '@tonic/core/sync';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -20,20 +26,27 @@ import QRCode from 'qrcode';
 import { addressFacing, answerName } from './mdns.ts';
 import { openPairing, type Pairing } from './pairing.ts';
 
+import type { Library } from '../library/library.ts';
 import type { AddressInfo } from 'node:net';
 
+/** What the phone's side needs from the rest of the PC. */
+export type SyncHost = {
+  library: Pick<Library, 'view' | 'syncTracks' | 'pathOf'>;
+  selection(): SyncSelection;
+  onPaired(): void;
+  onStorage(): void;
+  onProgress(device: string, progress: SyncProgress): void;
+};
+
 /** The phone's side of the PC: only POST /v1/pair and GET /v1/hello work without a device token. */
-export function syncApp(
-  pairing: Pairing,
-  pcName: string,
-  onPaired: () => void,
-  onStorage: () => void,
-) {
+export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
   const app = new Hono();
   const refusePair = (c: Context) =>
     c.json({ error: 'invalid pairing code' }, 401);
   const refuseStorage = (c: Context) =>
     c.json({ error: 'wants freeBytes and totalBytes' }, 400);
+  const refuseProgress = (c: Context) =>
+    c.json({ error: 'wants a sync progress' }, 400);
 
   app.post(
     '/v1/pair',
@@ -45,7 +58,7 @@ export function syncApp(
       const { code, deviceName } = c.req.valid('json');
       const token = pairing.redeem(code, deviceName);
       if (!token) return refusePair(c);
-      onPaired();
+      host.onPaired();
       return c.json({
         token,
         pcId: pairing.pcId,
@@ -82,12 +95,65 @@ export function syncApp(
         tokenOf(c.req.header('authorization')),
         c.req.valid('json'),
       );
-      onStorage();
+      host.onStorage();
+      return c.body(null, 204);
+    },
+  );
+
+  app.get('/v1/tracks', (c) =>
+    c.json({
+      tracks: host.library.syncTracks(
+        selectedTracks(host.selection(), host.library.view(), Date.now()),
+      ),
+    } satisfies TrackList),
+  );
+
+  app.get('/v1/files/:id{[0-9]+}', async (c) => {
+    const id = Number(c.req.param('id')) as TrackId;
+    // only a song the list can hold: pathOf also answers for removed ones
+    const path =
+      host.library.syncTracks([id]).length > 0 && host.library.pathOf(id);
+    const file = path && (await openFile(path));
+    if (!file) return c.json({ error: 'no such song' }, 404);
+    // the stream closes the file when it ends, and when the phone goes away
+    return c.body(file.stream, 200, {
+      'content-type': 'application/octet-stream',
+      'content-length': String(file.size),
+    });
+  });
+
+  app.post(
+    '/v1/progress',
+    notJson(refuseProgress),
+    sValidator('json', syncProgress, (result, c) =>
+      result.success ? undefined : refuseProgress(c),
+    ),
+    (c) => {
+      const device = pairing.nameOf(tokenOf(c.req.header('authorization')));
+      if (device) host.onProgress(device, c.req.valid('json'));
       return c.body(null, 204);
     },
   );
 
   return app;
+}
+
+/** The file's size and bytes, or null when it cannot be opened. */
+async function openFile(path: string) {
+  try {
+    const file = await open(path);
+    try {
+      const { size } = await file.stat();
+      // never more bytes than content-length says, should the file grow meanwhile
+      const bytes = file.createReadStream({ end: Math.max(size - 1, 0) });
+      return { size, stream: Readable.toWeb(bytes) as ReadableStream };
+    } catch (error) {
+      await file.close();
+      throw error;
+    }
+  } catch {
+    return null;
+  }
 }
 
 /** Hono's JSON validator throws its own 400 for a body that is not JSON; this answers it as a body of the wrong shape. */
@@ -109,14 +175,10 @@ function listen(app: Hono, port: number) {
 }
 
 /** Starts the server on the port this PC always uses; a port taken since then gets a new one, and phones pair again. */
-export async function startSync(
-  file: string,
-  onPaired: () => void,
-  onStorage: () => void,
-) {
+export async function startSync(file: string, host: SyncHost) {
   const pairing = openPairing(file);
   const pcName = hostname();
-  const app = syncApp(pairing, pcName, onPaired, onStorage);
+  const app = syncApp(pairing, pcName, host);
   // below Windows' ephemeral range (49152+), where outgoing connections could take it while Tonic is closed
   const port = await listen(
     app,

@@ -3,6 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { emptySelection } from '@tonic/core';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import {
@@ -11,12 +12,24 @@ import {
   openPairing,
   type Pairing,
 } from './pairing.ts';
-import { syncApp } from './server.ts';
+import { syncApp, type SyncHost } from './server.ts';
 
 import type { PairResponse } from '@tonic/core/sync';
 
 // what the phone sends; Hono's JSON validator reads a body only under this content type
 const json = { 'content-type': 'application/json' };
+/** No songs; server.test.ts covers the routes that send them. */
+const host: SyncHost = {
+  library: {
+    view: () => ({ roots: [], tracks: [], playlists: [] }),
+    syncTracks: () => [],
+    pathOf: () => undefined,
+  },
+  selection: () => emptySelection,
+  onPaired: () => {},
+  onStorage: () => {},
+  onProgress: () => {},
+};
 const names = (pairing: Pairing) => pairing.devices().map((d) => d.name);
 const tempFile = () =>
   join(mkdtempSync(join(tmpdir(), 'tonic-pairing-')), 'pairing.json');
@@ -107,7 +120,7 @@ describe('the server', () => {
   const setup = () => {
     const pairing = openPairing(tempFile());
     const onPaired = vi.fn<() => void>();
-    const app = syncApp(pairing, 'DESK', onPaired, () => {});
+    const app = syncApp(pairing, 'DESK', { ...host, onPaired });
     const pair = (body: unknown) =>
       app.request('/v1/pair', {
         method: 'POST',
@@ -229,7 +242,7 @@ function setupStorage() {
   const file = tempFile();
   const pairing = openPairing(file);
   const onStorage = vi.fn<() => void>();
-  const app = syncApp(pairing, 'DESK', () => {}, onStorage);
+  const app = syncApp(pairing, 'DESK', { ...host, onStorage });
   const report = (body: unknown, authorization?: string) =>
     app.request('/v1/storage', {
       method: 'POST',

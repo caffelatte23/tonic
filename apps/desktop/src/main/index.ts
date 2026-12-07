@@ -30,6 +30,7 @@ import { openLibrary, parsePlaylistName } from './library/library.ts';
 import { parseTagEdit } from './library/write.ts';
 import { createPlayer } from './player/player.ts';
 import { loadSettings, saveSettings } from './settings.ts';
+import { openLog } from './sync/log.ts';
 import { loadSelection, saveSelection } from './sync/selection.ts';
 
 import type { Cover } from '../preload/bridge.ts';
@@ -285,22 +286,29 @@ void app.whenReady().then(() => {
     }
   });
 
+  const selectionFile = join(app.getPath('userData'), 'sync-selection.json');
+  const log = openLog(join(app.getPath('userData'), 'sync-log.json'));
   // started once the window is up, so the phone's server never delays it
   const sync = new Promise<void>((resolve) =>
     win.once('ready-to-show', () => resolve()),
   )
     .then(() => import('./sync/server.ts'))
     .then(({ startSync }) =>
-      startSync(
-        join(app.getPath('userData'), 'pairing.json'),
-        () => win.webContents.send('sync:paired'),
-        () => win.webContents.send('sync:storage'),
-      ),
+      startSync(join(app.getPath('userData'), 'pairing.json'), {
+        library,
+        selection: () => loadSelection(selectionFile),
+        onPaired: () => win.webContents.send('sync:paired'),
+        onStorage: () => win.webContents.send('sync:storage'),
+        onProgress: (device, progress) => {
+          log.report(device, progress);
+          win.webContents.send('sync:progress');
+        },
+      }),
     );
   sync.catch((error: unknown) => console.error('[sync] not started', error));
   ipcMain.handle('sync:devices', async () => (await sync).devices());
   ipcMain.handle('sync:offer', async () => (await sync).offer());
-  const selectionFile = join(app.getPath('userData'), 'sync-selection.json');
+  ipcMain.handle('sync:log', () => log.runs());
   ipcMain.handle('sync:selection', () => loadSelection(selectionFile));
   ipcMain.handle('sync:set-selection', (_event, selection: unknown) => {
     const parsed = parseSyncSelection(selection);

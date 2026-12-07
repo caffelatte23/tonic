@@ -20,6 +20,8 @@ import { input } from '../../styled-system/recipes';
 import { Checkbox } from '../ui/checkbox.ts';
 import { Input } from '../ui/input.ts';
 import { browser } from './browse.ts';
+import { dateTime } from './clock.ts';
+import { SyncLog } from './SyncLog.tsx';
 import { WindowedList } from './WindowedList.tsx';
 
 import type { LibraryView, PairedDevice } from '../preload/bridge.ts';
@@ -31,12 +33,6 @@ const ellipsis = css({
   whiteSpace: 'nowrap',
 });
 const heading = css({ textStyle: 'section', mb: '3' });
-const at = new Intl.DateTimeFormat('ja', {
-  month: 'long',
-  day: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-});
 
 type Album = {
   key: string;
@@ -124,6 +120,7 @@ export function Sync({ library }: { library: LibraryView }) {
     >
       <h1 className={css({ textStyle: 'title', mb: '6' })}>同期</h1>
       <Room count={chosen.size} total={total} />
+      <SyncLog />
       {selection && (
         <div
           className={css({
@@ -151,7 +148,7 @@ export function Sync({ library }: { library: LibraryView }) {
   );
 }
 
-/** Each paired phone's free space, with the chosen songs against it. */
+/** Each paired phone's free space, with the chosen songs against it and what Tonic's songs already take. */
 function Room({ count, total }: { count: number; total: number }) {
   const [devices, setDevices] = useState<PairedDevice[] | null>(null);
   useEffect(() => {
@@ -196,9 +193,10 @@ function Room({ count, total }: { count: number; total: number }) {
             </div>
           );
         }
-        const free = storage.freeBytes;
-        const over = total > free;
-        const share = free === 0 ? 0 : total / free;
+        const { freeBytes: free, songBytes } = storage;
+        const room = free + songBytes;
+        const over = total > room;
+        const share = room === 0 ? 0 : total / room;
         return (
           <div key={name}>
             <p className={css({ mb: '2' })}>
@@ -207,13 +205,16 @@ function Room({ count, total }: { count: number; total: number }) {
                 {bytes(free)}
               </span>{' '}
               / {bytes(storage.totalBytes)}
-              <span className={sub}>（{at.format(storage.at)} 時点）</span>
+              {songBytes > 0 && `・Tonic の曲 ${bytes(songBytes)}`}
+              <span className={sub}>
+                （{dateTime.format(storage.at)} 時点）
+              </span>
             </p>
             <meter
-              aria-label={`${name} の空きに対する選んだ曲`}
+              aria-label={`${name} に入る量に対する選んだ曲`}
               min={0}
-              max={Math.max(free, 1)}
-              value={Math.min(total, free)}
+              max={Math.max(room, 1)}
+              value={Math.min(total, room)}
               data-over={over || undefined}
               className={css({
                 display: 'block',
@@ -240,8 +241,8 @@ function Room({ count, total }: { count: number; total: number }) {
             >
               {chosen}
               {over
-                ? `（空きより ${bytes(total - free)} 多く、入りきりません）`
-                : `（空きの ${total > 0 && share < 0.01 ? '1% 未満' : `${Math.round(share * 100)}%`}）`}
+                ? `（入る量より ${bytes(total - room)} 多く、入りきりません）`
+                : `（入る量の ${total > 0 && share < 0.01 ? '1% 未満' : `${Math.round(share * 100)}%`}）`}
             </output>
           </div>
         );
