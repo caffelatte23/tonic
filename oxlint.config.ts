@@ -23,6 +23,10 @@ export default defineConfig({
             message:
               'apps/desktop/src/ui/ から import し、AlertDialog.Content の形で使う',
           },
+          {
+            group: ['expo-audio', 'expo-audio/*'],
+            message: 'apps/mobile/src/player/ の player を使う',
+          },
         ],
       },
     ],
@@ -49,7 +53,7 @@ export default defineConfig({
       },
     },
     {
-      files: ['apps/desktop/src/ui/**'],
+      files: ['apps/desktop/src/ui/**', 'apps/mobile/src/player/**'],
       rules: { 'no-restricted-imports': 'off' },
     },
   ],
