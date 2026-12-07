@@ -1,7 +1,9 @@
 import {
+  clock,
   collator,
   evaluate,
   newSmartQuery,
+  playTime,
   smartOps,
   smartSortKeys,
   type SmartField,
@@ -25,7 +27,6 @@ import { css, cx } from '../../styled-system/css';
 import { button, iconButton, input } from '../../styled-system/recipes';
 import { Input } from '../ui/input.ts';
 import { Select } from '../ui/select.ts';
-import { clock, total } from './clock.ts';
 import { DeletePlaylist, Name } from './Playlist.tsx';
 import { menuContent, menuItem } from './popup.ts';
 import { WindowedList } from './WindowedList.tsx';
@@ -255,7 +256,7 @@ export function SmartPlaylist({
         onChange={change}
       />
       <output className={cx(sub, css({ textStyle: 'label', my: '4' }))}>
-        {trackIds.length} 曲 · {total(durationMs)}
+        {trackIds.length} 曲 · {playTime(durationMs)}
       </output>
       {trackIds.length === 0 ? (
         query && <p className={sub}>条件に合う曲はありません</p>

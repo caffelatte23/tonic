@@ -1,3 +1,4 @@
+import { clock, type TrackId } from '@tonic/core';
 import { browser, type Group } from '@tonic/core/browse';
 import { sizes } from '@tonic/tokens';
 import {
@@ -14,14 +15,12 @@ import { css, cx } from '../../styled-system/css';
 import { button, input } from '../../styled-system/recipes';
 import { Input } from '../ui/input.ts';
 import { createMenuController, Menu } from '../ui/menu.ts';
-import { clock } from './clock.ts';
 import { menuContent, menuItem } from './popup.ts';
 import { EditTags } from './TagEditor.tsx';
 import { views, type BrowseView } from './views.ts';
 import { WindowedList } from './WindowedList.tsx';
 
 import type { LibraryView, PlaylistRow, TrackRow } from '../preload/bridge.ts';
-import type { TrackId } from '@tonic/core';
 
 export function AddFolder({ onAdded }: { onAdded: () => void }) {
   const [adding, setAdding] = useState(false);

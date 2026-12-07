@@ -1,3 +1,4 @@
+import { clock, playTime, type TrackId } from '@tonic/core';
 import { sizes } from '@tonic/tokens';
 import {
   useCallback,
@@ -19,10 +20,7 @@ import {
 } from '../preload/bridge.ts';
 import { AlertDialog } from '../ui/alert-dialog.ts';
 import { Input } from '../ui/input.ts';
-import { clock, total } from './clock.ts';
 import { WindowedList } from './WindowedList.tsx';
-
-import type { TrackId } from '@tonic/core';
 
 type Entry = { id: TrackId; index: number };
 
@@ -271,7 +269,7 @@ export function Playlist({
         </div>
       </div>
       <output className={cx(sub, css({ textStyle: 'label', mb: '4' }))}>
-        {trackIds.length} 曲 · {total(durationMs)}
+        {trackIds.length} 曲 · {playTime(durationMs)}
       </output>
       {trackIds.length === 0 ? (
         <p className={sub}>
