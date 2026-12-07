@@ -80,6 +80,15 @@ const config: ExpoConfig = {
     'expo-secure-store',
     // reads the pairing QR code; no video, so no microphone
     ['expo-camera', { recordAudioAndroid: false }],
+    // plays with the screen off, from a foreground service; nothing is recorded
+    [
+      'expo-audio',
+      {
+        enableBackgroundPlayback: true,
+        recordAudioAndroid: false,
+        enableBackgroundRecording: false,
+      },
+    ],
     // the PC serves plain HTTP on the home LAN
     ['expo-build-properties', { android: { usesCleartextTraffic: true } }],
     // without this, 3-button navigation gets a system scrim that ignores the app's theme
