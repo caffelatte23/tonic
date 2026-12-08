@@ -2,13 +2,14 @@ import { createHash } from 'node:crypto';
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { findPc, loadPairing, pair, reportStorage } from '@/sync/pc';
+import { findPc, loadPairing, pair, reportStorage, sendPlays } from '@/sync/pc';
 
 import type {
   DeviceToken,
   Pairing,
   PairingOffer,
   PcId,
+  PlayReport,
 } from '@tonic/core/sync';
 
 // the native modules pc.ts reaches for
@@ -113,6 +114,21 @@ test('a PC that cannot be reached or refuses is only logged', async () => {
   );
   await expect(reportStorage(pairing)).resolves.toBeUndefined();
   expect(warn).toHaveBeenCalledTimes(2);
+});
+
+test('plays count as sent only when the PC says so', async () => {
+  const report = { events: [] } satisfies PlayReport;
+  let status = 204;
+  const post = vi.fn<typeof fetch>(async () => new Response(null, { status }));
+  vi.stubGlobal('fetch', post);
+  await expect(sendPlays(pairing, report)).resolves.toBeUndefined();
+  const [url, init = {}] = post.mock.calls[0]!;
+  expect(url).toBe('http://192.168.150.102:41234/v1/plays');
+  expect(init.headers).toMatchObject({ authorization: 'Bearer phone-token' });
+  expect(JSON.parse(init.body as string)).toEqual(report);
+  // a PC from before this route
+  status = 404;
+  await expect(sendPlays(pairing, report)).rejects.toBeInstanceOf(Error);
 });
 
 describe('findPc', () => {

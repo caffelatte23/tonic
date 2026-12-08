@@ -4,6 +4,7 @@ import type {
   ContentHash,
   PcId,
   PlaylistId,
+  PlayReport,
   SyncTrack,
   TrackId,
 } from '@tonic/core/sync';
@@ -33,4 +34,14 @@ export const playlists = sqliteTable('playlists', {
   name: text().notNull(),
   /** In order, with songs that are not on the phone (yet). */
   trackIds: text({ mode: 'json' }).$type<TrackId[]>().notNull(),
+});
+
+/** Every play and skip on this phone that no PC has confirmed yet. */
+export const plays = sqliteTable('plays', {
+  id: text().primaryKey(),
+  trackId: integer().$type<TrackId>().notNull(),
+  kind: text().$type<PlayReport['events'][number]['kind']>().notNull(),
+  at: integer().notNull(),
+  /** The song's, so `trackId` is an id of that PC. */
+  pcId: text().$type<PcId>(),
 });

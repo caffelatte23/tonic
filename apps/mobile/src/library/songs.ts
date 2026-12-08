@@ -1,15 +1,26 @@
-import { asc, count, sql, sum } from 'drizzle-orm';
+import { asc, count, sql, sum, type Column } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/expo-sqlite';
 import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
 import { openDatabaseSync } from 'expo-sqlite';
 
-import { playlists, songs } from '@/library/schema';
+import { playlists, plays, songs } from '@/library/schema';
 
 import migrations from '../../drizzle/migrations';
 
-import type { PcId, SyncPlaylist, SyncTrack, TrackId } from '@tonic/core/sync';
+import type {
+  PcId,
+  PlayReport,
+  SyncPlaylist,
+  SyncTrack,
+  TrackId,
+} from '@tonic/core/sync';
 
 export type StoredSong = SyncTrack & { pcId: PcId | null };
+export type StoredPlay = PlayReport['events'][number] & { pcId: PcId | null };
+
+// one parameter, because SQLite limits how many a statement can have
+const inList = (column: Column, ids: readonly (number | string)[]) =>
+  sql`${column} in (select value from json_each(${JSON.stringify(ids)}))`;
 
 async function openDb() {
   const db = drizzle(openDatabaseSync('library.db'));
@@ -37,14 +48,7 @@ export async function saveSong(track: SyncTrack, pcId: PcId) {
 }
 
 export async function removeSongs(ids: readonly TrackId[]) {
-  // one parameter, because SQLite limits how many a statement can have
-  await (
-    await library()
-  )
-    .delete(songs)
-    .where(
-      sql`${songs.id} in (select value from json_each(${JSON.stringify(ids)}))`,
-    );
+  await (await library()).delete(songs).where(inList(songs.id, ids));
 }
 
 /** In the order they were made on the PC, which is the order of their ids. */
@@ -58,6 +62,20 @@ export async function savePlaylists(all: readonly SyncPlaylist[]) {
     tx.delete(playlists).run();
     for (const playlist of all) tx.insert(playlists).values(playlist).run();
   });
+}
+
+/** Keeps a play or skip until a PC has confirmed it. */
+export async function savePlay(play: StoredPlay) {
+  await (await library()).insert(plays).values(play);
+}
+
+/** Oldest first. */
+export async function allPlays(): Promise<StoredPlay[]> {
+  return (await library()).select().from(plays).orderBy(asc(plays.at));
+}
+
+export async function removePlays(ids: readonly string[]) {
+  await (await library()).delete(plays).where(inList(plays.id, ids));
 }
 
 /** How many songs are on the phone, and the bytes their files take. */
