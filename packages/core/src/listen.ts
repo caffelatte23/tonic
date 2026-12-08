@@ -1,11 +1,13 @@
+// When a song counts as played or skipped, the same on the PC and the phone. The phone imports this as
+// @tonic/core/listen, so it must not import the DB schema.
 import type { PlayEvent, TrackId } from './model.ts';
 
 /** A song counts as played once half of it, or four minutes if that comes first, has actually played. */
 export const playThresholdMs = (durationMs: number) =>
   Math.min(durationMs / 2, 240_000);
 
-/** Players report the position many times a second; a longer step forward is a jump, not listening. */
-const maxStepMs = 1000;
+/** mpv reports the position many times a second; a longer step forward is a jump, not listening. */
+const defaultMaxStepMs = 1000;
 
 /** One pass through one song, from its start until it ends or the listener leaves it. */
 export type Listen = {
@@ -19,7 +21,8 @@ export type Listen = {
 };
 
 export type ListenEvent =
-  | { type: 'position'; ms: number }
+  /** `maxStepMs` is for a player that reports less often: the longest step from its last report that can be listening. */
+  | { type: 'position'; ms: number; maxStepMs?: number }
   /** The next position does not follow on from the last one. */
   | { type: 'seek' }
   /** The listener moved to another song by next, prev or playing another; a stop is not a leave. */
@@ -44,13 +47,14 @@ export function listen(
     case 'leave':
       return [state, state.played ? null : 'skip'];
     case 'position': {
-      const step = state.atMs === null ? 0 : event.ms - state.atMs;
+      const { ms, maxStepMs = defaultMaxStepMs } = event;
+      const step = state.atMs === null ? 0 : ms - state.atMs;
       const heardMs =
         state.heardMs + (step > 0 && step <= maxStepMs ? step : 0);
       const reached =
         !state.played && heardMs > 0 && heardMs >= state.thresholdMs;
       return [
-        { ...state, heardMs, atMs: event.ms, played: state.played || reached },
+        { ...state, heardMs, atMs: ms, played: state.played || reached },
         reached ? 'play' : null,
       ];
     }
