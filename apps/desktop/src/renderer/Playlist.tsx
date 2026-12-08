@@ -401,7 +401,7 @@ export function DeletePlaylist({
           「{playlist.name}」を削除しますか？
         </AlertDialog.Title>
         <AlertDialog.Description className={sub}>
-          曲そのものはライブラリに残ります。
+          曲そのものは残ります。スマホに同期した曲も消えません。
         </AlertDialog.Description>
         <div
           className={css({

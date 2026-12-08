@@ -11,6 +11,8 @@ import type { SyncPlaylist } from './sync/index.ts';
 export const syncSelection = v.object({
   playlists: v.array(rowId<PlaylistId>()),
   albums: v.array(v.string()),
+  /** Songs of deleted playlists, which stay on the phone (`keepSongsOf`). */
+  tracks: v.optional(v.array(rowId<TrackId>())),
 });
 export type SyncSelection = v.InferOutput<typeof syncSelection>;
 
@@ -48,7 +50,7 @@ export function selectedPlaylists(
 }
 
 /**
- * The chosen songs, each once. Smart playlists are evaluated at `now`. A playlist that no longer exists,
+ * The chosen songs, each once. Smart playlists are evaluated at `now`. A playlist or a song that no longer exists,
  * or an album no song has any more, adds nothing.
  */
 export function selectedTracks(
@@ -68,9 +70,36 @@ export function selectedTracks(
       if (key !== null && albums.has(key)) ids.add(track.id);
     }
   }
+  const own = new Set(selection.tracks);
+  if (own.size > 0)
+    for (const { id } of library.tracks) if (own.has(id)) ids.add(id);
   for (const { trackIds } of selectedPlaylists(selection, library, now))
     for (const id of trackIds) ids.add(id);
   return ids;
+}
+
+/**
+ * The selection once the playlist is deleted: the songs that only it had chosen stay chosen, a smart one's as its rule
+ * picks them at `now`.
+ */
+export function keepSongsOf(
+  id: PlaylistId,
+  selection: SyncSelection,
+  library: Parameters<typeof selectedTracks>[1],
+  now: number,
+): SyncSelection {
+  if (!selection.playlists.includes(id)) return selection;
+  const rest = {
+    ...selection,
+    playlists: selection.playlists.filter((other) => other !== id),
+  };
+  const still = selectedTracks(rest, library, now);
+  const only = [...selectedTracks(selection, library, now)].filter(
+    (track) => !still.has(track),
+  );
+  return only.length === 0
+    ? rest
+    : { ...rest, tracks: [...(rest.tracks ?? []), ...only] };
 }
 
 /**

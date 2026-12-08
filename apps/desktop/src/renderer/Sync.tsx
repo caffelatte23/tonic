@@ -4,6 +4,7 @@ import {
   totalBytes,
   type PlaylistId,
   type SyncSelection,
+  type TrackId,
 } from '@tonic/core';
 import { browser, views } from '@tonic/core/browse';
 import { sizes } from '@tonic/tokens';
@@ -47,8 +48,13 @@ type Album = {
  */
 export function Sync({ library }: { library: LibraryView }) {
   const [selection, setSelection] = useState<SyncSelection | null>(null);
+  /** The songs of deleted playlists when the screen opened, so that an uncheck can be taken back. */
+  const [kept, setKept] = useState<TrackId[]>([]);
   useEffect(() => {
-    void window.tonic.syncSelection().then(setSelection);
+    void window.tonic.syncSelection().then((saved) => {
+      setSelection(saved);
+      setKept(saved.tracks ?? []);
+    });
   }, []);
   const change = useCallback((next: SyncSelection) => {
     void window.tonic.setSyncSelection(next);
@@ -84,6 +90,16 @@ export function Sync({ library }: { library: LibraryView }) {
       });
     },
     [change, selection],
+  );
+  const keptCount = useMemo(
+    () => kept.filter((id) => byId.has(id)).length,
+    [kept, byId],
+  );
+  const toggleKept = useCallback(
+    (_: string, on: boolean) => {
+      if (selection) change({ ...selection, tracks: on ? kept : undefined });
+    },
+    [change, selection, kept],
   );
   const toggleAlbum = useCallback(
     (key: string, on: boolean) => {
@@ -121,7 +137,22 @@ export function Sync({ library }: { library: LibraryView }) {
             library={library}
             chosen={selection.playlists}
             onToggle={togglePlaylist}
-          />
+          >
+            {keptCount > 0 && (
+              <li>
+                <Pick
+                  value='kept'
+                  checked={selection.tracks !== undefined}
+                  onToggle={toggleKept}
+                  className={css({ h: 'control' })}
+                >
+                  <span className={cx(ellipsis, sub)}>
+                    削除したリストの {keptCount} 曲
+                  </span>
+                </Pick>
+              </li>
+            )}
+          </Playlists>
           <Albums
             library={library}
             chosen={selection.albums}
@@ -300,10 +331,13 @@ function Playlists({
   library,
   chosen,
   onToggle,
+  children,
 }: {
   library: LibraryView;
   chosen: readonly PlaylistId[];
   onToggle: (id: string, on: boolean) => void;
+  /** Rows after the playlists. */
+  children: ReactNode;
 }) {
   const checked = useMemo(() => new Set(chosen), [chosen]);
   return (
@@ -341,6 +375,7 @@ function Playlists({
             </Pick>
           </li>
         ))}
+        {children}
       </ul>
     </section>
   );

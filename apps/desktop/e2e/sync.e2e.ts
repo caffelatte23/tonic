@@ -385,6 +385,44 @@ test('unchecking an album sends removals, and checking it again withdraws them',
   ).toEqual([]);
 });
 
+test('the songs of a deleted playlist stay on the phone until they are unchecked', async () => {
+  const page = await launch(join(work, 'deleted'));
+  await addMusic(page);
+  await page.evaluate(async () => {
+    const { tracks } = await window.tonic.library();
+    await window.tonic.createPlaylist(
+      'ドライブ',
+      tracks.slice(0, 3).map(({ id }) => id),
+    );
+  });
+  await openSync(page);
+  const phone = await pairPhone(page);
+  await page.getByRole('checkbox', { name: 'ドライブ' }).click();
+  await expect.poll(async () => (await phone.tracks()).length).toBe(3);
+  const ids = (await phone.tracks()).map(({ id }) => id);
+
+  await nav(page).getByRole('button', { name: 'ドライブ' }).click();
+  await page.getByRole('button', { name: '削除', exact: true }).click();
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: '削除', exact: true })
+    .click();
+  await expect.poll(async () => (await phone.snapshot()).playlists).toEqual([]);
+  const { tracks, removed } = await phone.snapshot();
+  expect(tracks.map(({ id }) => id)).toEqual(ids);
+  expect(removed?.filter(({ id }) => ids.includes(id))).toEqual([]);
+
+  await openSync(page);
+  const kept = page.getByRole('checkbox', {
+    name: '削除したリストの 3 曲',
+  });
+  await shoot(page, 'pr16-sync-kept.png');
+  await kept.click();
+  await expect.poll(async () => (await phone.tracks()).length).toBe(0);
+  await kept.click();
+  await expect.poll(async () => (await phone.tracks()).length).toBe(3);
+});
+
 test('a chosen album stays on the phone when its name is edited', async () => {
   const page = await launch(join(work, 'renamed'));
   await addMusic(page);
