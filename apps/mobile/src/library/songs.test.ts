@@ -9,19 +9,29 @@ import { join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
 import { Paths } from 'expo-file-system';
-import { afterAll, expect, test, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { hasFile, keepOnly } from '@/library/files';
-import { allSongs, removeSongs, saveSong, songTotals } from '@/library/songs';
-import { runSync } from '@/sync/run';
+import {
+  allPlaylists,
+  allSongs,
+  removeSongs,
+  savePlaylists,
+  saveSong,
+  songTotals,
+} from '@/library/songs';
+import { runSync, type SyncPorts } from '@/sync/run';
 
 import type {
   ContentHash,
   DeviceToken,
   Pairing,
   PcId,
+  PlaylistId,
+  SyncPlaylist,
   SyncTrack,
   TrackId,
+  TrackList,
 } from '@tonic/core/sync';
 
 vi.mock('expo-file-system', async () => {
@@ -119,6 +129,41 @@ const song = (id: number, version: string, size: number): SyncTrack => ({
 });
 
 const pcId = '0b7e2c4a-1f3d-4e5f-8a9b-0c1d2e3f4a5b' as PcId;
+const pc: Pairing = {
+  pcId,
+  host: 'localhost',
+  port: 41234,
+  token: 'test' as DeviceToken,
+  pcName: 'PC',
+};
+
+/** One run on the real DB and files against a PC that answers with `list`. */
+function syncWith(list: TrackList, change: Partial<SyncPorts> = {}) {
+  const unexpectedDownload = () => {
+    throw new Error('unexpected download');
+  };
+  return runSync(
+    {
+      findPc: async () => pc,
+      syncSnapshot: async () => list,
+      report: async () => {},
+      reportStorage: async () => {},
+      newRun: () => crypto.randomUUID(),
+      freeBytes: () => 0,
+      hasFile,
+      downloadPart: unexpectedDownload,
+      hashPart: unexpectedDownload,
+      finishPart: unexpectedDownload,
+      keepOnly,
+      allSongs,
+      saveSong,
+      removeSongs,
+      savePlaylists,
+      ...change,
+    },
+    () => {},
+  );
+}
 
 test('a song reads back as the PC listed it, and a new version replaces the old one', async () => {
   expect(await allSongs()).toEqual([]);
@@ -139,13 +184,6 @@ test('a song reads back as the PC listed it, and a new version replaces the old 
 });
 
 test('removes 500 songs from SQLite and their files in under ten seconds on the host', async () => {
-  const pc: Pairing = {
-    pcId,
-    host: 'localhost',
-    port: 41234,
-    token: 'test' as DeviceToken,
-    pcName: 'PC',
-  };
   const selected = song(7, 'a', 3_000_000_000);
   await saveSong(selected, pcId);
   const directory = join(String(Paths.document), 'songs');
@@ -161,29 +199,8 @@ test('removes 500 songs from SQLite and their files in under ten seconds on the 
   }
   expect(await songTotals()).toMatchObject({ count: 501 });
   expect(readdirSync(directory)).toHaveLength(501);
-  const unexpectedDownload = () => {
-    throw new Error('unexpected download');
-  };
   const start = performance.now();
-  const result = await runSync(
-    {
-      findPc: async () => pc,
-      syncSnapshot: async () => ({ tracks: [], removed }),
-      report: async () => {},
-      reportStorage: async () => {},
-      newRun: () => crypto.randomUUID(),
-      freeBytes: () => 0,
-      hasFile,
-      downloadPart: unexpectedDownload,
-      hashPart: unexpectedDownload,
-      finishPart: unexpectedDownload,
-      keepOnly,
-      allSongs,
-      saveSong,
-      removeSongs,
-    },
-    () => {},
-  );
+  const result = await syncWith({ tracks: [], removed });
   const elapsed = performance.now() - start;
   expect(result).toMatchObject({ status: 'done', total: 0, failed: 0 });
   expect(await allSongs()).toEqual([{ ...selected, pcId }]);
@@ -192,4 +209,82 @@ test('removes 500 songs from SQLite and their files in under ten seconds on the 
   console.info(
     `500 removals in ${elapsed.toFixed(1)} ms (Node SQLite, host filesystem)`,
   );
+});
+
+describe('playlists', () => {
+  const playlist = (
+    id: number,
+    name: string,
+    ...trackIds: number[]
+  ): SyncPlaylist => ({
+    id: id as PlaylistId,
+    name,
+    trackIds: trackIds as TrackId[],
+  });
+  // song 99 is not on the phone
+  const before = [
+    playlist(2, '朝', 3, 1, 99, 2),
+    playlist(5, 'Drive', 1, 2),
+    playlist(11, 'Empty'),
+  ];
+  const held = [1, 2, 3].map((id) => song(id, 'a', 100));
+
+  beforeEach(async () => {
+    await removeSongs((await allSongs()).map(({ id }) => id));
+    for (const track of held) await saveSong(track, pcId);
+    await savePlaylists(before);
+  });
+
+  test('a rename, a new order and a delete on the PC are the same on the phone, and every song stays', async () => {
+    const after = [playlist(2, '夜', 2, 3, 99), playlist(11, 'Empty', 1)];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(
+        await syncWith({ tracks: [], removed: [], playlists: after }),
+      ).toMatchObject({ status: 'done' });
+      expect(await allPlaylists()).toEqual(after);
+      expect(await allSongs()).toEqual(
+        held.map((track) => ({ ...track, pcId })),
+      );
+    }
+    await syncWith({ tracks: [], removed: [], playlists: [] });
+    expect(await allPlaylists()).toEqual([]);
+    expect(await allSongs()).toHaveLength(held.length);
+  });
+
+  test('a PC that says nothing about them changes none', async () => {
+    await syncWith({ tracks: [], removed: [] });
+    expect(await allPlaylists()).toEqual(before);
+  });
+
+  test('a run without room, or one that loses the PC, still brings them', async () => {
+    const tracks = [song(99, 'a', 100)];
+    const noRoom = [playlist(2, '夜', 1)];
+    expect(await syncWith({ tracks, playlists: noRoom })).toMatchObject({
+      status: 'no-room',
+    });
+    expect(await allPlaylists()).toEqual(noRoom);
+
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => {});
+    const stopped = [playlist(5, 'Drive', 2, 1)];
+    let online = true;
+    const result = await syncWith(
+      { tracks, playlists: stopped },
+      {
+        freeBytes: () => 1000,
+        findPc: async () => (online ? pc : null),
+        downloadPart: async () => {
+          online = false;
+          throw new TypeError('Network request failed');
+        },
+      },
+    );
+    expect(result).toMatchObject({ status: 'stopped', done: 0 });
+    expect(await allPlaylists()).toEqual(stopped);
+  });
+
+  test('a save that fails halfway keeps the ones that were there', async () => {
+    const twice = playlist(7, 'Twice', 1);
+    await expect(savePlaylists([twice, twice])).rejects.toBeInstanceOf(Error);
+    expect(await allPlaylists()).toEqual(before);
+  });
 });

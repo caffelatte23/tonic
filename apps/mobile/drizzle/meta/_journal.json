@@ -15,6 +15,13 @@
       "when": 1796652637380,
       "tag": "0001_song_source",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796691988880,
+      "tag": "0002_playlists",
+      "breakpoints": true
     }
   ]
 }
