@@ -6,12 +6,19 @@ import * as v from 'valibot';
 
 import { saveJson } from './save-json.ts';
 
-export const settings = v.object({
-  theme: v.custom<ThemePreference>(isThemePreference),
+export const volume = v.pipe(
+  v.number(),
+  v.safeInteger(),
+  v.minValue(0),
+  v.maxValue(100),
+);
+const settings = v.object({
+  theme: v.fallback(v.custom<ThemePreference>(isThemePreference), 'system'),
+  volume: v.fallback(volume, 100),
 });
 export type Settings = v.InferOutput<typeof settings>;
 
-const defaults: Settings = { theme: 'system' };
+const defaults: Settings = { theme: 'system', volume: 100 };
 
 /** Missing, corrupt or unknown values fall back to the defaults instead of failing startup. */
 export function parseSettings(text: string): Settings {

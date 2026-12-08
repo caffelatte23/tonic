@@ -79,8 +79,9 @@ const titles = (page: Page, playlist: string) =>
 
 async function makePlaylist(page: Page, name: string) {
   await nav(page)
-    .getByRole('button', { name: '＋ 新しいプレイリスト' })
+    .getByRole('button', { name: '新しいプレイリスト', exact: true })
     .click();
+  await page.getByRole('menuitem', { name: '自分で選ぶ' }).click();
   const field = page.getByRole('textbox', { name: 'プレイリストの名前' });
   await expect
     .poll(() => field.evaluate((e) => e === document.activeElement))
@@ -158,7 +159,7 @@ test('three playlists, songs added and reordered, survive a restart, and play to
       { timeout: 10_000 },
     )
     .toEqual(
-      expect.arrayContaining(['朝', '夜', '散歩', '＋ 新しいプレイリスト']),
+      expect.arrayContaining(['朝', '夜', '散歩', '新しいプレイリスト']),
     );
   await nav(page).getByRole('button', { name: '散歩', exact: true }).click();
   await expect.poll(() => titles(page, '散歩')).toEqual(['Song 4', 'Song 1']);

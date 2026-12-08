@@ -217,7 +217,7 @@ export function Playlist({
             onClick={removeRow}
             className={cx(iconButton(), css({ color: 'textSub' }))}
           >
-            ×
+            <Icon name='close' size='inline' />
           </button>
         </li>
       );
@@ -424,3 +424,4 @@ export function DeletePlaylist({
     </AlertDialog.Root>
   );
 }
+import { Icon } from './icons.tsx';

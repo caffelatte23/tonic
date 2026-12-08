@@ -169,6 +169,11 @@ export const sizes = {
   rowPhone: 60,
   thumb: 44,
   thumbPc: 36,
+  playPc: 40,
+  sliderControl: 20,
+  sliderRail: 2,
+  sliderThumb: 10,
+  volumePc: 96,
 } as const;
 
 export const icon = { stroke: 1.6, inline: 16, header: 20, tab: 22 } as const;

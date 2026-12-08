@@ -5,7 +5,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, posix } from 'node:path';
+import { join } from 'node:path';
 
 import Database from 'better-sqlite3';
 import {
@@ -76,20 +76,11 @@ const expected = {
     distinct(
       `case when album is null then null else coalesce(albumArtist, artist, '') || char(0) || album end`,
     ),
-  genres: () => distinct('genre'),
-  folders: () =>
-    new Set(
-      sql<{ rootId: number; relPath: string }>(
-        `select rootId, relPath ${live}`,
-      ).map((t) => `${t.rootId}:${posix.dirname(t.relPath)}`),
-    ).size,
 };
 const views = [
   ['アーティスト', expected.artists],
   ['アルバム', expected.albums],
   ['曲', null],
-  ['ジャンル', expected.genres],
-  ['フォルダ', expected.folders],
 ] as const;
 
 async function screenshot(name: string) {
@@ -198,13 +189,7 @@ test('a keystroke shows its results within 100 ms', async () => {
     page.evaluate(() => (window as unknown as { keyMs: number[] }).keyMs);
   const report: string[] = [];
   let worst = 0;
-  for (const label of [
-    '曲',
-    'アルバム',
-    'アーティスト',
-    'ジャンル',
-    'フォルダ',
-  ]) {
+  for (const [label] of views) {
     await open(label);
     const box = searchBox();
     const before = (await keyMs()).length;

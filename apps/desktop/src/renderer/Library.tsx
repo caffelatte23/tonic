@@ -302,7 +302,7 @@ function SongTable({
                     </Menu.Item>
                   ))}
                 <Menu.Item value='new-playlist' className={menuItem}>
-                  ＋ 新しいプレイリスト
+                  <Icon name='add' size='inline' /> 新しいプレイリスト
                 </Menu.Item>
               </Menu.SubContent>
             </Menu.Sub>
@@ -460,7 +460,7 @@ export function Browse({
               _hover: { color: 'text' },
             })}
           >
-            ×
+            <Icon name='close' size='inline' />
           </Input.Clear>
         </Input.Group>
       </div>
@@ -531,3 +531,4 @@ export function Browse({
     </section>
   );
 }
+import { Icon } from './icons.tsx';

@@ -154,6 +154,7 @@ export type TagEditError = { id: TrackId; error: string };
 
 /** What the player reports; the position about four times a second while it moves. */
 export type PlayerView = {
+  volume: number;
   /** The song playing or about to, or null when nothing is queued. */
   trackId: TrackId | null;
   paused: boolean;
@@ -224,6 +225,7 @@ export type Bridge = {
   removeFromQueue(index: number): Promise<void>;
   setRepeat(repeat: Repeat): Promise<void>;
   setShuffle(on: boolean): Promise<void>;
+  setVolume(value: number): Promise<void>;
   /** Calls `listener` with the latest view now (if any) and on every change; returns the unsubscribe. */
   onPlayer(listener: (view: PlayerView) => void): () => void;
   /** Same, for the queue. */

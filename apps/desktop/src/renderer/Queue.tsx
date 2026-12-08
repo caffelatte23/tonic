@@ -167,7 +167,7 @@ export function QueuePanel({ tracks }: { tracks: TrackRow[] }) {
               onClick={remove}
               className={cx(iconButton(), css({ color: 'textSub' }))}
             >
-              ×
+              <Icon name='close' size='inline' />
             </button>
           )}
         </li>
@@ -226,3 +226,4 @@ export function QueuePanel({ tracks }: { tracks: TrackRow[] }) {
     </aside>
   );
 }
+import { Icon } from './icons.tsx';

@@ -75,6 +75,47 @@ async function openSettings(page: Page) {
   await page.getByRole('button', { name: '設定' }).click();
 }
 
+test('30 playlists scroll without moving the fixed sidebar controls', async () => {
+  const page = await launch();
+  await page.evaluate(async () => {
+    for (let i = 1; i <= 30; i++) {
+      await window.tonic.createPlaylist(
+        `プレイリスト ${String(i).padStart(2, '0')}`,
+        [],
+      );
+    }
+  });
+  const nav = page.getByRole('navigation', { name: 'メイン' });
+  const settings = nav.getByRole('button', { name: '設定' });
+  const phone = nav.getByRole('button', { name: 'スマホ' });
+  const create = nav.getByRole('button', { name: '新しいプレイリスト' });
+  await expect
+    .poll(() => nav.getByRole('button', { name: /^プレイリスト \d/ }).count())
+    .toBe(30);
+  const fixed = await Promise.all([
+    phone.boundingBox(),
+    settings.boundingBox(),
+    create.boundingBox(),
+  ]);
+  await nav
+    .getByRole('button', { name: 'プレイリスト 30' })
+    .scrollIntoViewIfNeeded();
+  expect(
+    await Promise.all([
+      phone.boundingBox(),
+      settings.boundingBox(),
+      create.boundingBox(),
+    ]),
+  ).toEqual(fixed);
+  expect(await nav.evaluate((el) => el.scrollWidth)).toBe(
+    await nav.evaluate((el) => el.clientWidth),
+  );
+  await phone.click();
+  await settings.click();
+  await create.press('Enter');
+  await page.getByRole('menuitem', { name: '自分で選ぶ' }).waitFor();
+});
+
 const isChecked = async (page: Page, name: string) =>
   (await page.getByRole('radio', { name, checked: true }).count()) === 1;
 

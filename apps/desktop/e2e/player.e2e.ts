@@ -77,6 +77,52 @@ async function launch(): Promise<Page> {
 }
 
 const bar = (page: Page) => page.getByRole('contentinfo', { name: '再生' });
+const mpvVolume = (pid: number) =>
+  new Promise<unknown>((resolve, reject) => {
+    const socket = connect(`\\\\.\\pipe\\tonic-mpv-${pid}-1`, () => {
+      socket.write('{"command":["get_property","volume"],"request_id":1}\n');
+    });
+    let pending = '';
+    socket.on('data', (chunk: Buffer) => {
+      pending += chunk.toString();
+      const lines = pending.split('\n');
+      pending = lines.pop() ?? '';
+      for (const line of lines) {
+        const reply = JSON.parse(line);
+        if (reply.request_id === 1) {
+          socket.destroy();
+          resolve(reply.data);
+          break;
+        }
+      }
+    });
+    socket.once('error', reject);
+    socket.setTimeout(1000, () =>
+      socket.destroy(new Error('mpv volume query timed out')),
+    );
+  });
+
+test('the volume slider updates mpv and survives a restart', async () => {
+  let page = await launch();
+  let volume = bar(page).getByRole('slider', { name: '音量' });
+  await page.getByRole('cell', { name: 'Song 1' }).dblclick();
+  await volume.press('PageDown');
+  await expect.poll(() => volume.inputValue()).toBe('90');
+  const pid = await app!.evaluate(() => process.pid);
+  await expect.poll(() => mpvVolume(pid)).toBe(90);
+  const control = bar(page).locator('[data-slot=slider-control]').last();
+  await control.click();
+  await expect.poll(() => volume.inputValue()).toBe('50');
+  await expect.poll(() => mpvVolume(pid)).toBe(50);
+
+  await app!.close();
+  page = await launch();
+  volume = bar(page).getByRole('slider', { name: '音量' });
+  await expect.poll(() => volume.inputValue()).toBe('50');
+  const restartedPid = await app!.evaluate(() => process.pid);
+  await expect.poll(() => mpvVolume(restartedPid)).toBe(50);
+});
+
 const elapsedMs = async (page: Page) => {
   const [m = 0, s = 0] = (await page.getByTestId('elapsed').textContent())!
     .split(':')
