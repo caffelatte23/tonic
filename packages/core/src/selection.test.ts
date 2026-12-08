@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   emptySelection,
   followAlbums,
+  keepSongsOf,
   parseSyncSelection,
   selectedPlaylists,
   selectedTracks,
@@ -143,6 +144,8 @@ describe('parseSyncSelection', () => {
     };
     expect(parseSyncSelection(selection)).toEqual(selection);
     expect(parseSyncSelection(emptySelection)).toEqual(emptySelection);
+    const kept = { ...selection, tracks: [4] };
+    expect(parseSyncSelection(kept)).toEqual(kept);
   });
 
   test.each([
@@ -157,8 +160,45 @@ describe('parseSyncSelection', () => {
     { playlists: ['1'], albums: [] },
     { playlists: [], albums: [1] },
     { playlists: {}, albums: [] },
+    { playlists: [], albums: [], tracks: ['1'] },
   ])('rejects %j', (value) => {
     expect(parseSyncSelection(value)).toBeNull();
+  });
+});
+
+describe('keepSongsOf', () => {
+  const library = { tracks, playlists };
+  const select = (ids: number[], albums: string[] = []): SyncSelection => ({
+    playlists: ids as PlaylistId[],
+    albums,
+  });
+  const remove = (id: number, from: SyncSelection) =>
+    keepSongsOf(id as PlaylistId, from, library, now);
+
+  test('every song stays chosen once the playlist is deleted, manual or smart', () => {
+    const before = select([1, 2]);
+    const after = remove(2, remove(1, before));
+    expect(after.playlists).toEqual([]);
+    expect(selectedTracks(after, { tracks, playlists: [] }, now)).toEqual(
+      new Set([3, 5, 6]),
+    );
+  });
+
+  test('a song that an album also chose still goes with the album', () => {
+    expect(remove(1, select([1], [albumA]))).toEqual({
+      ...select([], [albumA]),
+      tracks: [6],
+    });
+  });
+
+  test('a playlist that was not chosen chooses nothing', () => {
+    expect(remove(1, select([2]))).toEqual(select([2]));
+  });
+
+  test('a kept song that left the library is not chosen', () => {
+    const after = remove(1, select([1]));
+    const left = { tracks: tracks.filter(({ id }) => id !== 3), playlists: [] };
+    expect(selectedTracks(after, left, now)).toEqual(new Set([6]));
   });
 });
 

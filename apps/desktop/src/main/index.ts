@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import {
   followAlbums,
   parseOrThrow,
+  keepSongsOf,
   parseSyncSelection,
   repeats,
   rowId,
@@ -107,9 +108,17 @@ void app.whenReady().then(() => {
     (_event, id: unknown, ids: unknown) =>
       library.setPlaylistTracks(playlistId(id), songIds(ids)),
   );
-  ipcMain.handle('library:delete-playlist', (_event, id: unknown) =>
-    library.deletePlaylist(playlistId(id)),
-  );
+  ipcMain.handle('library:delete-playlist', (_event, id: unknown) => {
+    const parsed = playlistId(id);
+    // before the delete: a phone that syncs in between would be told to remove the songs
+    const selection = readSelection(selectionFile);
+    if (selection)
+      saveSelection(
+        selectionFile,
+        keepSongsOf(parsed, selection, library.view(), Date.now()),
+      );
+    library.deletePlaylist(parsed);
+  });
 
   // mpv's output alone does not keep Windows awake (powercfg /requests lists nothing while it plays)
   let awake: number | null = null;
