@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./browse": "./src/browse.ts",
+    "./queue": "./src/queue.ts",
     "./sync": "./src/sync/index.ts",
     "./package.json": "./package.json"
   },
