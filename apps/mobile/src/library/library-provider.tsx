@@ -1,12 +1,10 @@
-import { browser, views } from '@tonic/core/browse';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
-import { allSongs } from '@/library/songs';
+import { finder, type BrowseView } from '@/library/browse';
+import { allPlaylists, allSongs } from '@/library/songs';
 import { LibraryContext, type Songs } from '@/library/use-library';
 import { player } from '@/player/use-player';
 import { useSync } from '@/sync/use-sync';
-
-import type { BrowseView } from '@/library/browse';
 
 // shows in logcat (ReactNativeJS), release builds included
 const logSince = (started: number, what: string) =>
@@ -16,13 +14,13 @@ const logSince = (started: number, what: string) =>
 
 async function readSongs(): Promise<Songs> {
   let started = performance.now();
-  const tracks = await allSongs();
+  const [tracks, playlists] = await Promise.all([allSongs(), allPlaylists()]);
   const count = tracks.length;
   logSince(started, `${count} songs read`);
   player.refresh(tracks);
 
   started = performance.now();
-  const find = browser(views, tracks);
+  const find = finder(tracks, playlists);
   logSince(started, `index ${count} songs`);
 
   const sorted = new Set<BrowseView>();
@@ -39,7 +37,7 @@ async function readSongs(): Promise<Songs> {
   };
 }
 
-/** The songs on the phone, read once and again after each sync, and the sync itself. */
+/** The songs and playlists on the phone, read once and again after each sync, and the sync itself. */
 export function LibraryProvider({ children }: { children: ReactNode }) {
   const [songs, setSongs] = useState<Songs>({ status: 'loading' });
   const read = useCallback(() => {

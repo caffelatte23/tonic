@@ -7,7 +7,7 @@ import { LineList } from '@/library/line-list';
 import { useLibrary } from '@/library/use-library';
 import { useAppTheme } from '@/theme/app-theme';
 
-/** One artist or one album, named by `groupHref`. */
+/** One artist, album or playlist, named by `groupHref`. */
 export default function GroupScreen() {
   const { theme } = useAppTheme();
   const { colors, space, layout } = theme;
@@ -21,7 +21,7 @@ export default function GroupScreen() {
     return (
       <View style={{ gap: space[6], padding: layout.phonePaddingX }}>
         <Text style={[theme.text.body, { color: colors.textSub }]}>
-          このアーティストやアルバムは、もうありません。同期で曲の情報が変わったのかもしれません。
+          この一覧は、もうありません。同期で変わったか、なくなったのかもしれません。
         </Text>
         <Button
           label='ライブラリに戻る'
