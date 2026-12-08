@@ -1,3 +1,4 @@
+import { nextRepeat, repeatLabel } from '@tonic/core/queue';
 import { Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -52,10 +53,15 @@ export default function PlayerScreen() {
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          justifyContent: 'center',
-          gap: space[8],
+          justifyContent: 'space-between',
         }}
       >
+        <IconButton
+          symbol='shuffle'
+          label='シャッフル'
+          on={state.shuffle}
+          onPress={() => player.setShuffle(!state.shuffle)}
+        />
         <IconButton
           symbol='skip_previous'
           label='前の曲'
@@ -68,6 +74,12 @@ export default function PlayerScreen() {
           label='次の曲'
           onPress={player.next}
           size='touchLg'
+        />
+        <IconButton
+          symbol={state.repeat === 'one' ? 'repeat_one' : 'repeat'}
+          label={repeatLabel[state.repeat]}
+          on={state.repeat !== 'off'}
+          onPress={() => player.setRepeat(nextRepeat[state.repeat])}
         />
       </View>
     </SafeAreaView>
