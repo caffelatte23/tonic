@@ -171,6 +171,7 @@ function phone(
             owners.delete(id);
           }
         }),
+      savePlaylists: async () => {},
     };
 
     const result: SyncResult | 'died' | 'failed' = await Promise.race([

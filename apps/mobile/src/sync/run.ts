@@ -2,6 +2,7 @@ import {
   toDownload,
   type Pairing,
   type PcId,
+  type SyncPlaylist,
   type SyncProgress,
   type SyncTrack,
   type TrackId,
@@ -36,6 +37,8 @@ export type SyncPorts = {
   allSongs(): Promise<StoredSong[]>;
   saveSong(track: SyncTrack, pcId: PcId): Promise<void>;
   removeSongs(ids: readonly TrackId[]): Promise<void>;
+  /** Replaces every playlist on the phone. */
+  savePlaylists(all: readonly SyncPlaylist[]): Promise<void>;
 };
 
 type Counts = {
@@ -75,10 +78,26 @@ export async function runSync(
 
   const stored = await ports.allSongs();
   // oxlint-disable-next-line react-doctor/server-sequential-independent-await -- read the selection after the local DB is ready
-  const { tracks: wanted, removed = [] } = await ports.syncSnapshot(pc);
+  const {
+    tracks: wanted,
+    removed = [],
+    playlists,
+  } = await ports.syncSnapshot(pc);
   const held = removed.length
     ? await applyRemovals(ports, pc, stored, wanted, removed)
     : stored;
+  if (playlists) {
+    const started = performance.now();
+    await ports.savePlaylists(playlists);
+    const count = playlists.reduce(
+      (sum, { trackIds }) => sum + trackIds.length,
+      0,
+    );
+    // shows in logcat (ReactNativeJS), release builds included
+    console.log(
+      `[sync] ${playlists.length} playlists, ${count} songs saved ${Math.round(performance.now() - started)} ms`,
+    );
+  }
   // a row whose file is missing or cut short does not count, so the song comes again
   const songs = toDownload(
     wanted,

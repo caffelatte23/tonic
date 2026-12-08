@@ -10,7 +10,12 @@ import {
   hashPart,
   keepOnly,
 } from '@/library/files';
-import { allSongs, removeSongs, saveSong } from '@/library/songs';
+import {
+  allSongs,
+  removeSongs,
+  savePlaylists,
+  saveSong,
+} from '@/library/songs';
 import {
   allowLocalNetwork,
   findPc,
@@ -50,6 +55,7 @@ async function syncNow(show: (view: SyncView) => void): Promise<SyncView> {
       allSongs,
       saveSong,
       removeSongs,
+      savePlaylists,
     },
     show,
   );

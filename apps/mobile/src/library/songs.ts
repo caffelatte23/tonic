@@ -1,13 +1,13 @@
-import { count, sql, sum } from 'drizzle-orm';
+import { asc, count, sql, sum } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/expo-sqlite';
 import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
 import { openDatabaseSync } from 'expo-sqlite';
 
-import { songs } from '@/library/schema';
+import { playlists, songs } from '@/library/schema';
 
 import migrations from '../../drizzle/migrations';
 
-import type { PcId, SyncTrack, TrackId } from '@tonic/core/sync';
+import type { PcId, SyncPlaylist, SyncTrack, TrackId } from '@tonic/core/sync';
 
 export type StoredSong = SyncTrack & { pcId: PcId | null };
 
@@ -45,6 +45,19 @@ export async function removeSongs(ids: readonly TrackId[]) {
     .where(
       sql`${songs.id} in (select value from json_each(${JSON.stringify(ids)}))`,
     );
+}
+
+/** In the order they were made on the PC, which is the order of their ids. */
+export async function allPlaylists(): Promise<SyncPlaylist[]> {
+  return (await library()).select().from(playlists).orderBy(asc(playlists.id));
+}
+
+/** Makes these the phone's playlists; every other one goes. */
+export async function savePlaylists(all: readonly SyncPlaylist[]) {
+  (await library()).transaction((tx) => {
+    tx.delete(playlists).run();
+    for (const playlist of all) tx.insert(playlists).values(playlist).run();
+  });
 }
 
 /** How many songs are on the phone, and the bytes their files take. */
