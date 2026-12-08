@@ -1,4 +1,4 @@
-import { clock } from '@tonic/core';
+import { clock, nextRepeat, repeatLabel } from '@tonic/core';
 import { icon } from '@tonic/tokens';
 import { useCallback, useEffect, useState } from 'react';
 
@@ -7,7 +7,7 @@ import { iconButton } from '../../styled-system/recipes';
 import { Slider } from '../ui/slider.ts';
 import { useQueue } from './useQueue.ts';
 
-import type { PlayerView, Repeat, TrackRow } from '../preload/bridge.ts';
+import type { PlayerView, TrackRow } from '../preload/bridge.ts';
 
 const stopped: PlayerView = {
   trackId: null,
@@ -29,16 +29,6 @@ const glyph = {
   queue: 'M4 6h12M4 12h12M4 18h7M15 15l5 3-5 3z',
 };
 
-const nextRepeat: Record<Repeat, Repeat> = {
-  off: 'all',
-  all: 'one',
-  one: 'off',
-};
-const repeatLabel: Record<Repeat, string> = {
-  off: 'リピート：オフ',
-  all: 'リピート：すべて',
-  one: 'リピート：1曲',
-};
 // a pressed toggle takes the accent and a dot under it; the dot is what shows in the mono theme
 const toggled = css({
   position: 'relative',

@@ -3,6 +3,7 @@ export * from './tags.ts';
 export * from './reconcile.ts';
 export * from './schema.ts';
 export * from './listen.ts';
+export * from './queue.ts';
 export * from './smart.ts';
 export * from './selection.ts';
 export * from './valid.ts';

@@ -5,6 +5,7 @@ import {
   followAlbums,
   parseOrThrow,
   parseSyncSelection,
+  repeats,
   rowId,
   smartQuery,
 } from '@tonic/core';
@@ -26,7 +27,7 @@ import {
 } from 'electron';
 import * as v from 'valibot';
 
-import { coverOf, repeats } from '../preload/bridge.ts';
+import { coverOf } from '../preload/bridge.ts';
 import { openLibrary, parsePlaylistName } from './library/library.ts';
 import { parseTagEdit } from './library/write.ts';
 import { createPlayer } from './player/player.ts';

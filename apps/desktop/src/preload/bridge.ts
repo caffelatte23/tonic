@@ -3,6 +3,7 @@ import * as v from 'valibot';
 import type {
   AudioFormat,
   PlaylistId,
+  Repeat,
   SmartQuery,
   SyncSelection,
   TrackId,
@@ -160,9 +161,6 @@ export type PlayerView = {
   durationMs: number;
   error: string | null;
 };
-
-export const repeats = ['off', 'all', 'one'] as const;
-export type Repeat = (typeof repeats)[number];
 
 /** The play queue, sent when it changes. */
 export type QueueView = {

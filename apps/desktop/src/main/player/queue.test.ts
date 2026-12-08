@@ -3,7 +3,6 @@ import { expect, test } from 'vitest';
 import {
   currentTrack,
   idle,
-  nextIndex,
   reduce,
   songTurn,
   type EntryId,
@@ -297,14 +296,6 @@ const startedFive: QueueEvent[] = [
 const list = (state: QueueState) => (state.kind === 'idle' ? [] : state.list);
 const nextTrack = (state: QueueState) =>
   state.kind === 'idle' || !state.next ? null : state.list[state.next.index];
-
-test('the next song: in order, then nothing, the first again, or the same one', () => {
-  expect(nextIndex(five, 1, 'off')).toBe(2);
-  expect(nextIndex(five, 4, 'off')).toBeNull();
-  expect(nextIndex(five, 4, 'all')).toBe(0);
-  expect(nextIndex(five, 2, 'one')).toBe(2);
-  expect(nextIndex([], 0, 'all')).toBeNull();
-});
 
 test('repeat all preloads the first song after the last; repeat one preloads the same song', () => {
   const all = run([

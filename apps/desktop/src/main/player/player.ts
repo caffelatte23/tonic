@@ -10,6 +10,7 @@ import {
   type Listen,
   type ListenEvent,
   type PlayEvent,
+  type Repeat,
   type TrackId,
 } from '@tonic/core';
 
@@ -23,7 +24,7 @@ import {
   type QueueState,
 } from './queue.ts';
 
-import type { PlayerView, QueueView, Repeat } from '../../preload/bridge.ts';
+import type { PlayerView, QueueView } from '../../preload/bridge.ts';
 
 const mpvArgs = [
   '--idle=yes',

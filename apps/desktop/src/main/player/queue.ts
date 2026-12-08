@@ -1,6 +1,15 @@
-import { shuffle, type TrackId } from '@tonic/core';
-
-import type { Repeat } from '../../preload/bridge.ts';
+import {
+  moveSong,
+  nextIndex,
+  playNext,
+  removeSong,
+  setShuffled,
+  skipIndex,
+  startOrder,
+  type Order,
+  type Repeat,
+  type TrackId,
+} from '@tonic/core';
 
 /**
  * mpv's `playlist_entry_id`. mpv never reuses one within a process, so it works as the generation counter:
@@ -13,13 +22,14 @@ type Slot = { index: number; entryId: EntryId | null };
 /** Chosen by the listener; kept while the queue comes and goes. */
 type Mode = { repeat: Repeat; shuffle: boolean };
 
-type Queue = Mode & {
-  list: readonly TrackId[];
-  /** While shuffled: the list in its own order, which shuffle off goes back to. */
-  unshuffled: readonly TrackId[] | null;
-  /** mpv's playlist is the current song and this one, preloaded so the change is gapless. */
-  next: Slot | null;
-};
+/** The order; its index is in `current`. */
+type Songs = Omit<Order<TrackId>, 'index'>;
+
+type Queue = Mode &
+  Songs & {
+    /** mpv's playlist is the current song and this one, preloaded so the change is gapless. */
+    next: Slot | null;
+  };
 
 export type QueueState =
   | (Mode & { kind: 'idle' })
@@ -76,17 +86,6 @@ const idleFrom = ({ repeat, shuffle }: Mode): QueueState => ({
   shuffle,
 });
 
-/** The song after `index` when it plays to its end. The only place that decides it. */
-export function nextIndex(
-  list: readonly TrackId[],
-  index: number,
-  repeat: Repeat,
-): number | null {
-  if (repeat === 'one') return index;
-  if (index + 1 < list.length) return index + 1;
-  return repeat === 'all' && list.length > 0 ? 0 : null;
-}
-
 const slotAfter = (queue: Queue, index: number): Slot | null => {
   const at = nextIndex(queue.list, index, queue.repeat);
   return at === null ? null : { index: at, entryId: null };
@@ -98,7 +97,7 @@ const append = (queue: Queue, slot: Slot | null): MpvCommand[] =>
     : [];
 
 function play(
-  { repeat, shuffle, list, unshuffled }: Queue,
+  { repeat, shuffle, list, unshuffled }: Mode & Songs,
   index: number,
   startMs?: number,
 ): [QueueState, MpvCommand[]] {
@@ -124,12 +123,13 @@ function play(
 /** The queue after an edit: the current song plays on, and mpv's preloaded next song is swapped if it changed. */
 function edit(
   state: Active,
-  changes: Partial<Omit<Queue, 'next'>>,
-  index: number,
+  { index, ...songs }: Order<TrackId>,
+  mode: Partial<Mode> = {},
 ): [QueueState, MpvCommand[]] {
   const moved = {
     ...state,
-    ...changes,
+    ...songs,
+    ...mode,
     current: { ...state.current, index },
   } as Active;
   // these load their next song when they play again
@@ -149,9 +149,6 @@ function edit(
   ];
 }
 
-const inRange = (list: readonly unknown[], index: number) =>
-  Number.isInteger(index) && index >= 0 && index < list.length;
-
 /** `random` orders a shuffle; tests pass a fixed one. */
 export function reduce(
   state: QueueState,
@@ -160,23 +157,9 @@ export function reduce(
 ): [QueueState, MpvCommand[]] {
   if (event.type === 'play') {
     const { ids, index, startMs } = event;
-    const mode = { repeat: state.repeat, shuffle: state.shuffle };
-    return state.shuffle && inRange(ids, index)
-      ? play(
-          {
-            ...mode,
-            list: shuffle(ids, index, random),
-            unshuffled: ids,
-            next: null,
-          },
-          0,
-          startMs,
-        )
-      : play(
-          { ...mode, list: ids, unshuffled: null, next: null },
-          index,
-          startMs,
-        );
+    const { repeat, shuffle } = state;
+    const order = startOrder(ids, index, shuffle, random);
+    return play({ repeat, shuffle, ...order }, order.index, startMs);
   }
   if (state.kind === 'idle') {
     switch (event.type) {
@@ -195,16 +178,14 @@ export function reduce(
         return [state, []];
     }
   }
-  const { list, current, next } = state;
+  const { list, unshuffled, current, next } = state;
+  const order = { list, index: current.index, unshuffled };
+  const edited = (to: Order<TrackId>): [QueueState, MpvCommand[]] =>
+    to === order ? [state, []] : edit(state, to);
 
   switch (event.type) {
     case 'next': {
-      // repeat one keeps a song going at its end; next still moves on
-      const at = nextIndex(
-        list,
-        current.index,
-        state.repeat === 'one' ? 'all' : state.repeat,
-      );
+      const at = skipIndex(list, current.index, state.repeat);
       return at === null ? [state, []] : play(state, at);
     }
     case 'prev':
@@ -227,70 +208,20 @@ export function reduce(
         state.kind === 'ended' ? { ...state, kind: 'playing' } : state,
         [{ type: 'seek', ms: event.ms }],
       ];
-    case 'move': {
-      const { from, to } = event;
-      if (!inRange(list, from) || !inRange(list, to)) return [state, []];
-      const order = list.map((_, i) => i);
-      order.splice(to, 0, ...order.splice(from, 1));
-      return edit(
-        state,
-        { list: order.map((i) => list[i]!) },
-        order.indexOf(current.index),
-      );
-    }
-    case 'remove': {
-      // the playing song stays: next or another play moves off it
-      if (!inRange(list, event.index) || event.index === current.index)
-        return [state, []];
-      const { unshuffled } = state;
-      return edit(
-        state,
-        {
-          list: list.toSpliced(event.index, 1),
-          // the same songs as the list, so the removed one is in it
-          unshuffled:
-            unshuffled &&
-            unshuffled.toSpliced(unshuffled.indexOf(list[event.index]!), 1),
-        },
-        current.index - (event.index < current.index ? 1 : 0),
-      );
-    }
-    case 'play-next': {
-      const { unshuffled } = state;
-      const after = (ids: readonly TrackId[], at: number) =>
-        ids.toSpliced(at + 1, 0, ...event.ids);
-      return edit(
-        state,
-        {
-          list: after(list, current.index),
-          unshuffled:
-            unshuffled &&
-            after(unshuffled, unshuffled.indexOf(list[current.index]!)),
-        },
-        current.index,
-      );
-    }
+    case 'move':
+      return edited(moveSong(order, event.from, event.to));
+    case 'remove':
+      return edited(removeSong(order, event.index));
+    case 'play-next':
+      return edited(playNext(order, event.ids));
     case 'repeat':
-      return edit(state, { repeat: event.repeat }, current.index);
-    case 'shuffle': {
-      if (event.on === state.shuffle) return [state, []];
-      if (event.on)
-        return edit(
-          state,
-          {
-            shuffle: true,
-            list: shuffle(list, current.index, random),
-            unshuffled: list,
-          },
-          0,
-        );
-      const back = state.unshuffled ?? list;
-      return edit(
-        state,
-        { shuffle: false, list: back, unshuffled: null },
-        back.indexOf(list[current.index]!),
-      );
-    }
+      return edit(state, order, { repeat: event.repeat });
+    case 'shuffle':
+      return event.on === state.shuffle
+        ? [state, []]
+        : edit(state, setShuffled(order, event.on, random), {
+            shuffle: event.on,
+          });
     case 'eof':
       return state.kind === 'playing' && !next
         ? [{ ...state, kind: 'ended', next: null }, []]
