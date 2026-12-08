@@ -4,6 +4,7 @@ import {
   emptySelection,
   followAlbums,
   parseSyncSelection,
+  selectedPlaylists,
   selectedTracks,
   totalBytes,
   type SelectablePlaylist,
@@ -41,6 +42,7 @@ const albumB = albumKey({ album: 'A', albumArtist: null, artist: 'Y' })!;
 
 const manual = (id: number, ...trackIds: number[]): SelectablePlaylist => ({
   id: id as PlaylistId,
+  name: `Playlist ${id}`,
   trackIds: trackIds as TrackId[],
   rule: null,
 });
@@ -48,6 +50,7 @@ const playlists: SelectablePlaylist[] = [
   manual(1, 3, 6),
   {
     id: 2 as PlaylistId,
+    name: 'Played',
     trackIds: [],
     rule: {
       match: 'all',
@@ -84,6 +87,45 @@ describe('selectedTracks', () => {
   test('a missing playlist or an album no song has adds nothing', () => {
     expect(pick([99], ['gone\u0000album'])).toEqual([]);
     expect(pick([], [])).toEqual([]);
+  });
+});
+
+describe('selectedPlaylists', () => {
+  const chosen = (...ids: number[]): SyncSelection => ({
+    playlists: ids as PlaylistId[],
+    albums: [albumA],
+  });
+
+  test('the chosen ones that still exist, in the order of the library, a manual one as the user ordered it', () => {
+    const library = {
+      tracks,
+      playlists: [manual(1, 6, 1, 3), manual(4), manual(5, 2)],
+    };
+    expect(selectedPlaylists(chosen(4, 99, 1), library, now)).toEqual([
+      { id: 1, name: 'Playlist 1', trackIds: [6, 1, 3] },
+      { id: 4, name: 'Playlist 4', trackIds: [] },
+    ]);
+    expect(selectedPlaylists(chosen(), library, now)).toEqual([]);
+  });
+
+  test('a smart one has what its rule picks at `now`, in the order of the rule', () => {
+    const recent: SelectablePlaylist = {
+      id: 3 as PlaylistId,
+      name: 'Recent',
+      trackIds: [],
+      rule: {
+        match: 'all',
+        rules: [{ field: 'addedAt', op: 'within', days: 7 }],
+        sort: { by: 'title', desc: true },
+        limit: 2,
+      },
+    };
+    const at = (time: number) =>
+      selectedPlaylists(chosen(3), { tracks, playlists: [recent] }, time);
+    expect(at(now)).toEqual([{ id: 3, name: 'Recent', trackIds: [6, 5] }]);
+    expect(at(now + 8 * dayMs)).toEqual([
+      { id: 3, name: 'Recent', trackIds: [] },
+    ]);
   });
 });
 

@@ -1,7 +1,7 @@
 // The PC <-> phone protocol. Every route is under /v1 and needs `Authorization: Bearer <DeviceToken>`,
 // except POST /v1/pair and GET /v1/hello.
 //   POST /v1/storage    takes PhoneStorage
-//   GET  /v1/tracks     every chosen song and explicit removals, as TrackList
+//   GET  /v1/tracks     every chosen song and playlist, and explicit removals, as TrackList
 //   GET  /v1/files/:id  the song's file; its sha256 is the listed `hash`
 //   POST /v1/progress   takes SyncProgress
 // Later: POST /v1/plays (PR-17). The phone imports this as @tonic/core/sync, so it must not import the DB schema.
@@ -10,10 +10,10 @@ import * as v from 'valibot';
 import { audioFormats } from '../model.ts';
 import { parseOrNull, rowId } from '../valid.ts';
 
-import type { ContentHash, TrackId } from '../model.ts';
+import type { ContentHash, PlaylistId, TrackId } from '../model.ts';
 
 export { bytes } from '../bytes.ts';
-export type { ContentHash, TrackId } from '../model.ts';
+export type { ContentHash, PlaylistId, TrackId } from '../model.ts';
 
 /** One per PC install, a UUID. Tells the phone it reached the PC it paired with, not another one. */
 export type PcId = string & { __brand: 'PcId' };
@@ -190,9 +190,19 @@ export type SyncTrack = v.InferOutput<typeof syncTrack>;
 const syncRemoval = v.object({ id: trackId, hash: v.nullable(contentHash) });
 export type SyncRemoval = v.InferOutput<typeof syncRemoval>;
 
+/** A chosen playlist, whole and in its order, a smart one as its rule picks now. Some songs may not be in `tracks` yet. */
+const syncPlaylist = v.object({
+  id: rowId<PlaylistId>(),
+  name: v.string(),
+  trackIds: v.array(trackId),
+});
+export type SyncPlaylist = v.InferOutput<typeof syncPlaylist>;
+
 export const trackList = v.object({
   tracks: v.array(syncTrack),
   removed: v.optional(v.array(syncRemoval)),
+  /** Every playlist the phone should have; absent when the PC cannot tell, and then the phone keeps its own. */
+  playlists: v.optional(v.array(syncPlaylist)),
 });
 export type TrackList = v.InferOutput<typeof trackList>;
 

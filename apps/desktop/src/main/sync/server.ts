@@ -5,7 +5,12 @@ import { Readable } from 'node:stream';
 
 import { createAdaptorServer } from '@hono/node-server';
 import { sValidator } from '@hono/standard-validator';
-import { selectedTracks, type SyncSelection, type TrackId } from '@tonic/core';
+import {
+  selectedPlaylists,
+  selectedTracks,
+  type SyncSelection,
+  type TrackId,
+} from '@tonic/core';
 import {
   helloQuery,
   pairingUrl,
@@ -106,14 +111,19 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
     if (!selection)
       return c.json({ tracks: [], removed: [] } satisfies TrackList);
     const library = host.library.view();
-    const chosen = selectedTracks(selection, library, Date.now());
+    const now = Date.now();
+    const chosen = selectedTracks(selection, library, now);
     const playlistIds = new Set(selection.playlists);
     const unreadablePlaylist = library.playlists.some(
       ({ smart, rule, id }) => smart && !rule && playlistIds.has(id),
     );
+    const tracks = host.library.syncTracks(chosen);
+    if (unreadablePlaylist)
+      return c.json({ tracks, removed: [] } satisfies TrackList);
     return c.json({
-      tracks: host.library.syncTracks(chosen),
-      removed: unreadablePlaylist ? [] : host.library.syncRemovals(chosen),
+      tracks,
+      removed: host.library.syncRemovals(chosen),
+      playlists: selectedPlaylists(selection, library, now),
     } satisfies TrackList);
   });
 
