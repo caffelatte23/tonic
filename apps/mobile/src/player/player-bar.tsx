@@ -3,6 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import { IconButton } from '@/components/icon-button';
 import { FailedSong, PlayButton } from '@/player/parts';
+import { currentSong } from '@/player/player';
 import { player, usePlayer } from '@/player/use-player';
 import { useAppTheme } from '@/theme/app-theme';
 
@@ -12,7 +13,7 @@ export function PlayerBar() {
   const { colors, space } = theme;
   const state = usePlayer();
   if (state.status === 'idle') return null;
-  const track = state.queue[state.index]!;
+  const track = currentSong(state);
   const artist = track.artist ?? track.albumArtist;
   return (
     <View

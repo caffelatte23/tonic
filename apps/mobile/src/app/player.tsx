@@ -3,6 +3,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { IconButton } from '@/components/icon-button';
 import { FailedSong, PlayButton } from '@/player/parts';
+import { currentSong } from '@/player/player';
 import { SeekBar } from '@/player/seek-bar';
 import { player, usePlayer } from '@/player/use-player';
 import { useAppTheme } from '@/theme/app-theme';
@@ -12,7 +13,7 @@ export default function PlayerScreen() {
   const { colors, space } = theme;
   const state = usePlayer();
   if (state.status === 'idle') return null;
-  const track = state.queue[state.index]!;
+  const track = currentSong(state);
   const artist = track.artist ?? track.albumArtist;
   const sub = [theme.text.body, { color: colors.textSub }];
   return (
