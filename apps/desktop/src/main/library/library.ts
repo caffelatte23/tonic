@@ -364,15 +364,32 @@ export function openLibrary(file: string, onChange: () => void) {
       return null;
     },
 
-    /** Appends one play or skip; a resent event (same id) is kept once. */
-    record(event: PlayEvent) {
-      const { changes } = db
-        .insert(playEvents)
-        .values(event)
-        .onConflictDoNothing()
-        .run();
+    /** Appends plays and skips, all or none. A resent event (same id) is kept once, one for an unknown song not at all. */
+    record(events: readonly PlayEvent[]) {
+      const newPlay = db.transaction(() => {
+        const ids = events.map(({ trackId }) => trackId);
+        const known = new Set(
+          db
+            .select({ id: tracks.id })
+            .from(tracks)
+            .where(inList(tracks.id, ids))
+            .all()
+            .map(({ id }) => id),
+        );
+        let played = false;
+        for (const event of events) {
+          if (!known.has(event.trackId)) continue;
+          const { changes } = db
+            .insert(playEvents)
+            .values(event)
+            .onConflictDoNothing()
+            .run();
+          if (changes > 0 && event.kind === 'play') played = true;
+        }
+        return played;
+      });
       // a skip changes nothing the song list shows
-      if (changes > 0 && event.kind === 'play') onChange();
+      if (newPlay) onChange();
     },
 
     /** A new playlist holding the live songs among `trackIds`, in that order. */

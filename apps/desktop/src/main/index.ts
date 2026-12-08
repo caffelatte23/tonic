@@ -129,7 +129,7 @@ void app.whenReady().then(() => {
       : join(app.getAppPath(), 'resources', 'mpv', 'mpv.exe'),
     pathOf: (id) => library.pathOf(id),
     durationOf: (id) => library.durationOf(id),
-    onPlayEvent: (event) => library.record(event),
+    onPlayEvent: (event) => library.record([event]),
     onQueue: (queue) =>
       BrowserWindow.getAllWindows().forEach((w) =>
         w.webContents.send('player:queue', queue),
