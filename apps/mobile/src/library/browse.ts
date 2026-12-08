@@ -2,18 +2,50 @@ import {
   browser,
   clock,
   discOf,
+  normalize,
   playTime,
   views,
   type Group,
 } from '@tonic/core/browse';
 
-import type { SyncTrack } from '@tonic/core/sync';
+import type { SyncPlaylist, SyncTrack } from '@tonic/core/sync';
 
-export type BrowseView = keyof typeof views;
+export type BrowseView = keyof typeof views | 'playlists';
 /** The views that list groups to open. */
 export type GroupView = Exclude<BrowseView, 'songs'>;
 export type SongGroup = Group<SyncTrack>;
 export type Find = (view: BrowseView, query: string) => SongGroup[];
+
+/**
+ * The shared views over the phone's songs, and its playlists as groups, in their own order. A playlist holds the songs
+ * that are on the phone, and is found by its name or by one of them.
+ */
+export function finder(
+  songs: readonly SyncTrack[],
+  playlists: readonly SyncPlaylist[],
+): Find {
+  const find = browser(views, songs);
+  const byId = new Map(songs.map((track) => [track.id, track]));
+  const groups = playlists.map(({ id, name, trackIds }): SongGroup => ({
+    key: String(id),
+    label: name,
+    tracks: trackIds.flatMap((trackId) => byId.get(trackId) ?? []),
+  }));
+  return (view, query) => {
+    if (view !== 'playlists') return find(view, query);
+    const q = normalize(query.trim());
+    if (!q) return groups;
+    // every view finds the same songs; the library opens with this one, so it is sorted already
+    const found = new Set(
+      find('artists', query).flatMap(({ tracks }) => tracks),
+    );
+    return groups.filter(
+      ({ label, tracks }) =>
+        normalize(label).includes(q) ||
+        tracks.some((track) => found.has(track)),
+    );
+  };
+}
 
 /** One line of a list. `key` is the group's key, or the song's id. */
 export type Line =
@@ -53,15 +85,16 @@ const songLine = (track: SyncTrack, sub: string | null, no?: string): Line => ({
   time: clock(track.durationMs),
 });
 
+/** Songs from anywhere, each with its artist and album. */
+const mixedLines = ({ tracks }: SongGroup) =>
+  tracks.map((track) =>
+    songLine(track, joined(track.artist ?? track.albumArtist, track.album)),
+  );
+
 /** A whole view, as the list screen shows it. */
 export function viewLines(find: Find, view: BrowseView): Line[] {
   const groups = find(view, '');
-  if (view === 'songs')
-    return groups.flatMap(({ tracks }) =>
-      tracks.map((track) =>
-        songLine(track, joined(track.artist ?? track.albumArtist, track.album)),
-      ),
-    );
+  if (view === 'songs') return groups.flatMap(mixedLines);
   return groups.map((group) => ({
     type: 'group',
     key: group.key,
@@ -97,17 +130,24 @@ export function queueFrom(lines: Line[], key: string) {
   return { queue, index: queue.findIndex(({ id }) => String(id) === key) };
 }
 
-/** What an artist's or an album's screen says above its songs. */
+/** What a group's screen says above its songs. */
 export function groupFacts(view: GroupView, group: SongGroup): string[] {
   if (view === 'artists') return [artistText(group)];
-  const year = group.tracks.find((track) => track.year !== null)?.year;
+  const year =
+    view === 'albums'
+      ? group.tracks.find((track) => track.year !== null)?.year
+      : undefined;
   const ms = group.tracks.reduce((sum, track) => sum + track.durationMs, 0);
   const facts = joined(year?.toString(), songCount(group), playTime(ms));
   return group.sub === undefined ? [facts] : [group.sub, facts];
 }
 
-/** An artist's songs under album headings, or an album's with numbers and, past one disc, disc headings. */
+/**
+ * An artist's songs under album headings, an album's with numbers and, past one disc, disc headings, or a playlist's
+ * in its order.
+ */
 export function groupLines(view: GroupView, group: SongGroup): Line[] {
+  if (view === 'playlists') return mixedLines(group);
   // the screen already names this artist, so only another one is worth a second line
   const named = view === 'artists' ? group.key : group.sub;
   const other = ({ artist }: SyncTrack) => (artist === named ? null : artist);
@@ -154,7 +194,8 @@ export function openedGroup(
   find: Find,
   { view, key }: { view?: unknown; key?: unknown },
 ): { view: GroupView; group: SongGroup } | null {
-  if (view !== 'artists' && view !== 'albums') return null;
+  if (view !== 'artists' && view !== 'albums' && view !== 'playlists')
+    return null;
   const group = find(view, '').find((each) => keyParam(each.key) === key);
   return group ? { view, group } : null;
 }

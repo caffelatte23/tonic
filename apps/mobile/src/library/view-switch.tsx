@@ -5,14 +5,20 @@ import { useAppTheme } from '@/theme/app-theme';
 
 import type { BrowseView } from '@/library/browse';
 
-const order = Object.keys(views) as BrowseView[];
 const unit: Record<BrowseView, string> = {
   artists: '組',
   albums: '枚',
   songs: '曲',
+  playlists: '個',
 };
+const order = Object.keys(unit) as BrowseView[];
+const labelOf = (view: BrowseView) =>
+  view === 'playlists' ? 'プレイリスト' : views[view].label;
 
-/** アーティスト / アルバム / 曲, and how many entries the current one lists. */
+/**
+ * アーティスト / アルバム / 曲 / プレイリスト, and under them how many entries the current one lists. Beside them, the count
+ * would fit in some views only, and the list would jump between views.
+ */
 export function ViewSwitch({
   view,
   count,
@@ -25,14 +31,7 @@ export function ViewSwitch({
   const { theme } = useAppTheme();
   const { colors, space } = theme;
   return (
-    <View
-      style={{
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        gap: space[2],
-      }}
-    >
+    <View style={{ gap: space[2] }}>
       <View
         accessibilityRole='tablist'
         style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space[2] }}
@@ -63,7 +62,7 @@ export function ViewSwitch({
                   { color: selected ? colors.onAccent : colors.text },
                 ]}
               >
-                {views[each].label}
+                {labelOf(each)}
               </Text>
             </Pressable>
           );
@@ -71,10 +70,7 @@ export function ViewSwitch({
       </View>
       <Text
         accessibilityLiveRegion='polite'
-        style={[
-          theme.text.label,
-          { flexGrow: 1, textAlign: 'right', color: colors.textSub },
-        ]}
+        style={[theme.text.label, { color: colors.textSub }]}
       >
         {count} {unit[view]}
       </Text>

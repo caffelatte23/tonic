@@ -81,7 +81,14 @@ function Browse({ find, onAction }: { find: Find; onAction: () => void }) {
         }}
       />
       {lines.length === 0 ? (
-        <Note text='見つかりませんでした' />
+        <Note
+          text={
+            query.trim()
+              ? '見つかりませんでした'
+              : // only the playlists can be none: the other views have the phone's songs
+                'スマホにはまだプレイリストがありません。PCの Tonic の「同期」でプレイリストを選んでから、右上の「同期」を押してください。'
+          }
+        />
       ) : (
         <View style={{ flex: 1, marginHorizontal: -layout.phonePaddingX }}>
           <LineList

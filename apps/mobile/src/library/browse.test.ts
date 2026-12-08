@@ -1,9 +1,9 @@
-import { browser, views } from '@tonic/core/browse';
 import { getStateFromPath } from 'expo-router/build/fork/getStateFromPath';
 import { resolveHref } from 'expo-router/build/link/href';
 import { expect, test } from 'vitest';
 
 import {
+  finder,
   groupFacts,
   groupHref,
   groupLines,
@@ -16,7 +16,12 @@ import {
   type Line,
 } from '@/library/browse';
 
-import type { ContentHash, SyncTrack, TrackId } from '@tonic/core/sync';
+import type {
+  ContentHash,
+  PlaylistId,
+  SyncTrack,
+  TrackId,
+} from '@tonic/core/sync';
 
 let nextId = 1;
 const song = (tags: Partial<SyncTrack>): SyncTrack => ({
@@ -45,7 +50,17 @@ const library = [
   song({ title: 'Single', artist: 'Aoi' }),
   song({ title: 'Nameless' }),
 ];
-const find = browser(views, library);
+const playlist = (id: number, name: string, ...trackIds: number[]) => ({
+  id: id as PlaylistId,
+  name,
+  trackIds: trackIds as TrackId[],
+});
+// the songs are 1 to 6; 99 is not on the phone
+const find = finder(library, [
+  playlist(3, 'ドライブ', 5, 99, 2, 1),
+  playlist(4, 'ＡＭ 7:00', 6),
+  playlist(12, 'Empty'),
+]);
 const open = (view: GroupView, label: string) =>
   find(view, '').find((group) => group.label === label)!;
 const texts = (lines: Line[]) =>
@@ -71,6 +86,11 @@ test('each view says what its lines are', () => {
     [undefined, 'A', 'Aoi feat. Ken · Best', '3:05'],
     [undefined, 'B', 'Aoi · Best', '3:05'],
   ]);
+  expect(searched('playlists', '')).toEqual([
+    ['ドライブ', '3 曲'],
+    ['ＡＭ 7:00', '1 曲'],
+    ['Empty', '0 曲'],
+  ]);
   expect(searched('songs', 'nameless')).toEqual([
     [undefined, 'Nameless', '', '3:05'],
   ]);
@@ -80,6 +100,28 @@ test('a search keeps the matching lines, and a group still counts all of its son
   expect(searched('artists', 'ｋｅｎ')).toEqual([['Aoi', '2 枚・5 曲']]);
   expect(searched('albums', 'early')).toEqual([['Album 1', 'Aoi · 1 曲']]);
   expect(searched('songs', 'nothing')).toEqual([]);
+});
+
+test('a search finds a playlist by its name or by a song in it', () => {
+  expect(searched('playlists', 'ﾄﾞﾗｲﾌﾞ')).toEqual([['ドライブ', '3 曲']]);
+  expect(searched('playlists', ' am ')).toEqual([['ＡＭ 7:00', '1 曲']]);
+  expect(searched('playlists', 'single')).toEqual([['ドライブ', '3 曲']]);
+  expect(searched('playlists', 'em')).toEqual([['Empty', '0 曲']]);
+  // "Early" is on the phone, in no playlist
+  expect(searched('playlists', 'early')).toEqual([]);
+});
+
+test('a playlist has its songs in its own order, without numbers, headings or a song not on the phone', () => {
+  const drive = open('playlists', 'ドライブ');
+  expect(groupFacts('playlists', drive)).toEqual(['3 曲 · 9:15']);
+  expect(texts(groupLines('playlists', drive))).toEqual([
+    [undefined, 'Single', 'Aoi', '3:05'],
+    [undefined, 'B', 'Aoi · Best', '3:05'],
+    [undefined, 'D2', 'Aoi · Best', '3:05'],
+  ]);
+  const empty = open('playlists', 'Empty');
+  expect(groupFacts('playlists', empty)).toEqual(['0 曲 · 0:00']);
+  expect(groupLines('playlists', empty)).toEqual([]);
 });
 
 test("an artist's songs are under album headings, and another artist is named", () => {
@@ -139,6 +181,8 @@ test('a tap on a song plays the list it is in, in the order shown, from that son
   expect(tap(artist, 'A')).toEqual(['Early A B D2 Single', 'A']);
   const album = groupLines('albums', open('albums', 'Best'));
   expect(tap(album, 'D2')).toEqual(['A B D2', 'D2']);
+  const drive = groupLines('playlists', open('playlists', 'ドライブ'));
+  expect(tap(drive, 'B')).toEqual(['Single B D2', 'B']);
 });
 
 /** The parameters a screen gets: expo-router's own way there, and the extra decoding in useLocalSearchParams. */
@@ -193,7 +237,7 @@ test('any tag text opens its own artist and album', () => {
     ...names.map((name) => song({ artist: name, album: name })),
     song({}),
   ];
-  const all = browser(views, songs);
+  const all = finder(songs, []);
   for (const view of ['artists', 'albums'] as const) {
     const groups = all(view, '');
     expect(groups).toHaveLength(names.length + 1);
@@ -203,6 +247,26 @@ test('any tag text opens its own artist and album', () => {
         group,
       });
   }
+});
+
+test('a playlist opens whole, also from a search, and not once a sync took it', () => {
+  const [line] = matching(
+    viewLines(find, 'playlists'),
+    find,
+    'playlists',
+    'single',
+  );
+  const params = arrive(groupHref('playlists', line!.key));
+  expect(openedGroup(find, params)).toEqual({
+    view: 'playlists',
+    group: open('playlists', 'ドライブ'),
+  });
+  const empty = open('playlists', 'Empty');
+  expect(
+    openedGroup(find, arrive(groupHref('playlists', empty.key)))?.group,
+  ).toEqual(empty);
+  const after = finder(library, [playlist(4, 'ドライブ', 5)]);
+  expect(openedGroup(after, params)).toBe(null);
 });
 
 test('parameters that name no group open none', () => {
