@@ -1,7 +1,9 @@
 import { nextRepeat, repeatLabel } from '@tonic/core/queue';
+import { router } from 'expo-router';
 import { Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Button } from '@/components/button';
 import { IconButton } from '@/components/icon-button';
 import { FailedSong, PlayButton } from '@/player/parts';
 import { currentSong } from '@/player/player';
@@ -80,6 +82,19 @@ export default function PlayerScreen() {
           label={repeatLabel[state.repeat]}
           on={state.repeat !== 'off'}
           onPress={() => player.setRepeat(nextRepeat[state.repeat])}
+        />
+      </View>
+      <View style={{ alignItems: 'center' }}>
+        <Button
+          compact
+          kind='secondary'
+          label='キュー'
+          onPress={() =>
+            router.navigate({
+              pathname: '/queue',
+              params: { tappedAt: performance.now() },
+            })
+          }
         />
       </View>
     </SafeAreaView>

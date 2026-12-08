@@ -3,6 +3,28 @@ import { Pressable, useWindowDimensions, View } from 'react-native';
 
 import { useAppTheme } from '@/theme/app-theme';
 
+/** A Material Symbol. */
+export function Icon({
+  symbol,
+  size,
+  color,
+}: {
+  symbol: AndroidSymbol;
+  size: number;
+  color: string;
+}) {
+  // it is drawn as text, which grows with the phone's font size setting and would be cut off
+  const { fontScale } = useWindowDimensions();
+  return (
+    <SymbolView
+      name={{ android: symbol }}
+      size={size / fontScale}
+      tintColor={color}
+      style={{ width: size, height: size }}
+    />
+  );
+}
+
 /**
  * A round button with a Material Symbol. Its label is what a screen reader says. `on` makes it a toggle: on, it takes
  * the accent color and a dot, which is what shows in the mono theme.
@@ -24,9 +46,6 @@ export function IconButton({
 }) {
   const { theme } = useAppTheme();
   const { colors, space, sizes } = theme;
-  // the symbol is drawn as text, which grows with the phone's font size setting and would be cut off
-  const { fontScale } = useWindowDimensions();
-  const icon = size === 'touch' ? space[6] : space[8];
   const plain = on ? colors.accent : colors.text;
   const color = filled ? colors.onAccent : plain;
   return (
@@ -46,11 +65,10 @@ export function IconButton({
         backgroundColor: filled ? colors.accent : 'transparent',
       }}
     >
-      <SymbolView
-        name={{ android: symbol }}
-        size={icon / fontScale}
-        tintColor={color}
-        style={{ width: icon, height: icon }}
+      <Icon
+        symbol={symbol}
+        size={size === 'touch' ? space[6] : space[8]}
+        color={color}
       />
       {on && (
         <View

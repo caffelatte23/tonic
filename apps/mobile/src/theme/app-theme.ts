@@ -1,4 +1,5 @@
 import { createContext, use } from 'react';
+import { useWindowDimensions } from 'react-native';
 
 import type { NativeTheme, ThemePreference } from '@tonic/tokens';
 
@@ -23,4 +24,11 @@ export function useAppTheme() {
   if (!value)
     throw new Error('useAppTheme is only available under the root layout');
   return value;
+}
+
+/** How tall every row of a list is. The text grows with the phone's font size setting, and the row with it. */
+export function useRowHeight() {
+  const { theme } = useAppTheme();
+  const { fontScale } = useWindowDimensions();
+  return Math.round(theme.sizes.rowPhone * Math.max(1, fontScale));
 }
