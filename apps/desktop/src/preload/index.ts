@@ -59,6 +59,7 @@ contextBridge.exposeInMainWorld('tonic', {
   removeFromQueue: (index) => ipcRenderer.invoke('player:remove', index),
   setRepeat: (repeat) => ipcRenderer.invoke('player:repeat', repeat),
   setShuffle: (on) => ipcRenderer.invoke('player:shuffle', on),
+  setVolume: (value) => ipcRenderer.invoke('player:volume', value),
   onPlayer: latest<PlayerView>('player:view'),
   onQueue: latest<QueueView>('player:queue'),
   pairedDevices: () => ipcRenderer.invoke('sync:devices'),

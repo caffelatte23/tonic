@@ -3,9 +3,12 @@ import { useCallback, useEffect, useState, type MouseEvent } from 'react';
 
 import { css, cx } from '../../styled-system/css';
 import { button } from '../../styled-system/recipes';
+import { Menu } from '../ui/menu.ts';
+import { Icon } from './icons.tsx';
 import { Browse } from './Library.tsx';
 import { PlayerBar } from './PlayerBar.tsx';
 import { Playlist } from './Playlist.tsx';
+import { menuContent, menuItem } from './popup.ts';
 import { QueuePanel } from './Queue.tsx';
 import { Settings } from './Settings.tsx';
 import { SmartPlaylist } from './SmartPlaylist.tsx';
@@ -18,14 +21,20 @@ import type { ThemePreference } from '@tonic/tokens';
 
 type Screen = BrowseView | 'sync' | 'settings' | `playlist:${PlaylistId}`;
 
-const browseViews = Object.keys(views) as BrowseView[];
+const browseViews = ['songs', 'albums', 'artists'] satisfies BrowseView[];
 
 const navButton = cx(
   button({ kind: 'ghost' }),
   css({
     justifyContent: 'flex-start',
     flexShrink: 0,
-    '&[aria-current=page]': { bg: 'selected', color: 'text' },
+    px: '2',
+    fontSize: '14',
+    '&[aria-current=page]': {
+      bg: 'selected',
+      color: 'text',
+      fontWeight: 'semibold',
+    },
   }),
 );
 
@@ -69,16 +78,14 @@ export function App() {
     setScreen(event.currentTarget.value as Screen);
     setFresh(null);
   }, []);
-  const newPlaylist = useCallback(async () => {
-    const id = await window.tonic.createPlaylist('新しいプレイリスト', []);
-    setScreen(`playlist:${id}`);
-    setFresh(id);
-  }, []);
-  const newSmartPlaylist = useCallback(async () => {
-    const id = await window.tonic.createSmartPlaylist(
-      '新しいスマートプレイリスト',
-      newSmartQuery,
-    );
+  const newPlaylist = useCallback(async (kind: string) => {
+    const id =
+      kind === 'smart'
+        ? await window.tonic.createSmartPlaylist(
+            '新しいスマートプレイリスト',
+            newSmartQuery,
+          )
+        : await window.tonic.createPlaylist('新しいプレイリスト', []);
     setScreen(`playlist:${id}`);
     setFresh(id);
   }, []);
@@ -108,13 +115,15 @@ export function App() {
             display: 'flex',
             flexDirection: 'column',
             gap: '1',
-            overflowY: 'auto',
             px: '3',
-            py: '8',
+            py: '5',
             borderRightWidth: '1px',
             borderColor: 'line',
           })}
         >
+          <div className={css({ textStyle: 'section', px: '2', mb: '5' })}>
+            Tonic
+          </div>
           {browseViews.map((view) => (
             <button
               key={view}
@@ -131,72 +140,98 @@ export function App() {
             className={css({
               textStyle: 'label',
               color: 'textSub',
-              px: '4',
-              mt: '4',
+              px: '2',
+              mt: '5',
               mb: '1',
+              flexShrink: 0,
             })}
           >
             プレイリスト
           </h2>
-          {library.playlists.map(({ id, name, smart }) => (
-            <button
-              key={id}
-              type='button'
-              aria-current={screen === `playlist:${id}` ? 'page' : undefined}
-              value={`playlist:${id}`}
-              title={
-                smart ? 'スマートプレイリスト：条件で曲が決まります' : undefined
-              }
-              onClick={openScreen}
-              className={cx(
-                navButton,
-                css({
-                  display: 'block',
-                  textAlign: 'left',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }),
-              )}
-            >
-              {smart && (
-                <span
-                  aria-hidden
-                  className={css({ color: 'textSub', mr: '2' })}
-                >
-                  ✦
+          <div
+            className={css({
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '1',
+              minH: '[0]',
+              overflowX: 'hidden',
+              overflowY: 'auto',
+            })}
+          >
+            {library.playlists.map(({ id, name, smart }) => (
+              <button
+                key={id}
+                type='button'
+                aria-current={screen === `playlist:${id}` ? 'page' : undefined}
+                value={`playlist:${id}`}
+                title={
+                  smart
+                    ? 'スマートプレイリスト：条件で曲が決まります'
+                    : undefined
+                }
+                onClick={openScreen}
+                className={navButton}
+              >
+                <span className={css({ minW: '[0]', truncate: true })}>
+                  {name}
                 </span>
-              )}
-              {name}
+                {smart && (
+                  <Icon
+                    name='smart'
+                    size='inline'
+                    className={css({ ml: 'auto', color: 'accent' })}
+                  />
+                )}
+              </button>
+            ))}
+          </div>
+          <Menu.Root onAction={newPlaylist}>
+            <Menu.Trigger className={navButton}>
+              <Icon name='add' size='inline' />
+              新しいプレイリスト
+            </Menu.Trigger>
+            <Menu.Content className={menuContent}>
+              <Menu.Item value='manual' className={menuItem}>
+                自分で選ぶ
+              </Menu.Item>
+              <Menu.Item value='smart' className={menuItem}>
+                条件で集める
+              </Menu.Item>
+            </Menu.Content>
+          </Menu.Root>
+          <div className={css({ flex: '1', pt: '3' })} />
+          <div
+            className={css({
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '1',
+              flexShrink: 0,
+              borderTopWidth: '1px',
+              borderColor: 'line',
+              pt: '3',
+            })}
+          >
+            <button
+              type='button'
+              aria-current={screen === 'sync' ? 'page' : undefined}
+              value='sync'
+              onClick={openScreen}
+              className={cx(navButton, css({ color: 'text' }))}
+            >
+              <Icon name='phone' size='inline' />
+              スマホ
             </button>
-          ))}
-          <button type='button' onClick={newPlaylist} className={navButton}>
-            ＋ 新しいプレイリスト
-          </button>
-          <button
-            type='button'
-            onClick={newSmartPlaylist}
-            className={navButton}
-          >
-            ＋ 新しいスマートプレイリスト
-          </button>
-          <button
-            type='button'
-            aria-current={screen === 'sync' ? 'page' : undefined}
-            value='sync'
-            onClick={openScreen}
-            className={cx(navButton, css({ mt: '4' }))}
-          >
-            同期
-          </button>
-          <button
-            type='button'
-            aria-current={screen === 'settings' ? 'page' : undefined}
-            value='settings'
-            onClick={openScreen}
-            className={navButton}
-          >
-            設定
-          </button>
+            <button
+              type='button'
+              aria-current={screen === 'settings' ? 'page' : undefined}
+              value='settings'
+              onClick={openScreen}
+              className={cx(navButton, css({ color: 'text' }))}
+            >
+              <Icon name='settings' size='inline' />
+              設定
+            </button>
+          </div>
         </nav>
         <main
           className={css({

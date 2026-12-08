@@ -368,7 +368,7 @@ function RuleEditor({
             onClick={removeRule}
             className={cx(iconButton(), sub)}
           >
-            ×
+            <Icon name='close' size='inline' />
           </button>
         </div>
       ))}
@@ -378,7 +378,7 @@ function RuleEditor({
           onClick={addRule}
           className={button({ kind: 'ghost' })}
         >
-          ＋ 条件を追加
+          <Icon name='add' size='inline' /> 条件を追加
         </button>
       </div>
       <div className={rowStyle}>
@@ -586,3 +586,4 @@ function NumberField({
     />
   );
 }
+import { Icon } from './icons.tsx';

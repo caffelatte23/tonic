@@ -49,32 +49,10 @@ test('every song lands in exactly one group of each view', () => {
   }
 });
 
-test('songs without a genre share one group, listed last', () => {
-  expect(browse('genres', '').map((g) => g.label)).toEqual([
-    'Jazz',
-    'ジャンルなし',
-  ]);
-});
-
 test('search keeps only the groups that still have a match', () => {
-  const groups = browse('folders', 'cover');
+  const groups = browse('albums', 'cover');
   expect(groups.map((g) => [g.label, g.sub, g.tracks.length])).toEqual([
-    ['VA', 'Music', 1],
-  ]);
-});
-
-test('a folder shows its own name, and where it sits under its music folder', () => {
-  const folders = browser(views, [
-    track({ root: 'E:\\', folder: '' }),
-    track({ root: 'E:\\', folder: 'Live/2024' }),
-    track({ root: 'D:\\Music', folder: 'Live/2024' }),
-    track({ root: '/home/me/Music', folder: '' }),
-  ])('folders', '');
-  expect(folders.map((g) => [g.label, g.sub])).toEqual([
-    ['2024', 'Music\\Live'],
-    ['2024', 'E:\\Live'],
-    ['E:', 'E:\\'],
-    ['Music', '/home/me/Music'],
+    ['Blue', 'Various Artists', 1],
   ]);
 });
 

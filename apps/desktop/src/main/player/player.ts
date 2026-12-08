@@ -172,6 +172,7 @@ async function startMpv(
 
 type Options = {
   binary: string;
+  volume: number;
   pathOf(id: TrackId): string | undefined;
   /** From the tags, so the PC and the phone count a play at the same point. */
   durationOf(id: TrackId): number;
@@ -185,6 +186,7 @@ const noTracks: readonly TrackId[] = [];
 
 export function createPlayer({
   binary,
+  volume,
   pathOf,
   durationOf,
   onView,
@@ -239,6 +241,7 @@ export function createPlayer({
   let starting: Promise<Mpv | null> | null = null;
   let quitting = false;
   const view: Omit<PlayerView, 'trackId'> = {
+    volume,
     paused: false,
     positionMs: 0,
     durationMs: 0,
@@ -353,7 +356,7 @@ export function createPlayer({
         let started: Mpv | undefined;
         started = await startMpv(
           binary,
-          args,
+          [...args, `--volume=${view.volume}`],
           (message) => started && onMessage(started, message),
           () => started && gone(started),
         );
@@ -472,6 +475,13 @@ export function createPlayer({
     remove: (index: number) => dispatch({ type: 'remove', index }),
     setRepeat: (repeat: Repeat) => dispatch({ type: 'repeat', repeat }),
     setShuffle: (on: boolean) => dispatch({ type: 'shuffle', on }),
+    setVolume(value: number) {
+      view.volume = value;
+      push();
+      return enqueue(async (m) => {
+        await m.command('set_property', 'volume', view.volume);
+      });
+    },
     resendView() {
       push();
       if (queue) onQueue(queue);

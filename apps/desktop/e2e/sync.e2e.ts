@@ -85,7 +85,7 @@ const shoot = async (page: Page, name: string) => {
 
 const nav = (page: Page) => page.getByRole('navigation', { name: 'メイン' });
 const openSync = (page: Page) =>
-  nav(page).getByRole('button', { name: '同期', exact: true }).click();
+  nav(page).getByRole('button', { name: 'スマホ', exact: true }).click();
 const album = (page: Page, name: string) =>
   page
     .getByRole('list', { name: 'アルバム' })

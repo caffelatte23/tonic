@@ -9,27 +9,41 @@ import { loadSettings, parseSettings, saveSettings } from './settings.ts';
 test.each(['', 'not json', 'null', '[]', '{}', '{"theme":"light"}'])(
   'parseSettings falls back to system for %j',
   (text) => {
-    expect(parseSettings(text)).toEqual({ theme: 'system' });
+    expect(parseSettings(text)).toEqual({ theme: 'system', volume: 100 });
   },
 );
 
-test('a saved theme reads back, and only settings.json is left', () => {
+test('saved theme and volume read back, and only settings.json is left', () => {
   const dir = mkdtempSync(join(tmpdir(), 'tonic-settings-'));
   const file = join(dir, 'nested', 'settings.json');
-  expect(loadSettings(file)).toEqual({ theme: 'system' });
+  expect(loadSettings(file)).toEqual({ theme: 'system', volume: 100 });
 
-  saveSettings(file, { theme: 'mono' });
-  saveSettings(file, { theme: 'dark' });
+  saveSettings(file, { theme: 'mono', volume: 0 });
+  expect(loadSettings(file)).toEqual({ theme: 'mono', volume: 0 });
+  saveSettings(file, { theme: 'dark', volume: 37 });
 
-  expect(loadSettings(file)).toEqual({ theme: 'dark' });
+  expect(loadSettings(file)).toEqual({ theme: 'dark', volume: 37 });
   expect(readdirSync(join(dir, 'nested'))).toEqual(['settings.json']);
 });
 
-test('a corrupt file reads as system', () => {
+test.each([
+  '{"theme":"mono"}',
+  '{"theme":"mono","volume":101}',
+  '{"theme":"mono","volume":-1}',
+  '{"theme":"mono","volume":"50"}',
+  '{"theme":"mono","volume":null}',
+])(
+  'missing or invalid volume falls back to 100 while keeping the theme in %s',
+  (text) => {
+    expect(parseSettings(text)).toEqual({ theme: 'mono', volume: 100 });
+  },
+);
+
+test('a corrupt file reads as system at volume 100', () => {
   const file = join(
     mkdtempSync(join(tmpdir(), 'tonic-settings-')),
     'settings.json',
   );
   writeFileSync(file, '{"theme":');
-  expect(loadSettings(file)).toEqual({ theme: 'system' });
+  expect(loadSettings(file)).toEqual({ theme: 'system', volume: 100 });
 });

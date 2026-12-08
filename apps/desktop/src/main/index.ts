@@ -32,7 +32,7 @@ import { coverOf } from '../preload/bridge.ts';
 import { openLibrary, parsePlaylistName } from './library/library.ts';
 import { parseTagEdit } from './library/write.ts';
 import { createPlayer } from './player/player.ts';
-import { loadSettings, saveSettings } from './settings.ts';
+import { loadSettings, saveSettings, volume } from './settings.ts';
 import { openLog } from './sync/log.ts';
 import {
   loadSelection,
@@ -60,13 +60,16 @@ app.on('window-all-closed', () => app.quit());
 void app.whenReady().then(() => {
   const settingsFile = join(app.getPath('userData'), 'settings.json');
   const selectionFile = join(app.getPath('userData'), 'sync-selection.json');
-  const { theme } = loadSettings(settingsFile);
+  let preferences = loadSettings(settingsFile);
+  const { theme } = preferences;
   nativeTheme.themeSource = themeSource[theme];
 
   ipcMain.handle('theme:set', (_event, pref: unknown) => {
     if (!isThemePreference(pref))
       throw new Error(`unknown theme: ${String(pref)}`);
-    saveSettings(settingsFile, { theme: pref });
+    const updated = { ...preferences, theme: pref };
+    saveSettings(settingsFile, updated);
+    preferences = updated;
     nativeTheme.themeSource = themeSource[pref];
   });
 
@@ -129,6 +132,7 @@ void app.whenReady().then(() => {
       : join(app.getAppPath(), 'resources', 'mpv', 'mpv.exe'),
     pathOf: (id) => library.pathOf(id),
     durationOf: (id) => library.durationOf(id),
+    volume: preferences.volume,
     onPlayEvent: (event) => library.record([event]),
     onQueue: (queue) =>
       BrowserWindow.getAllWindows().forEach((w) =>
@@ -224,6 +228,12 @@ void app.whenReady().then(() => {
     await player.setShuffle(
       parseOrThrow(v.boolean('player:shuffle wants a boolean'), on),
     );
+  });
+  ipcMain.handle('player:volume', (_event, value: unknown) => {
+    const updated = { ...preferences, volume: parseOrThrow(volume, value) };
+    saveSettings(settingsFile, updated);
+    preferences = updated;
+    return player.setVolume(updated.volume);
   });
 
   ipcMain.handle(

@@ -319,7 +319,7 @@ function Pick({
           aria-hidden
           className={css({ color: 'onAccent', textStyle: 'caption' })}
         >
-          ✓
+          <Icon name='check' size='inline' />
         </Checkbox.Indicator>
       </Checkbox.Root>
       {children}
@@ -367,7 +367,7 @@ function Playlists({
                     title='スマートプレイリスト：条件で曲が決まります'
                     className={css({ color: 'textSub', mr: '2' })}
                   >
-                    ✦
+                    <Icon name='smart' size='inline' />
                   </span>
                 )}
                 {name}
@@ -506,3 +506,4 @@ function Albums({
     </section>
   );
 }
+import { Icon } from './icons.tsx';

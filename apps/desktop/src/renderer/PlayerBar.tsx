@@ -1,10 +1,10 @@
 import { clock, nextRepeat, repeatLabel } from '@tonic/core';
-import { icon } from '@tonic/tokens';
 import { useCallback, useEffect, useState } from 'react';
 
 import { css, cx } from '../../styled-system/css';
 import { iconButton } from '../../styled-system/recipes';
 import { Slider } from '../ui/slider.ts';
+import { Icon } from './icons.tsx';
 import { useQueue } from './useQueue.ts';
 
 import type { PlayerView, TrackRow } from '../preload/bridge.ts';
@@ -14,19 +14,8 @@ const stopped: PlayerView = {
   paused: false,
   positionMs: 0,
   durationMs: 0,
+  volume: 100,
   error: null,
-};
-
-const glyph = {
-  prev: 'M6 5v14M18 5 9 12l9 7z',
-  play: 'M7 4.5v15L19.5 12z',
-  pause: 'M8 5v14M16 5v14',
-  next: 'M18 5v14M6 5l9 7-9 7z',
-  shuffle:
-    'M3 7h3c6 0 6 10 12 10h3M3 17h3c2 0 3.2-1.3 4.3-3M13.7 10c1.1-1.7 2.3-3 4.3-3h3M18 4l3 3-3 3M18 14l3 3-3 3',
-  repeat:
-    'M4 11V9a3 3 0 0 1 3-3h13M17 3l3 3-3 3M20 13v2a3 3 0 0 1-3 3H4M7 21l-3-3 3-3',
-  queue: 'M4 6h12M4 12h12M4 18h7M15 15l5 3-5 3z',
 };
 
 // a pressed toggle takes the accent and a dot under it; the dot is what shows in the mono theme
@@ -47,24 +36,41 @@ const toggled = css({
   },
 });
 
-function Icon({ d }: { d: string }) {
-  return (
-    <svg
-      aria-hidden
-      width={icon.header}
-      height={icon.header}
-      viewBox='0 0 24 24'
-      fill='none'
-      stroke='currentColor'
-      strokeWidth={icon.stroke}
-      strokeLinejoin='round'
-    >
-      <path d={d} />
-    </svg>
-  );
-}
-
-const time = css({ textStyle: 'data', color: 'textSub', minW: '[5ch]' });
+const data = css({ textStyle: 'data', color: 'textSub' });
+const time = cx(data, css({ minW: '[5ch]' }));
+const control = css({
+  display: 'flex',
+  alignItems: 'center',
+  h: 'sliderControl',
+  cursor: 'pointer',
+  _disabled: { cursor: 'default' },
+});
+const rail = css({
+  position: 'relative',
+  w: 'full',
+  h: 'sliderRail',
+  rounded: 'pill',
+  bg: 'line',
+});
+const fill = css({ h: 'full', rounded: 'pill', bg: 'text' });
+const thumb = css({
+  w: 'sliderThumb',
+  h: 'sliderThumb',
+  top: '[50%]',
+  rounded: 'pill',
+  bg: 'text',
+  '&:has(:focus-visible)': {
+    outline: '2px solid token(colors.focus)',
+    outlineOffset: '[2px]',
+  },
+});
+const volumeThumb = cx(
+  thumb,
+  css({
+    opacity: 0,
+    '&:has(:focus-visible), [data-slot=slider-control]:hover &': { opacity: 1 },
+  }),
+);
 
 export function PlayerBar({
   tracks,
@@ -78,17 +84,19 @@ export function PlayerBar({
   const [view, setView] = useState(stopped);
   const { repeat, shuffle } = useQueue();
   const [draggedTo, setDraggedTo] = useState<number | null>(null);
+  const [volumePreview, setVolumePreview] = useState<number | null>(null);
   useEffect(() => window.tonic.onPlayer(setView), []);
 
   const track = tracks.find((row) => row.id === view.trackId);
   const idle = view.trackId === null;
 
-  const dragTo = useCallback((seconds: number | number[]) => {
-    setDraggedTo(Number(seconds));
-  }, []);
-  const seek = useCallback((seconds: number | number[]) => {
+  const seek = useCallback((seconds: number) => {
     setDraggedTo(null);
-    void window.tonic.seek(Number(seconds) * 1000);
+    void window.tonic.seek(seconds * 1000);
+  }, []);
+  const setVolume = useCallback((value: number) => {
+    setVolumePreview(null);
+    void window.tonic.setVolume(value);
   }, []);
   const prev = useCallback(() => void window.tonic.prev(), []);
   const toggle = useCallback(() => void window.tonic.toggle(), []);
@@ -110,7 +118,7 @@ export function PlayerBar({
         display: 'grid',
         gridTemplateColumns: '[minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr)]',
         alignItems: 'center',
-        gap: '6',
+        gap: '3',
         px: '6',
         py: '3',
         bg: 'bar',
@@ -128,6 +136,7 @@ export function PlayerBar({
             <>
               <p
                 className={css({
+                  fontSize: '14',
                   fontWeight: 'semibold',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
@@ -138,6 +147,7 @@ export function PlayerBar({
               </p>
               <p
                 className={css({
+                  textStyle: 'caption',
                   color: 'textSub',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
@@ -156,12 +166,20 @@ export function PlayerBar({
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          gap: '1',
         })}
       >
         <div
-          className={css({ display: 'flex', alignItems: 'center', gap: '3' })}
+          className={css({ display: 'flex', alignItems: 'center', gap: '2' })}
         >
+          <button
+            type='button'
+            aria-label='シャッフル'
+            aria-pressed={shuffle}
+            onClick={toggleShuffle}
+            className={cx(iconButton(), toggled)}
+          >
+            <Icon name='shuffle' size='inline' />
+          </button>
           <button
             type='button'
             aria-label='前の曲'
@@ -169,16 +187,19 @@ export function PlayerBar({
             onClick={prev}
             className={iconButton()}
           >
-            <Icon d={glyph.prev} />
+            <Icon name='prev' size='inline' />
           </button>
           <button
             type='button'
             aria-label={view.paused || idle ? '再生' : '一時停止'}
             disabled={idle}
             onClick={toggle}
-            className={iconButton({ filled: true })}
+            className={cx(
+              iconButton({ filled: true }),
+              css({ w: 'playPc', h: 'playPc' }),
+            )}
           >
-            <Icon d={view.paused || idle ? glyph.play : glyph.pause} />
+            <Icon name={view.paused || idle ? 'play' : 'pause'} />
           </button>
           <button
             type='button'
@@ -187,7 +208,31 @@ export function PlayerBar({
             onClick={next}
             className={iconButton()}
           >
-            <Icon d={glyph.next} />
+            <Icon name='next' size='inline' />
+          </button>
+          <button
+            type='button'
+            aria-label={repeatLabel[repeat]}
+            aria-pressed={repeat !== 'off'}
+            onClick={cycleRepeat}
+            className={cx(iconButton(), toggled)}
+          >
+            <Icon name='repeat' size='inline' />
+            {repeat === 'one' && (
+              <span
+                aria-hidden
+                className={css({
+                  position: 'absolute',
+                  top: '[3px]',
+                  right: '[3px]',
+                  textStyle: 'data',
+                  fontSize: '11',
+                  lineHeight: '[1]',
+                })}
+              >
+                1
+              </span>
+            )}
           </button>
         </div>
         <div
@@ -196,12 +241,16 @@ export function PlayerBar({
             alignItems: 'center',
             gap: '3',
             w: 'full',
+            px: '2',
           })}
         >
-          <span className={time} data-testid='elapsed'>
+          <span
+            className={cx(time, css({ textAlign: 'right' }))}
+            data-testid='elapsed'
+          >
             {clock(draggedTo === null ? view.positionMs : draggedTo * 1000)}
           </span>
-          <Slider.Root
+          <Slider.Root<number>
             value={draggedTo ?? view.positionMs / 1000}
             min={0}
             max={Math.max(view.durationMs / 1000, 1)}
@@ -209,45 +258,14 @@ export function PlayerBar({
             largeStep={10}
             disabled={idle}
             format={readTime}
-            onValueChange={dragTo}
+            onValueChange={setDraggedTo}
             onValueCommit={seek}
             className={css({ flex: '1' })}
           >
-            <Slider.Control
-              className={css({
-                display: 'flex',
-                alignItems: 'center',
-                h: '[20px]',
-                cursor: 'pointer',
-                _disabled: { cursor: 'default' },
-              })}
-            >
-              <Slider.Track
-                className={css({
-                  position: 'relative',
-                  w: 'full',
-                  h: '[4px]',
-                  rounded: 'pill',
-                  bg: 'line',
-                })}
-              >
-                <Slider.Indicator
-                  className={css({ h: 'full', rounded: 'pill', bg: 'accent' })}
-                />
-                <Slider.Thumb
-                  aria-label='再生位置'
-                  className={css({
-                    w: '[12px]',
-                    h: '[12px]',
-                    top: '[50%]',
-                    rounded: 'pill',
-                    bg: 'text',
-                    '&:has(:focus-visible)': {
-                      outline: '2px solid token(colors.focus)',
-                      outlineOffset: '[2px]',
-                    },
-                  })}
-                />
+            <Slider.Control className={control}>
+              <Slider.Track className={rail}>
+                <Slider.Indicator className={fill} />
+                <Slider.Thumb aria-label='再生位置' className={thumb} />
               </Slider.Track>
             </Slider.Control>
           </Slider.Root>
@@ -259,42 +277,10 @@ export function PlayerBar({
           display: 'flex',
           justifyContent: 'flex-end',
           alignItems: 'center',
-          gap: '1',
+          gap: '2',
         })}
       >
-        <button
-          type='button'
-          aria-label='シャッフル'
-          aria-pressed={shuffle}
-          onClick={toggleShuffle}
-          className={cx(iconButton(), toggled)}
-        >
-          <Icon d={glyph.shuffle} />
-        </button>
-        <button
-          type='button'
-          aria-label={repeatLabel[repeat]}
-          aria-pressed={repeat !== 'off'}
-          onClick={cycleRepeat}
-          className={cx(iconButton(), toggled)}
-        >
-          <Icon d={glyph.repeat} />
-          {repeat === 'one' && (
-            <span
-              aria-hidden
-              className={css({
-                position: 'absolute',
-                top: '[3px]',
-                right: '[3px]',
-                textStyle: 'data',
-                fontSize: '[10px]',
-                lineHeight: '[1]',
-              })}
-            >
-              1
-            </span>
-          )}
-        </button>
+        {track && <span className={data}>{track.format.toUpperCase()}</span>}
         <button
           type='button'
           aria-label='キュー'
@@ -302,8 +288,26 @@ export function PlayerBar({
           onClick={onToggleQueue}
           className={cx(iconButton(), toggled)}
         >
-          <Icon d={glyph.queue} />
+          <Icon name='queue' size='inline' />
         </button>
+        <Icon name='volume' size='inline' />
+        <Slider.Root<number>
+          value={volumePreview ?? view.volume}
+          min={0}
+          max={100}
+          step={1}
+          largeStep={10}
+          onValueChange={setVolumePreview}
+          onValueCommit={setVolume}
+          className={css({ w: 'volumePc', minW: '[0]', ml: '2' })}
+        >
+          <Slider.Control className={control}>
+            <Slider.Track className={rail}>
+              <Slider.Indicator className={fill} />
+              <Slider.Thumb aria-label='音量' className={volumeThumb} />
+            </Slider.Track>
+          </Slider.Control>
+        </Slider.Root>
       </div>
     </footer>
   );
