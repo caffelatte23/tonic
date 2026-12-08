@@ -13,15 +13,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
-// shortcut: `git-release` is a rolling tag and GitHub replaces its assets on each CI run, so this URL
-// stops resolving once mpv publishes a newer build; then pick the current asset, check its digest with
-// `gh api repos/mpv-player/mpv/releases/tags/git-release`, and update the three pins below.
 const zipUrl =
-  'https://github.com/mpv-player/mpv/releases/download/git-release/mpv-v0.42.0-dev-g6a9819831-46259886005-x86_64-w64-mingw32-full.zip';
+  'https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-x86_64-w64-mingw32-full.zip';
 const zipSha256 =
-  'e17af9f04da1841d6c858b4d9fde548a703aec6bc82758d23c09ca292dd11de7';
+  'c7d4ff6a67dd33659f71d81efa56335fea2213c7522fd67235f3abf0d9ea1dbd';
 const exeSha256 =
-  'b4af50e75ab8a6b4068b301170ec1f62d4a5df32a3236a816a1fb36076fde756';
+  'dd3e3adb8987bf88fc26d5f7d9cf9b5b096980f86b63698c3b1e2f34c654fe3b';
 
 const mpvDir = join(import.meta.dirname, '..', 'resources', 'mpv');
 const exe = join(mpvDir, 'mpv.exe');
