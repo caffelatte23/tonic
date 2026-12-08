@@ -25,6 +25,7 @@ const host: SyncHost = {
     syncTracks: () => [],
     syncRemovals: () => [],
     pathOf: () => undefined,
+    record: () => {},
   },
   selection: () => emptySelection,
   onPaired: () => {},

@@ -4,7 +4,8 @@
 //   GET  /v1/tracks     every chosen song and playlist, and explicit removals, as TrackList
 //   GET  /v1/files/:id  the song's file; its sha256 is the listed `hash`
 //   POST /v1/progress   takes SyncProgress
-// Later: POST /v1/plays (PR-17). The phone imports this as @tonic/core/sync, so it must not import the DB schema.
+//   POST /v1/plays      takes PlayReport; 204 once every event is stored, and an event that comes again counts once
+// The phone imports this as @tonic/core/sync, so it must not import the DB schema.
 import * as v from 'valibot';
 
 import { audioFormats } from '../model.ts';
@@ -231,3 +232,17 @@ export const syncProgress = v.object({
   bytes: count,
 });
 export type SyncProgress = v.InferOutput<typeof syncProgress>;
+
+/** The body of POST /v1/plays: what was played and skipped on the phone, as PlayEvents without their source. */
+export const playReport = v.object({
+  events: v.array(
+    v.object({
+      id: uuid,
+      trackId,
+      kind: v.picklist(['play', 'skip']),
+      /** epoch ms */
+      at: count,
+    }),
+  ),
+});
+export type PlayReport = v.InferOutput<typeof playReport>;

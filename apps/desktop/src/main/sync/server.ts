@@ -17,6 +17,7 @@ import {
   pairRequest,
   pcHost,
   phoneStorage,
+  playReport,
   protocolVersion,
   syncProgress,
   type Hello,
@@ -36,7 +37,10 @@ import type { AddressInfo } from 'node:net';
 
 /** What the phone's side needs from the rest of the PC. */
 export type SyncHost = {
-  library: Pick<Library, 'view' | 'syncTracks' | 'syncRemovals' | 'pathOf'>;
+  library: Pick<
+    Library,
+    'view' | 'syncTracks' | 'syncRemovals' | 'pathOf' | 'record'
+  >;
   selection(): SyncSelection | null;
   onPaired(): void;
   onStorage(): void;
@@ -52,6 +56,8 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
     c.json({ error: 'wants freeBytes and totalBytes' }, 400);
   const refuseProgress = (c: Context) =>
     c.json({ error: 'wants a sync progress' }, 400);
+  const refusePlays = (c: Context) =>
+    c.json({ error: 'wants plays and skips' }, 400);
 
   app.post(
     '/v1/pair',
@@ -150,6 +156,21 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
     (c) => {
       const device = pairing.nameOf(tokenOf(c.req.header('authorization')));
       if (device) host.onProgress(device, c.req.valid('json'));
+      return c.body(null, 204);
+    },
+  );
+
+  app.post(
+    '/v1/plays',
+    notJson(refusePlays),
+    sValidator('json', playReport, (result, c) =>
+      result.success ? undefined : refusePlays(c),
+    ),
+    (c) => {
+      const { events } = c.req.valid('json');
+      host.library.record(
+        events.map((event) => ({ ...event, source: 'phone' })),
+      );
       return c.body(null, 204);
     },
   );

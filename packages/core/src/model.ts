@@ -61,7 +61,6 @@ export type LibraryOp =
   /** tombstone: the row stays with `removedAt` set, seq advances. */
   | { type: 'remove'; id: TrackId };
 
-/** Recording starts in PR-06; the phone sends the same shape in PR-17. */
 export type PlayEvent = {
   /** UUID set by the sender, so the PC counts a resent event once. */
   id: string;

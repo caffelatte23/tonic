@@ -8,6 +8,7 @@ import { createAdaptorServer } from '@hono/node-server';
 import { albumKey, emptySelection, newSmartQuery } from '@tonic/core';
 import {
   parseTrackList,
+  type PlayReport,
   type SyncProgress,
   type SyncTrack,
 } from '@tonic/core/sync';
@@ -30,6 +31,7 @@ import { openLibrary, type Library } from '../library/library.ts';
 import { openPairing } from './pairing.ts';
 import { syncApp, type SyncHost } from './server.ts';
 
+import type { TrackId } from '@tonic/core';
 import type { AddressInfo } from 'node:net';
 
 // the real thing, recorded: the close test asks the handle it gave out
@@ -75,6 +77,7 @@ function setup(change: Partial<SyncHost['library']> = {}) {
       syncTracks: library.syncTracks,
       syncRemovals: library.syncRemovals,
       pathOf: library.pathOf,
+      record: library.record,
       ...change,
     },
     selection: () => selection,
@@ -84,10 +87,16 @@ function setup(change: Partial<SyncHost['library']> = {}) {
   });
   const headers = { authorization: `Bearer ${token}` };
   const get = (path: string) => app.request(path, { headers });
+  const post = (path: string, body: string) =>
+    app.request(path, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body,
+    });
   const snapshot = async () =>
     parseTrackList(await (await get('/v1/tracks')).json())!;
   const list = async () => (await snapshot()).tracks;
-  return { app, headers, get, list, snapshot, onProgress };
+  return { app, headers, get, post, list, snapshot, onProgress };
 }
 
 const titles = (tracks: SyncTrack[]) => tracks.map(({ title }) => title);
@@ -98,6 +107,8 @@ test('none of the song routes answers without a token', async () => {
   expect((await app.request('/v1/files/1')).status).toBe(401);
   const progress = await app.request('/v1/progress', { method: 'POST' });
   expect(progress.status).toBe(401);
+  const plays = await app.request('/v1/plays', { method: 'POST' });
+  expect(plays.status).toBe(401);
   expect(onProgress).not.toHaveBeenCalled();
 });
 
@@ -329,17 +340,78 @@ describe('POST /v1/progress', () => {
   };
 
   test('passes on the report with the name of the phone that sent it', async () => {
-    const { app, headers, onProgress } = setup();
-    const post = (body: string) =>
-      app.request('/v1/progress', {
-        method: 'POST',
-        headers: { ...headers, 'content-type': 'application/json' },
-        body,
-      });
+    const { post, onProgress } = setup();
     for (const bad of ['{', '{}', JSON.stringify({ ...progress, done: -1 })])
-      expect((await post(bad)).status).toBe(400);
+      expect((await post('/v1/progress', bad)).status).toBe(400);
     expect(onProgress).not.toHaveBeenCalled();
-    expect((await post(JSON.stringify(progress))).status).toBe(204);
+    const good = await post('/v1/progress', JSON.stringify(progress));
+    expect(good.status).toBe(204);
     expect(onProgress.mock.calls).toEqual([['XQ-FS44', progress]]);
+  });
+});
+
+describe('POST /v1/plays', () => {
+  const playsOf = (id: TrackId) => {
+    const { playCount, lastPlayedAt } = library
+      .view()
+      .tracks.find((track) => track.id === id)!;
+    return { playCount, lastPlayedAt };
+  };
+  const event = (
+    trackId: number,
+    kind: 'play' | 'skip',
+    at: number,
+  ): PlayReport['events'][number] => ({
+    id: crypto.randomUUID(),
+    trackId: trackId as TrackId,
+    kind,
+    at,
+  });
+
+  test('counts what the phone played once, however often it comes, and confirms it every time', async () => {
+    const { post } = setup();
+    const [a, b] = library.view().tracks.map(({ id }) => id);
+    const body = JSON.stringify({
+      events: [
+        event(a!, 'play', 1000),
+        // no such song: the rest must not wait for it forever
+        event(9999, 'play', 1500),
+        event(a!, 'play', 3000),
+        event(b!, 'skip', 2000),
+      ],
+    });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect((await post('/v1/plays', body)).status).toBe(204);
+      expect(playsOf(a!)).toEqual({ playCount: 2, lastPlayedAt: 3000 });
+      expect(playsOf(b!)).toEqual({ playCount: 0, lastPlayedAt: null });
+    }
+  });
+
+  test('keeps the play of a song that was removed from the PC since', async () => {
+    const { post } = setup();
+    const id = library.view().tracks[2]!.id;
+    const db = new Database(dbFile);
+    const mark = db.prepare('update tracks set removedAt = ? where id = ?');
+    mark.run(Date.now(), id);
+    const body = JSON.stringify({ events: [event(id, 'play', 1000)] });
+    expect((await post('/v1/plays', body)).status).toBe(204);
+    mark.run(null, id);
+    db.close();
+    expect(playsOf(id)).toEqual({ playCount: 1, lastPlayedAt: 1000 });
+  });
+
+  test('stores nothing from a body that is wrong anywhere', async () => {
+    const { post } = setup();
+    const id = library.view().tracks[3]!.id;
+    const good = event(id, 'play', 1000);
+    const wrong = [
+      { ...good, id: 'x' },
+      { ...good, trackId: 0 },
+      { ...good, kind: 'like' },
+      { ...good, at: -1 },
+    ].map((bad) => JSON.stringify({ events: [good, bad] }));
+    for (const bad of ['{', '{}', ...wrong])
+      expect((await post('/v1/plays', bad)).status).toBe(400);
+    expect(playsOf(id)).toEqual({ playCount: 0, lastPlayedAt: null });
   });
 });

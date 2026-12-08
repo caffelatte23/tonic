@@ -236,7 +236,7 @@ test('a tag edit lists the new tags at once, keeps the ids and bumps seq by one 
   }
 });
 
-test('plays are counted per song with the latest time; skips and a resent play are not counted again', async () => {
+test('plays are counted per song with the latest time; skips, resent plays and plays of an unknown song are not', async () => {
   let changes = 0;
   library = openLibrary(dbFile, () => changes++);
   await library.settled();
@@ -247,19 +247,24 @@ test('plays are counted per song with the latest time; skips and a resent play a
     kind: 'play' | 'skip',
     at: number,
   ) => ({ id, trackId, kind, at, source: 'pc' as const });
-  library.record(event('e1', a!.id, 'play', 1000));
-  library.record(event('e2', a!.id, 'play', 5000));
-  library.record(event('e2', a!.id, 'play', 5000));
-  library.record(event('e3', a!.id, 'skip', 9000));
-  library.record(event('e4', b!.id, 'skip', 2000));
+  library.record([event('e1', a!.id, 'play', 1000)]);
+  const batch = [
+    event('e2', a!.id, 'play', 5000),
+    event('e5', 9999 as TrackId, 'play', 6000),
+    event('e6', a!.id, 'play', 4000),
+    event('e3', a!.id, 'skip', 9000),
+  ];
+  library.record(batch);
+  library.record(batch);
+  library.record([event('e4', b!.id, 'skip', 2000)]);
 
   const view = library.view().tracks;
   const of = (id: TrackId) => view.find((track) => track.id === id)!;
-  expect(of(a!.id)).toMatchObject({ playCount: 2, lastPlayedAt: 5000 });
+  expect(of(a!.id)).toMatchObject({ playCount: 3, lastPlayedAt: 5000 });
   expect(of(b!.id)).toMatchObject({ playCount: 0, lastPlayedAt: null });
   for (const track of rest)
     expect(of(track.id)).toMatchObject({ playCount: 0, lastPlayedAt: null });
-  // the list reloads for a new play, not for a skip or a resend
+  // the list reloads once for new plays, not for a skip or a resend
   expect(changes).toBe(2);
   const db = new Database(dbFile, { readonly: true });
   expect(
@@ -267,6 +272,7 @@ test('plays are counted per song with the latest time; skips and a resent play a
   ).toEqual([
     { id: 'e1', kind: 'play' },
     { id: 'e4', kind: 'skip' },
+    { id: 'e6', kind: 'play' },
     { id: 'e2', kind: 'play' },
     { id: 'e3', kind: 'skip' },
   ]);
