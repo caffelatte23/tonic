@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createAdaptorServer } from '@hono/node-server';
-import { albumKey, emptySelection } from '@tonic/core';
+import { albumKey, emptySelection, newSmartQuery } from '@tonic/core';
 import {
   parseTrackList,
   type SyncProgress,
@@ -146,7 +146,11 @@ describe('GET /v1/tracks', () => {
     const unavailable = join(work, 'unavailable');
     rename.run(unavailable, music);
     try {
-      expect(await snapshot()).toEqual({ tracks: [], removed: [] });
+      expect(await snapshot()).toEqual({
+        tracks: [],
+        removed: [],
+        playlists: [],
+      });
     } finally {
       rename.run(music, unavailable);
       db.close();
@@ -174,6 +178,62 @@ describe('GET /v1/tracks', () => {
       album: 'Album 1',
       trackNo: 4,
     });
+  });
+
+  test('sends the chosen playlists as they are on the PC now', async () => {
+    const { snapshot } = setup();
+    const [a, b, c] = library.view().tracks.map(({ id }) => id);
+    const manual = library.createPlaylist('Manual', [c!, a!, b!]);
+    const smart = library.createSmartPlaylist('Smart', {
+      match: 'all',
+      rules: [],
+      sort: { by: 'title', desc: true },
+      limit: 2,
+    });
+    const unchosen = library.createPlaylist('Unchosen', [a!]);
+    const deleted = library.createPlaylist('Deleted', [a!]);
+    library.deletePlaylist(deleted);
+    selection = { playlists: [deleted, smart, manual], albums: [] };
+    try {
+      const { tracks, playlists } = await snapshot();
+      expect(playlists).toEqual([
+        { id: manual, name: 'Manual', trackIds: [c, a, b] },
+        { id: smart, name: 'Smart', trackIds: expect.any(Array) },
+      ]);
+      const titleOf = new Map(tracks.map(({ id, title }) => [id, title]));
+      expect(playlists![1]!.trackIds.map((id) => titleOf.get(id))).toEqual([
+        'Song 12',
+        'Song 11',
+      ]);
+      library.renamePlaylist(manual, 'Renamed');
+      library.setPlaylistTracks(manual, [b!, a!]);
+      selection = { playlists: [manual], albums: [] };
+      expect((await snapshot()).playlists).toEqual([
+        { id: manual, name: 'Renamed', trackIds: [b, a] },
+      ]);
+    } finally {
+      for (const id of [manual, smart, unchosen]) library.deletePlaylist(id);
+    }
+  });
+
+  test('says nothing about the playlists when the rule of a chosen one cannot be read', async () => {
+    const { snapshot } = setup();
+    const smart = library.createSmartPlaylist('Smart', newSmartQuery);
+    const manual = library.createPlaylist('Manual');
+    const db = new Database(dbFile);
+    db.prepare("update playlists set rule = '{' where id = ?").run(smart);
+    db.close();
+    try {
+      selection = { playlists: [smart, manual], albums: [album(2)] };
+      const unreadable = await snapshot();
+      expect(titles(unreadable.tracks)).toHaveLength(2);
+      expect(unreadable).not.toHaveProperty('playlists');
+      expect(unreadable.removed).toEqual([]);
+      selection = { playlists: [manual], albums: [album(2)] };
+      expect((await snapshot()).playlists).toHaveLength(1);
+    } finally {
+      for (const id of [smart, manual]) library.deletePlaylist(id);
+    }
   });
 
   test('leaves out a song whose hash is not in yet', async () => {

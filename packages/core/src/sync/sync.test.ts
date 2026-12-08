@@ -180,8 +180,31 @@ describe('parseTrackList', () => {
     expect(parseTrackList(list)).toEqual(list);
   });
 
+  test('tells no word about the playlists from no playlists', () => {
+    const playlists = [
+      { id: 2, name: '朝', trackIds: [3, 1] },
+      { id: 5, name: 'Empty', trackIds: [] },
+    ];
+    expect(parseTrackList({ tracks: [], playlists })).toEqual({
+      tracks: [],
+      playlists,
+    });
+    expect(parseTrackList({ tracks: [], playlists: [] })?.playlists).toEqual(
+      [],
+    );
+    expect(parseTrackList({ tracks: [] })?.playlists).toBeUndefined();
+  });
+
   test.each([
     ['not an object', null],
+    [
+      'a playlist without a name',
+      { tracks: [], playlists: [{ id: 1, trackIds: [] }] },
+    ],
+    [
+      'a playlist with a bad song id',
+      { tracks: [], playlists: [{ id: 1, name: 'A', trackIds: ['x'] }] },
+    ],
     ['no list', {}],
     ['invalid removal id', { tracks: [], removed: [{ id: 0, hash: null }] }],
     ['invalid removal hash', { tracks: [], removed: [{ id: 1, hash: 'abc' }] }],

@@ -5,6 +5,7 @@ import { albumKey } from './tags.ts';
 import { parseOrNull, rowId } from './valid.ts';
 
 import type { PlaylistId, TrackId, TrackTags } from './model.ts';
+import type { SyncPlaylist } from './sync/index.ts';
 
 /** What the user chose to send. Albums by `albumKey` (tags.ts), the key the アルバム view groups by. */
 export const syncSelection = v.object({
@@ -18,6 +19,7 @@ export const emptySelection: SyncSelection = { playlists: [], albums: [] };
 /** The part of a playlist the selection reads: a smart one (`rule` set) picks by its rule, a manual one by `trackIds`. */
 export type SelectablePlaylist = {
   id: PlaylistId;
+  name: string;
   trackIds: readonly TrackId[];
   rule: SmartQuery | null;
 };
@@ -25,6 +27,25 @@ export type SelectablePlaylist = {
 /** Untrusted JSON (the file, IPC) to a selection; null when anything is off. */
 export const parseSyncSelection = (value: unknown) =>
   parseOrNull(syncSelection, value);
+
+/** The chosen playlists that still exist, in the library's order, with the songs a smart one picks at `now`. */
+export function selectedPlaylists(
+  selection: SyncSelection,
+  library: {
+    tracks: readonly SmartTrack[];
+    playlists: readonly SelectablePlaylist[];
+  },
+  now: number,
+): SyncPlaylist[] {
+  const chosen = new Set(selection.playlists);
+  return library.playlists
+    .filter(({ id }) => chosen.has(id))
+    .map(({ id, name, rule, trackIds }) => ({
+      id,
+      name,
+      trackIds: rule ? evaluate(library.tracks, rule, now) : [...trackIds],
+    }));
+}
 
 /**
  * The chosen songs, each once. Smart playlists are evaluated at `now`. A playlist that no longer exists,
@@ -47,14 +68,8 @@ export function selectedTracks(
       if (key !== null && albums.has(key)) ids.add(track.id);
     }
   }
-  const chosen = new Set(selection.playlists);
-  for (const playlist of library.playlists) {
-    if (!chosen.has(playlist.id)) continue;
-    const picked = playlist.rule
-      ? evaluate(library.tracks, playlist.rule, now)
-      : playlist.trackIds;
-    for (const id of picked) ids.add(id);
-  }
+  for (const { trackIds } of selectedPlaylists(selection, library, now))
+    for (const id of trackIds) ids.add(id);
   return ids;
 }
 
