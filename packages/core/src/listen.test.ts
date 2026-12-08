@@ -70,6 +70,18 @@ test('a jump without a seek event is not counted either, nor is going back', () 
   expect(back.state.heardMs).toBe(2000);
 });
 
+test('a step up to the bound that its report gives is listening, a longer one is a jump', () => {
+  const late = (maxStepMs?: number) =>
+    run(100_000, [
+      ...play(0, 1000),
+      { type: 'position', ms: 41_000, maxStepMs },
+      ...play(41_250, 42_000),
+    ]).state.heardMs;
+  expect(late(40_000)).toBe(42_000);
+  expect(late(39_999)).toBe(2000);
+  expect(late()).toBe(2000);
+});
+
 test('time played again after seeking back counts again', () => {
   const again = run(10_000, [
     ...play(0, 3000),
