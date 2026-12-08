@@ -10,9 +10,10 @@ export type ContentHash = string & { __brand: 'ContentHash' };
 export const audioFormats = ['flac', 'mp3', 'm4a', 'opus'] as const;
 export type AudioFormat = (typeof audioFormats)[number];
 
-/** The extension decides the format; anything else is not a song. */
+/** The extension decides the format; anything else is not a song. An .mp4 is an .m4a that may also hold video. */
 export function formatOf(path: string): AudioFormat | null {
   const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase();
+  if (ext === 'mp4') return 'm4a';
   return (audioFormats as readonly string[]).includes(ext)
     ? (ext as AudioFormat)
     : null;

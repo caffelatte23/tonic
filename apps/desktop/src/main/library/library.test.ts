@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import {
   copyFileSync,
   cpSync,
@@ -18,6 +19,7 @@ import { dirname, join, posix } from 'node:path';
 import Database from 'better-sqlite3';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
+import ffmpeg from 'ffmpeg-static';
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
 
 import {
@@ -561,4 +563,29 @@ test('a long Opus song that an older version listed as 0:00 gets its length, and
   expect(others).toEqual([]);
   expect(song).toMatchObject({ id: 7, title: 'Song 3', addedAt: 5 });
   expect(Math.round(song!.durationMs / 1000)).toBe(30);
+}, 60_000);
+
+test('an .mp4 with only sound is a song that can be edited; one with video is not a song', async () => {
+  const folder = join(work, 'mp4');
+  await makeFixtureLibrary(folder, { count: 1, from: 1, seconds: 2 });
+  const m4a = join(folder, fixtureTrack(1).relPath);
+  const mp4 = join(folder, 'song.MP4');
+  renameSync(m4a, mp4);
+  execFileSync(ffmpeg as unknown as string, [
+    ...['-v', 'error', '-f', 'lavfi', '-i', 'color=s=64x64:d=2', '-i', mp4],
+    ...['-map', '0:v', '-map', '1:a', '-c:a', 'copy'],
+    join(folder, 'clip.mp4'),
+  ]);
+
+  library = openLibrary(join(work, 'mp4.db'), () => {});
+  expect(await library.addRoot(folder)).toBe(null);
+  await library.settled();
+  const [song, ...others] = library.view().tracks;
+  expect(others).toEqual([]);
+  expect(song).toMatchObject({ title: 'Song 2' });
+
+  await library.editTags([song!.id], { title: 'New title' });
+  expect(library.view().tracks).toMatchObject([
+    { id: song!.id, title: 'New title' },
+  ]);
 }, 60_000);

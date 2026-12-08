@@ -15,7 +15,9 @@ export type ParsedMetadata = {
   format: { duration?: number };
 };
 
-const text = (value: string | undefined) => value?.trim() || null;
+// some MP4 taggers end each text with a NUL, which trim() keeps
+const text = (value: string | undefined) =>
+  value?.replaceAll('\0', ' ').trim() || null;
 const positive = (value: number | undefined) =>
   value && value > 0 ? value : null;
 
