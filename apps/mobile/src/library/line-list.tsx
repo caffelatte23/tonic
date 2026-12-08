@@ -1,16 +1,9 @@
 import { memo, type ReactElement, type Ref } from 'react';
-import {
-  FlatList,
-  Keyboard,
-  Pressable,
-  Text,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { FlatList, Keyboard, Pressable, Text, View } from 'react-native';
 
 import { queueFrom, type Line } from '@/library/browse';
 import { player } from '@/player/use-player';
-import { useAppTheme } from '@/theme/app-theme';
+import { useAppTheme, useRowHeight } from '@/theme/app-theme';
 
 const keyOf = ({ type, key }: Line) => `${type}:${key}`;
 
@@ -30,10 +23,7 @@ export function LineList({
   onOpen?: (key: string) => void;
   ref?: Ref<FlatList<Line>>;
 }) {
-  const { theme } = useAppTheme();
-  // the text grows with the phone's font size setting, and the line with it
-  const { fontScale } = useWindowDimensions();
-  const height = Math.round(theme.sizes.rowPhone * Math.max(1, fontScale));
+  const height = useRowHeight();
   const onPlay = (key: string) => {
     // the keyboard of the search would cover the player bar
     Keyboard.dismiss();
