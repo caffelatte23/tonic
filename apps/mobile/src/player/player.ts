@@ -10,6 +10,9 @@ import {
   type Repeat,
 } from '@tonic/core/queue';
 
+import { countPlays } from '@/player/plays';
+
+import type { StoredPlay, StoredSong } from '@/library/songs';
 import type { SyncTrack } from '@tonic/core/sync';
 
 /** What the lock screen and the notification say about a song. */
@@ -72,7 +75,7 @@ export type PlayerPorts = {
 type Mode = { repeat: Repeat; shuffle: boolean };
 type Active = Mode & {
   status: 'active';
-  order: Order<SyncTrack>;
+  order: Order<StoredSong>;
   playing: boolean;
   /** The title of a song that was skipped because it cannot be played, until another song or play comes. */
   failed: string | null;
@@ -101,7 +104,7 @@ const heardMs = 1000;
 const takeOverMs = 2000;
 
 /** A song in the native playlist: the version of it that the playlist got, and its place in the queue. */
-type Given = { track: SyncTrack; place: number };
+type Given = { track: StoredSong; place: number };
 
 type Opened = {
   list: NativePlaylist;
@@ -159,13 +162,20 @@ function signal() {
   };
 }
 
-/** Plays a list of songs. It lives outside React, because the music goes on with no screen there. */
-export function createPlayer(ports: PlayerPorts) {
+/**
+ * Plays a list of songs, and has each play and skip recorded. It lives outside React, because the music goes on with
+ * no screen there.
+ */
+export function createPlayer(
+  ports: PlayerPorts,
+  record: (track: StoredSong, kind: StoredPlay['kind']) => void,
+) {
   let state: PlayerState = { status: 'idle', repeat: 'off', shuffle: false };
   let positionMs = 0;
   const stateChanged = signal();
   const moved = signal();
 
+  const plays = countPlays(record, () => performance.now());
   let opened: Opened | null = null;
   /** Replaced playlists that may still have the controls. */
   let replaced: NativePlaylist[] = [];
@@ -202,6 +212,7 @@ export function createPlayer(ports: PlayerPorts) {
     if (startMs > 0) list.seek(startMs);
     // before the old one stops, so that the app never lets go of the sound in between
     if (playing) list.play();
+    plays.open(startMs, playing);
     if (before) {
       before.list.pause();
       if (before.controlsAt === null) before.list.close();
@@ -256,7 +267,17 @@ export function createPlayer(ports: PlayerPorts) {
     from.current = song;
     // moving on by itself also means that the song before played
     if (changed || status.positionMs >= heardMs) from.broken = 0;
-    return { ...status, song, changed };
+    const playing = status.loaded
+      ? status.playing
+      : state.status === 'active' && state.playing;
+    plays.see({
+      ...status,
+      playing,
+      track: song.track,
+      changed,
+      repeatsOne: state.repeat === 'one',
+    });
+    return { ...status, playing, song, changed };
   }
 
   function hear(from: Opened, event: NativeEvent) {
@@ -272,9 +293,8 @@ export function createPlayer(ports: PlayerPorts) {
   /** Brings the state to where the native playlist is now. */
   function follow(from: Opened) {
     if (state.status === 'idle') return;
-    const { song, changed, loaded, ...status } = look(from);
-    setPosition(status.positionMs);
-    const playing = loaded ? status.playing : state.playing;
+    const { song, changed, loaded, playing, positionMs: atMs } = look(from);
+    setPosition(atMs);
     const now: Active = {
       ...goTo(state, song.place),
       playing,
@@ -299,6 +319,7 @@ export function createPlayer(ports: PlayerPorts) {
 
   /** To the song after this one; after the last one, back to the first, paused. */
   function goOn(ended: Active) {
+    plays.end();
     const { list, index } = ended.order;
     const next = nextIndex(list, index, ended.repeat);
     open({
@@ -315,6 +336,7 @@ export function createPlayer(ports: PlayerPorts) {
     if (!sameFile(from.current.track, track)) return open(at, atMs);
     if (atMs >= heardMs && atMs > track.durationMs - readAheadMs)
       return goOn(at);
+    plays.drop();
     const failed = track.title;
     const { list, index } = at.order;
     const next = skipIndex(list, index, at.repeat);
@@ -330,7 +352,7 @@ export function createPlayer(ports: PlayerPorts) {
 
   /** Changes the order or the modes while the current song plays on. */
   function edit(
-    change: (order: Order<SyncTrack>) => Order<SyncTrack>,
+    change: (order: Order<StoredSong>) => Order<StoredSong>,
     mode: Partial<Mode> = {},
   ) {
     // the song may have changed and the event not have arrived yet
@@ -341,8 +363,15 @@ export function createPlayer(ports: PlayerPorts) {
     if (opened) fill(opened, next);
   }
 
-  async function play(queue: readonly SyncTrack[], index: number) {
+  /** The listener goes to another song with a new native playlist. */
+  function leave() {
+    if (opened) look(opened);
+    plays.leave();
+  }
+
+  async function play(queue: readonly StoredSong[], index: number) {
     await ports.prepare();
+    leave();
     const { repeat, shuffle } = state;
     open({
       status: 'active',
@@ -356,6 +385,9 @@ export function createPlayer(ports: PlayerPorts) {
 
   function seek(ms: number) {
     if (!opened) return;
+    // what played since the last position counts, and the song may have changed
+    follow(opened);
+    plays.seek(ms);
     setPosition(ms);
     opened.list.seek(ms);
   }
@@ -369,7 +401,7 @@ export function createPlayer(ports: PlayerPorts) {
     play,
 
     /** Puts a song right after the current one. With no queue there is no such place, so it plays, and this is false. */
-    playNext(track: SyncTrack): boolean {
+    playNext(track: StoredSong): boolean {
       const queued = state.status === 'active';
       if (queued) edit((order) => playNext(order, [track]));
       else void play([track], 0);
@@ -379,6 +411,7 @@ export function createPlayer(ports: PlayerPorts) {
     /** Plays the song at this place of the queue, which stays as it is. */
     jump(place: number) {
       if (state.status === 'idle') return;
+      leave();
       open({ ...goTo(state, place), playing: true, failed: null });
     },
 
@@ -427,9 +460,9 @@ export function createPlayer(ports: PlayerPorts) {
     },
 
     /** After a sync: the queue's songs as they are now. What is playing plays on, and its new file comes if the old one breaks off. */
-    refresh(tracks: readonly SyncTrack[]) {
+    refresh(tracks: readonly StoredSong[]) {
       const current = new Map(tracks.map((track) => [track.id, track]));
-      const renew = (list: readonly SyncTrack[]) =>
+      const renew = (list: readonly StoredSong[]) =>
         list.map((track) => current.get(track.id) ?? track);
       edit(({ list, index, unshuffled }) => ({
         list: renew(list),
