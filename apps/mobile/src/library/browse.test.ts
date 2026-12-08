@@ -16,15 +16,11 @@ import {
   type Line,
 } from '@/library/browse';
 
-import type {
-  ContentHash,
-  PlaylistId,
-  SyncTrack,
-  TrackId,
-} from '@tonic/core/sync';
+import type { StoredSong } from '@/library/songs';
+import type { ContentHash, PlaylistId, TrackId } from '@tonic/core/sync';
 
 let nextId = 1;
-const song = (tags: Partial<SyncTrack>): SyncTrack => ({
+const song = (tags: Partial<StoredSong>): StoredSong => ({
   id: nextId++ as TrackId,
   hash: 'a'.repeat(64) as ContentHash,
   size: 1,
@@ -38,6 +34,7 @@ const song = (tags: Partial<SyncTrack>): SyncTrack => ({
   year: null,
   genre: null,
   durationMs: 185_000,
+  pcId: null,
   ...tags,
 });
 

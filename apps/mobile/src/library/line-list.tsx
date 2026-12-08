@@ -12,11 +12,11 @@ import { queueFrom, type Line } from '@/library/browse';
 import { player } from '@/player/use-player';
 import { useAppTheme, useRowHeight } from '@/theme/app-theme';
 
-import type { SyncTrack } from '@tonic/core/sync';
+import type { StoredSong } from '@/library/songs';
 
 const keyOf = ({ type, key }: Line) => `${type}:${key}`;
 
-function playNext(track: SyncTrack) {
+function playNext(track: StoredSong) {
   if (player.playNext(track))
     ToastAndroid.show(`次に再生します：${track.title}`, ToastAndroid.SHORT);
   // it plays now, as after a tap

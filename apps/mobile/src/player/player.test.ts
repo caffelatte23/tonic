@@ -1,4 +1,4 @@
-import { beforeEach, expect, test, vi } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import {
   createPlayer,
@@ -8,9 +8,10 @@ import {
   type SongInfo,
 } from '@/player/player';
 
+import type { StoredSong } from '@/library/songs';
 import type { ContentHash, SyncTrack, TrackId } from '@tonic/core/sync';
 
-const song = (id: number, tags: Partial<SyncTrack> = {}): SyncTrack => ({
+const song = (id: number, tags: Partial<StoredSong> = {}): StoredSong => ({
   id: id as TrackId,
   hash: `file ${id}` as ContentHash,
   size: 1,
@@ -24,6 +25,7 @@ const song = (id: number, tags: Partial<SyncTrack> = {}): SyncTrack => ({
   year: null,
   genre: null,
   durationMs: 180_000,
+  pcId: null,
   ...tags,
 });
 const songs = (count: number) =>
@@ -173,12 +175,17 @@ function phone() {
     return self;
   }
 
+  /** Each play and skip, with the song's number. */
+  const counted: string[] = [];
   const sounding = () => [...lists].filter((list) => list.sounds());
   return {
     broken,
     lists,
     lockScreen: () => lockScreen?.song ?? null,
     lockScreenLog,
+    counted,
+    record: ({ id }: StoredSong, kind: string) =>
+      void counted.push(`${kind} ${id}`),
     ports: {
       prepare: () => Promise.resolve(),
       open: (
@@ -204,7 +211,7 @@ function phone() {
 beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.useFakeTimers({ toFake: ['Date', 'performance'] });
   return () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
@@ -212,14 +219,14 @@ beforeEach(() => {
 });
 
 async function playing(
-  queue: SyncTrack[],
+  queue: StoredSong[],
   index: number,
   broken: number[] = [],
   before?: (player: ReturnType<typeof createPlayer>) => void,
 ) {
   const on = phone();
   for (const id of broken) on.broken.add(`file ${id}`);
-  const player = createPlayer(on.ports);
+  const player = createPlayer(on.ports, on.record);
   before?.(player);
   await player.play(queue, index);
   on.settle();
@@ -240,12 +247,29 @@ async function playing(
       expect(now().title).toBe(on.heard() ?? now().title);
       return on.heard();
     });
+  /** Time goes by while the song plays, and the app hears of it every so often. */
+  const hearFor = (ms: number, every = 1000) => {
+    for (let left = ms; left > 0; left -= every) {
+      const step = Math.min(left, every);
+      vi.advanceTimersByTime(step);
+      on.list().tick(step);
+      on.settle();
+    }
+  };
+  /** The song plays on to its end by itself. The app only hears of it `late`, when the next one has played that long. */
+  const hearToEnd = (late = 0) => {
+    const list = on.list();
+    vi.advanceTimersByTime(list.now().durationMs - list.positionMs() + late);
+    list.end();
+    if (late) list.tick(late);
+    on.settle();
+  };
   /** The queue by song number, as the listener sees it. */
   const queued = () => {
     const state = player.state();
     return state.status === 'idle' ? [] : state.order.list.map(({ id }) => +id);
   };
-  return { ...on, player, now, heardNext, queued };
+  return { ...on, player, now, heardNext, hearFor, hearToEnd, queued };
 }
 const titles = (...ids: number[]) => ids.map((id) => `Song ${id}`);
 
@@ -318,7 +342,7 @@ test('a long list plays through and back, with only the songs nearby in the nati
 
 test('a status from before songs were added in front still names the right song', async () => {
   const on = phone();
-  const player = createPlayer(on.ports);
+  const player = createPlayer(on.ports, on.record);
   // the songs before this one are added at once, the statuses come later and one by one
   await player.play(songs(50), 30);
   const seen = new Set<number>();
@@ -496,7 +520,7 @@ test('play next puts a song after the current one; with no queue it plays', asyn
   expect(heardNext(4)).toEqual(titles(3, 9, 2, 3));
 
   const on = phone();
-  const idle = createPlayer(on.ports);
+  const idle = createPlayer(on.ports, on.record);
   expect(idle.playNext(song(9))).toBe(false);
   await Promise.resolve();
   on.settle();
@@ -714,4 +738,338 @@ test('when a song ends in the middle of an edit, the song shown is still the one
   expect(heard()).toBe('Song 13');
   expect(now().title).toBe('Song 13');
   expect(heardNext(2)).toEqual(titles(14, 15));
+});
+
+describe('plays and skips', () => {
+  const half = 90_000;
+
+  test('a song that plays through counts once, at its half, and is not skipped', async () => {
+    const { counted, hearFor, hearToEnd } = await playing(songs(3), 0);
+    hearFor(half - 1000);
+    expect(counted).toEqual([]);
+    hearFor(1000);
+    expect(counted).toEqual(['play 1']);
+    hearFor(half - 400);
+    hearToEnd();
+    hearFor(half);
+    hearToEnd();
+    expect(counted).toEqual(['play 1', 'play 2']);
+  });
+
+  test.each(['in the app', 'on the lock screen'])(
+    'next or previous %s skips a song before its half, not after it',
+    async (where) => {
+      const on = await playing(songs(5), 1);
+      const buttons = () => (where === 'in the app' ? on.player : on.list());
+      on.hearFor(half - 1000);
+      buttons().next();
+      on.settle();
+      expect(on.counted).toEqual(['skip 2']);
+      on.hearFor(half);
+      buttons().next();
+      on.settle();
+      expect(on.counted).toEqual(['skip 2', 'play 3']);
+      on.hearFor(5000);
+      buttons().previous();
+      on.settle();
+      expect(on.counted).toEqual(['skip 2', 'play 3', 'skip 4']);
+    },
+  );
+
+  test.each(['in the app', 'on the lock screen'])(
+    'a seek %s is not listening',
+    async (where) => {
+      const on = await playing(songs(3), 0);
+      const seek = (ms: number) => {
+        (where === 'in the app' ? on.player : on.list()).seek(ms);
+        on.settle();
+      };
+      on.hearFor(10_000);
+      seek(120_000);
+      on.hearFor(30_000);
+      seek(5000);
+      on.hearFor(30_000);
+      expect(on.counted).toEqual([]);
+      on.player.next();
+      on.settle();
+      expect(on.counted).toEqual(['skip 1']);
+
+      // time heard again counts again, in the same pass
+      on.hearFor(50_000);
+      seek(0);
+      on.hearFor(50_000);
+      expect(on.counted).toEqual(['skip 1', 'play 2']);
+
+      // one that then ends by itself is neither
+      on.player.next();
+      on.settle();
+      seek(170_000);
+      on.hearFor(9000);
+      on.hearToEnd();
+      expect(on.counted).toEqual(['skip 1', 'play 2']);
+    },
+  );
+
+  test('a pause of any length is not listening, nor is a seek on the lock screen after it', async () => {
+    const { counted, hearFor, list, player, settle } = await playing(
+      songs(3),
+      0,
+    );
+    hearFor(half - 10_000);
+    list().pause();
+    settle();
+    vi.advanceTimersByTime(3_600_000);
+    list().seek(half + 50_000);
+    settle();
+    list().play();
+    settle();
+    hearFor(9000);
+    expect(counted).toEqual([]);
+    player.toggle();
+    settle();
+    vi.advanceTimersByTime(60_000);
+    player.toggle();
+    settle();
+    hearFor(1000);
+    expect(counted).toEqual(['play 1']);
+  });
+
+  test('next after a long pause is a skip, not the end of the song', async () => {
+    const { counted, hearFor, list, settle } = await playing(songs(3), 0);
+    hearFor(30_000);
+    list().pause();
+    settle();
+    vi.advanceTimersByTime(3_600_000);
+    list().next();
+    settle();
+    expect(counted).toEqual(['skip 1']);
+    // song 2 was never heard
+    list().next();
+    settle();
+    expect(counted).toEqual(['skip 1']);
+  });
+
+  test('with the screen off the app hears seldom and late, and counts the same', async () => {
+    const { counted, hearFor, hearToEnd, list, settle } = await playing(
+      songs(5),
+      0,
+    );
+    hearFor(80_000, 40_000);
+    expect(counted).toEqual([]);
+    hearFor(80_000, 40_000);
+    expect(counted).toEqual(['play 1']);
+    // what song 2 played until the app hears of it counts for song 2
+    hearToEnd(60_000);
+    hearFor(half - 60_000, 15_000);
+    expect(counted).toEqual(['play 1', 'play 2']);
+    hearFor(40_000);
+    hearToEnd();
+
+    // left just past its half, long after the last position
+    hearFor(60_000);
+    vi.advanceTimersByTime(half - 60_000 + 5000);
+    list().next();
+    list().tick(5000);
+    settle();
+    expect(counted).toEqual(['play 1', 'play 2', 'play 3']);
+    // and just before it
+    hearFor(50_000);
+    vi.advanceTimersByTime(30_000);
+    list().next();
+    settle();
+    expect(counted).toEqual(['play 1', 'play 2', 'play 3', 'skip 4']);
+  });
+
+  test('what plays before the app first hears of a new list, or between a position and a seek, counts', async () => {
+    const { counted, hearFor, list, player, settle } = await playing(
+      songs(3),
+      0,
+    );
+    const unheard = (ms: number) => {
+      vi.advanceTimersByTime(ms);
+      list().tick(ms);
+    };
+    hearFor(30_000);
+    player.jump(1);
+    unheard(40_000);
+    settle();
+    hearFor(half - 41_000);
+    for (let press = 0; press < 2; press++) {
+      unheard(500);
+      player.seek(0);
+      settle();
+    }
+    expect(counted).toEqual(['skip 1', 'play 2']);
+  });
+
+  test('a song that is left before it opened was not heard', async () => {
+    const { counted, player, settle } = await playing(songs(5), 0);
+    player.next();
+    // an edit asks where the native playlist is
+    player.remove(4);
+    player.next();
+    settle();
+    expect(counted).toEqual(['skip 1']);
+  });
+
+  test('a song that ends by itself between two positions counts what was left of it', async () => {
+    const { counted, hearFor, hearToEnd } = await playing(songs(2), 0);
+    hearFor(half - 1000);
+    hearToEnd(3000);
+    expect(counted).toEqual(['play 1']);
+  });
+
+  test('repeat one counts every round; going back to the start is not a round', async () => {
+    const { counted, hearFor, hearToEnd, list, player, settle } = await playing(
+      songs(3),
+      0,
+      [],
+      (before) => before.setRepeat('one'),
+    );
+    hearFor(half + 10_000);
+    list().seek(0);
+    settle();
+    hearFor(179_000);
+    player.seek(0);
+    settle();
+    hearFor(179_000);
+    expect(counted).toEqual(['play 1']);
+    hearToEnd();
+    hearFor(179_000);
+    hearToEnd(20_000);
+    hearFor(half - 20_000);
+    expect(counted).toEqual(['play 1', 'play 1', 'play 1']);
+    hearToEnd();
+    hearFor(5000);
+    player.next();
+    settle();
+    expect(counted).toEqual(['play 1', 'play 1', 'play 1', 'skip 1']);
+  });
+
+  test('a round of a very short song counts once too', async () => {
+    const jingle = await playing([song(1, { durationMs: 1500 })], 0, [], (on) =>
+      on.setRepeat('one'),
+    );
+    for (let round = 0; round < 3; round++) {
+      jingle.hearFor(1400, 200);
+      jingle.hearToEnd();
+    }
+    expect(jingle.counted).toEqual(['play 1', 'play 1', 'play 1']);
+  });
+
+  test('the same song twice in a row counts twice', async () => {
+    const { counted, hearFor, hearToEnd } = await playing(
+      [song(1), song(1)],
+      0,
+    );
+    hearFor(half);
+    hearToEnd();
+    hearFor(half);
+    expect(counted).toEqual(['play 1', 'play 1']);
+  });
+
+  test('at the end of the queue the last song has ended, and the first one only waits', async () => {
+    const { counted, hearFor, hearToEnd, player, settle } = await playing(
+      songs(2),
+      1,
+    );
+    hearFor(half);
+    hearToEnd();
+    expect(counted).toEqual(['play 2']);
+    vi.advanceTimersByTime(3_600_000);
+    await player.play(songs(5), 3);
+    settle();
+    expect(counted).toEqual(['play 2']);
+
+    // the end of a song that was mostly jumped over
+    player.jump(4);
+    player.seek(170_000);
+    settle();
+    hearToEnd();
+    player.toggle();
+    settle();
+    hearFor(half);
+    expect(counted).toEqual(['play 2', 'skip 4', 'play 1']);
+  });
+
+  test('another list and a tap in the queue skip the song that plays', async () => {
+    const { counted, hearFor, list, player, settle } = await playing(
+      songs(5),
+      0,
+    );
+    hearFor(10_000);
+    player.jump(2);
+    settle();
+    expect(counted).toEqual(['skip 1']);
+    hearFor(half - 1000);
+    await player.play(songs(5), 3);
+    settle();
+    expect(counted).toEqual(['skip 1', 'skip 3']);
+    hearFor(half - 800);
+    // what played since the last position counts too
+    vi.advanceTimersByTime(800);
+    list().tick(800);
+    player.jump(0);
+    settle();
+    expect(counted).toEqual(['skip 1', 'skip 3', 'play 4']);
+  });
+
+  test('a song that cannot be played, or breaks off, is neither played nor skipped', async () => {
+    const { counted, hearFor, hearToEnd, list, settle, now } = await playing(
+      songs(6),
+      0,
+      [1, 4],
+    );
+    expect(now().title).toBe('Song 2');
+    hearFor(20_000);
+    list().breakOff();
+    settle();
+    expect(now().title).toBe('Song 3');
+    expect(counted).toEqual([]);
+    // song 4 fails to open while song 3 still sounds
+    hearFor(half);
+    hearToEnd();
+    expect(now().title).toBe('Song 5');
+    hearFor(5000);
+    expect(counted).toEqual(['play 3']);
+  });
+
+  test('a song that goes on from the file that a sync brought is one pass', async () => {
+    const { counted, hearFor, list, player, settle } = await playing(
+      songs(2),
+      0,
+    );
+    hearFor(half - 10_000);
+    player.refresh([song(1, { hash: 'new 1' as ContentHash })]);
+    list().breakOff();
+    settle();
+    expect(list().now().hash).toBe('new 1');
+    expect(counted).toEqual([]);
+    hearFor(12_000);
+    expect(counted).toEqual(['play 1']);
+  });
+
+  test('an edit of the queue changes nothing about the song that plays', async () => {
+    const { counted, hearFor, player, settle } = await playing(songs(50), 25);
+    const edits = [
+      () => player.move(26, 40),
+      () => player.remove(3),
+      () => player.playNext(song(99)),
+      () => player.setShuffle(true),
+      () => player.setRepeat('one'),
+      () => player.setShuffle(false),
+      () => player.setRepeat('off'),
+      () => player.refresh(songs(50)),
+    ];
+    for (const edit of edits) {
+      hearFor(11_000);
+      edit();
+      settle();
+    }
+    expect(counted).toEqual([]);
+    hearFor(2000);
+    player.next();
+    settle();
+    expect(counted).toEqual(['play 26']);
+  });
 });

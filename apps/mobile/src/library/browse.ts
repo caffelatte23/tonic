@@ -8,12 +8,13 @@ import {
   type Group,
 } from '@tonic/core/browse';
 
-import type { SyncPlaylist, SyncTrack } from '@tonic/core/sync';
+import type { StoredSong } from '@/library/songs';
+import type { SyncPlaylist } from '@tonic/core/sync';
 
 export type BrowseView = keyof typeof views | 'playlists';
 /** The views that list groups to open. */
 export type GroupView = Exclude<BrowseView, 'songs'>;
-export type SongGroup = Group<SyncTrack>;
+export type SongGroup = Group<StoredSong>;
 export type Find = (view: BrowseView, query: string) => SongGroup[];
 
 /**
@@ -21,7 +22,7 @@ export type Find = (view: BrowseView, query: string) => SongGroup[];
  * that are on the phone, and is found by its name or by one of them.
  */
 export function finder(
-  songs: readonly SyncTrack[],
+  songs: readonly StoredSong[],
   playlists: readonly SyncPlaylist[],
 ): Find {
   const find = browser(views, songs);
@@ -54,7 +55,7 @@ export type Line =
   | {
       type: 'song';
       key: string;
-      track: SyncTrack;
+      track: StoredSong;
       /** Its place in the album; absent where the list is not one album. */
       no?: string;
       title: string;
@@ -75,7 +76,11 @@ function artistText(group: SongGroup) {
   return albums === 0 ? songCount(group) : `${albums} 枚・${songCount(group)}`;
 }
 
-const songLine = (track: SyncTrack, sub: string | null, no?: string): Line => ({
+const songLine = (
+  track: StoredSong,
+  sub: string | null,
+  no?: string,
+): Line => ({
   type: 'song',
   key: String(track.id),
   track,
@@ -150,7 +155,7 @@ export function groupLines(view: GroupView, group: SongGroup): Line[] {
   if (view === 'playlists') return mixedLines(group);
   // the screen already names this artist, so only another one is worth a second line
   const named = view === 'artists' ? group.key : group.sub;
-  const other = ({ artist }: SyncTrack) => (artist === named ? null : artist);
+  const other = ({ artist }: StoredSong) => (artist === named ? null : artist);
 
   if (view === 'artists')
     return browser(views, group.tracks)('albums', '').flatMap(
