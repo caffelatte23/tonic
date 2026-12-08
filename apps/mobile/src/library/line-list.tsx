@@ -1,14 +1,30 @@
 import { memo, type ReactElement, type Ref } from 'react';
-import { FlatList, Keyboard, Pressable, Text, View } from 'react-native';
+import {
+  FlatList,
+  Keyboard,
+  Pressable,
+  Text,
+  ToastAndroid,
+  View,
+} from 'react-native';
 
 import { queueFrom, type Line } from '@/library/browse';
 import { player } from '@/player/use-player';
 import { useAppTheme, useRowHeight } from '@/theme/app-theme';
 
+import type { SyncTrack } from '@tonic/core/sync';
+
 const keyOf = ({ type, key }: Line) => `${type}:${key}`;
 
+function playNext(track: SyncTrack) {
+  if (player.playNext(track))
+    ToastAndroid.show(`次に再生します：${track.title}`, ToastAndroid.SHORT);
+  // it plays now, as after a tap
+  else Keyboard.dismiss();
+}
+
 /**
- * Songs, groups and headings, edge to edge. A song plays the list from there.
+ * Songs, groups and headings, edge to edge. A song plays the list from there; a long press puts it next in the queue.
  * Every line is as tall, so a long list is laid out without measuring.
  */
 export function LineList({
@@ -112,6 +128,11 @@ const LineRow = memo(function LineRow({
     <Pressable
       accessibilityRole='button'
       onPress={() => onPress?.(line.key)}
+      {...(line.type === 'song' && {
+        onLongPress: () => playNext(line.track),
+        accessibilityActions: [{ name: 'playNext', label: '次に再生' }],
+        onAccessibilityAction: () => playNext(line.track),
+      })}
       android_ripple={{ color: colors.selected }}
       style={row}
     >
