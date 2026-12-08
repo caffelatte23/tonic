@@ -1,6 +1,7 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -118,6 +119,39 @@ test('double-clicking a song plays it, the album rolls on, and quitting leaves n
   await app!.close();
   app = undefined;
   expect(mpvPids().filter((pid) => ours.includes(pid))).toEqual([]);
+});
+
+test('force-quitting Electron leaves no mpv', async () => {
+  const before = mpvPids();
+  const main = spawn(executablePath, packagedExe ? [] : [appDir], {
+    env: { ...process.env, TONIC_USER_DATA: userData, TONIC_MPV_AO: 'null' },
+    stdio: 'ignore',
+  });
+  let mpvPid: number | undefined;
+  try {
+    const pipe = `\\\\.\\pipe\\tonic-mpv-${main.pid}-1`;
+    await expect
+      .poll(
+        () =>
+          new Promise<boolean>((resolve) => {
+            const socket = connect(pipe, () => {
+              socket.destroy();
+              resolve(true);
+            }).once('error', () => resolve(false));
+          }),
+        { timeout: 15_000 },
+      )
+      .toBe(true);
+    const ours = mpvPids().filter((pid) => !before.includes(pid));
+    expect(ours).toHaveLength(1);
+    [mpvPid] = ours;
+    execFileSync('taskkill', ['/F', '/PID', String(main.pid)]);
+    await expect.poll(() => mpvPids().includes(mpvPid!)).toBe(false);
+  } finally {
+    main.kill();
+    if (mpvPid !== undefined && mpvPids().includes(mpvPid))
+      execFileSync('taskkill', ['/F', '/PID', String(mpvPid)]);
+  }
 });
 
 test('after mpv dies, a resume from sleep starts it again and the song plays on from where it was', async () => {
