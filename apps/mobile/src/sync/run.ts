@@ -2,6 +2,7 @@ import {
   toDownload,
   type Pairing,
   type PcId,
+  type PlayReport,
   type SyncPlaylist,
   type SyncProgress,
   type SyncTrack,
@@ -9,7 +10,7 @@ import {
   type TrackList,
 } from '@tonic/core/sync';
 
-import type { StoredSong } from '@/library/songs';
+import type { StoredPlay, StoredSong } from '@/library/songs';
 
 /** What a run needs from the PC, the files and the DB, passed in so it runs under vitest. */
 export type SyncPorts = {
@@ -39,6 +40,12 @@ export type SyncPorts = {
   removeSongs(ids: readonly TrackId[]): Promise<void>;
   /** Replaces every playlist on the phone. */
   savePlaylists(all: readonly SyncPlaylist[]): Promise<void>;
+
+  /** Oldest first. */
+  allPlays(): Promise<StoredPlay[]>;
+  /** Throws unless the PC confirmed that it stored them. */
+  sendPlays(pc: Pairing, report: PlayReport): Promise<void>;
+  removePlays(ids: readonly string[]): Promise<void>;
 };
 
 type Counts = {
@@ -60,6 +67,8 @@ export type SyncState =
   | ({ status: 'running' } & Counts)
   | SyncResult;
 
+const playsPerRequest = 500;
+
 const sizeOf = (tracks: SyncTrack[]) =>
   tracks.reduce((total, { size }) => total + size, 0);
 
@@ -76,6 +85,8 @@ export async function runSync(
   let pc = await ports.findPc();
   if (!pc) return { status: 'no-pc' };
 
+  // before the snapshot, because a smart playlist may go by them
+  await reportPlays(ports, pc);
   const stored = await ports.allSongs();
   // oxlint-disable-next-line react-doctor/server-sequential-independent-await -- read the selection after the local DB is ready
   const {
@@ -162,6 +173,42 @@ export async function runSync(
   return { status: 'done', ...counts };
 }
 
+/** Whether what the phone stored with `pcId` came from this PC; null is from before that was kept. */
+const isFrom = ({ pcId: id, legacyPcId = id }: Pairing, pcId: PcId | null) =>
+  (pcId ?? legacyPcId) === id;
+
+/**
+ * Sends what was played on the phone. The phone forgets it only after the PC confirmed it, and the PC counts an event
+ * that comes again once. A failure leaves the rest for the next sync, and the songs come anyway.
+ */
+async function reportPlays(ports: SyncPorts, pc: Pairing) {
+  const started = performance.now();
+  try {
+    const plays = (await ports.allPlays()).filter(({ pcId }) =>
+      isFrom(pc, pcId),
+    );
+    for (let from = 0; from < plays.length; from += playsPerRequest) {
+      const batch = plays.slice(from, from + playsPerRequest);
+      const events = batch.map(({ id, trackId, kind, at }) => ({
+        id,
+        trackId,
+        kind,
+        at,
+      }));
+      // oxlint-disable-next-line react-doctor/async-await-in-loop -- oldest first, each forgotten once it arrived
+      await ports.sendPlays(pc, { events });
+      await ports.removePlays(batch.map(({ id }) => id));
+    }
+    if (plays.length)
+      // shows in logcat (ReactNativeJS), release builds included
+      console.log(
+        `[sync] ${plays.length} plays sent ${Math.round(performance.now() - started)} ms`,
+      );
+  } catch (error) {
+    console.warn('[sync] plays not sent', error);
+  }
+}
+
 async function applyRemovals(
   ports: SyncPorts,
   pc: Pairing,
@@ -171,15 +218,12 @@ async function applyRemovals(
 ) {
   const selected = new Set(wanted.map(({ id }) => id));
   const removals = new Map(removed.map(({ id, hash }) => [id, hash]));
-  const legacyPcId = pc.legacyPcId === undefined ? pc.pcId : pc.legacyPcId;
   const ids = new Set<TrackId>();
   for (const song of stored) {
     if (selected.has(song.id) || !removals.has(song.id)) continue;
     if (
-      song.pcId === pc.pcId ||
-      (song.pcId === null &&
-        legacyPcId === pc.pcId &&
-        removals.get(song.id) === song.hash)
+      isFrom(pc, song.pcId) &&
+      (song.pcId !== null || removals.get(song.id) === song.hash)
     )
       ids.add(song.id);
   }

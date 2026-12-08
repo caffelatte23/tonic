@@ -8,6 +8,7 @@ import {
   type PairingOffer,
   type PairRequest,
   type PhoneStorage,
+  type PlayReport,
   type SyncProgress,
   type TrackId,
   type TrackList,
@@ -148,6 +149,12 @@ export const songRequest = (pc: Pairing, id: TrackId) => ({
 
 export async function reportProgress(pc: Pairing, progress: SyncProgress) {
   await post(pc, 'progress', progress);
+}
+
+/** Throws unless the PC confirmed that it stored them; one from before this route does not. */
+export async function sendPlays(pc: Pairing, report: PlayReport) {
+  const response = await post(pc, 'plays', report);
+  if (!response.ok) throw new Error(`plays refused: ${response.status}`);
 }
 
 /** Tells the PC how much room the phone has. A failure is only logged: the pairing works without it. */

@@ -11,7 +11,9 @@ import {
   keepOnly,
 } from '@/library/files';
 import {
+  allPlays,
   allSongs,
+  removePlays,
   removeSongs,
   savePlaylists,
   saveSong,
@@ -22,6 +24,7 @@ import {
   loadPairing,
   reportProgress,
   reportStorage,
+  sendPlays,
   songRequest,
   syncSnapshot,
 } from '@/sync/pc';
@@ -56,6 +59,9 @@ async function syncNow(show: (view: SyncView) => void): Promise<SyncView> {
       saveSong,
       removeSongs,
       savePlaylists,
+      allPlays,
+      sendPlays,
+      removePlays,
     },
     show,
   );

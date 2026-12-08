@@ -14,11 +14,15 @@ import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { hasFile, keepOnly } from '@/library/files';
 import {
   allPlaylists,
+  allPlays,
   allSongs,
+  removePlays,
   removeSongs,
+  savePlay,
   savePlaylists,
   saveSong,
   songTotals,
+  type StoredPlay,
 } from '@/library/songs';
 import { runSync, type SyncPorts } from '@/sync/run';
 
@@ -28,6 +32,7 @@ import type {
   Pairing,
   PcId,
   PlaylistId,
+  PlayReport,
   SyncPlaylist,
   SyncTrack,
   TrackId,
@@ -159,6 +164,9 @@ function syncWith(list: TrackList, change: Partial<SyncPorts> = {}) {
       saveSong,
       removeSongs,
       savePlaylists,
+      allPlays,
+      sendPlays: async () => {},
+      removePlays,
       ...change,
     },
     () => {},
@@ -286,5 +294,156 @@ describe('playlists', () => {
     const twice = playlist(7, 'Twice', 1);
     await expect(savePlaylists([twice, twice])).rejects.toBeInstanceOf(Error);
     expect(await allPlaylists()).toEqual(before);
+  });
+});
+
+describe('plays', () => {
+  const play = (at: number, from: PcId | null = pcId): StoredPlay => ({
+    id: crypto.randomUUID(),
+    trackId: 7 as TrackId,
+    kind: at % 2 ? 'skip' : 'play',
+    at,
+    pcId: from,
+  });
+  const keep = async (plays: StoredPlay[]) => {
+    for (const each of plays) await savePlay(each);
+  };
+  const idsOf = (plays: { id: string }[]) => plays.map(({ id }) => id);
+  const cut = () => {
+    throw new TypeError('Network request failed');
+  };
+
+  /** A PC that keeps an event once by its id, as the real one. `answer` says what happens to each request. */
+  function storingPc() {
+    const events = new Map<string, PlayReport['events'][number]>();
+    const requests: string[][] = [];
+    return {
+      events,
+      requests,
+      sync: (
+        answer: (request: number, store: () => void) => unknown = (_, store) =>
+          store(),
+        change: Partial<SyncPorts> = {},
+      ) =>
+        syncWith(
+          { tracks: [], playlists: [] },
+          {
+            async sendPlays(_, report) {
+              requests.push(idsOf(report.events));
+              await answer(requests.length, () => {
+                for (const event of report.events) events.set(event.id, event);
+              });
+            },
+            ...change,
+          },
+        ),
+    };
+  }
+
+  beforeEach(async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await removePlays(idsOf(await allPlays()));
+    return () => void vi.restoreAllMocks();
+  });
+
+  test('every play arrives, the oldest first, before the PC lists its songs, and goes only once', async () => {
+    const plays = Array.from({ length: 1201 }, (_, at) => play(at));
+    // not the order they were kept in
+    await keep([...plays.slice(600), ...plays.slice(0, 600)]);
+    const home = storingPc();
+    let storedAtSnapshot = 0;
+    const change: Partial<SyncPorts> = {
+      syncSnapshot: async () => {
+        storedAtSnapshot = home.events.size;
+        return { tracks: [] };
+      },
+    };
+    expect(await home.sync(undefined, change)).toMatchObject({
+      status: 'done',
+    });
+    expect(storedAtSnapshot).toBe(1201);
+    expect(home.requests).toEqual([
+      idsOf(plays.slice(0, 500)),
+      idsOf(plays.slice(500, 1000)),
+      idsOf(plays.slice(1000)),
+    ]);
+    expect(
+      [...home.events.values()].map((event) => ({ ...event, pcId })),
+    ).toEqual(plays);
+    expect(await allPlays()).toEqual([]);
+    await home.sync();
+    expect(home.requests).toHaveLength(3);
+  });
+
+  test('cut off before the answer, the same events go again', async () => {
+    const plays = [play(1), play(2)];
+    await keep(plays);
+    const home = storingPc();
+    const result = await home.sync((_, store) => {
+      store();
+      cut();
+    });
+    // the songs do not wait for it
+    expect(result).toMatchObject({ status: 'done' });
+    expect(await allPlays()).toEqual(plays);
+    await home.sync();
+    expect(home.requests).toEqual([idsOf(plays), idsOf(plays)]);
+    expect([...home.events.keys()]).toEqual(idsOf(plays));
+    expect(await allPlays()).toEqual([]);
+  });
+
+  test('cut off between two requests, the rest goes next time', async () => {
+    const plays = Array.from({ length: 700 }, (_, at) => play(at));
+    await keep(plays);
+    const home = storingPc();
+    await home.sync((request, store) => (request === 2 ? cut() : store()));
+    expect(await allPlays()).toEqual(plays.slice(500));
+    await home.sync();
+    expect(home.requests.at(-1)).toEqual(idsOf(plays.slice(500)));
+    expect([...home.events.keys()]).toEqual(idsOf(plays));
+    expect(await allPlays()).toEqual([]);
+  });
+
+  test('a PC that refuses them gets no more requests, and they stay', async () => {
+    const plays = Array.from({ length: 501 }, (_, at) => play(at));
+    await keep(plays);
+    const old = storingPc();
+    expect(await old.sync(cut)).toMatchObject({ status: 'done' });
+    expect(old.requests).toHaveLength(1);
+    expect(await allPlays()).toEqual(plays);
+  });
+
+  test('a song played while they are sent is not lost', async () => {
+    const [before, meanwhile] = [play(1), play(2)];
+    await keep([before]);
+    const home = storingPc();
+    await home.sync(async (_, store) => {
+      await savePlay(meanwhile);
+      store();
+    });
+    expect(await allPlays()).toEqual([meanwhile]);
+    await home.sync();
+    expect([...home.events.keys()]).toEqual(idsOf([before, meanwhile]));
+  });
+
+  test('plays of another PC’s songs wait for that PC; old songs belong to the PC that had them', async () => {
+    const other = 'acf59572-1910-4db9-a523-598739614069' as PcId;
+    const [mine, theirs, old] = [play(1), play(2, other), play(3, null)];
+    await keep([mine, theirs, old]);
+
+    const rePaired = storingPc();
+    await rePaired.sync(undefined, {
+      findPc: async () => ({ ...pc, legacyPcId: other }),
+    });
+    expect([...rePaired.events.keys()]).toEqual([mine.id]);
+    expect(await allPlays()).toEqual([theirs, old]);
+
+    const back = storingPc();
+    await back.sync(undefined, {
+      findPc: async () => ({ ...pc, pcId: other, legacyPcId: other }),
+    });
+    expect([...back.events.keys()]).toEqual([theirs.id, old.id]);
+    expect(await allPlays()).toEqual([]);
   });
 });

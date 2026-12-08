@@ -172,6 +172,9 @@ function phone(
           }
         }),
       savePlaylists: async () => {},
+      allPlays: async () => [],
+      sendPlays: async () => {},
+      removePlays: async () => {},
     };
 
     const result: SyncResult | 'died' | 'failed' = await Promise.race([
