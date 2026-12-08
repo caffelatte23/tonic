@@ -24,7 +24,7 @@ export const native: PlayerPorts = {
       prepared = undefined;
     })),
 
-  open(tracks, onStatus) {
+  open(tracks, onEvent) {
     const list = createAudioPlaylist({
       sources: tracks.map(sourceOf),
       updateInterval: 1000,
@@ -35,18 +35,23 @@ export const native: PlayerPorts = {
       (
         status: AudioPlaylistStatus & { error?: { message: string | null } },
       ) => {
-        onStatus({
-          index: status.currentIndex,
-          count: status.trackCount,
-          positionMs: Math.round(status.currentTime * 1000),
-          playing: status.playing,
-          loaded: status.isLoaded,
+        onEvent({
           finished: status.didJustFinish,
           error: status.error ? (status.error.message ?? 'unknown') : null,
         });
       },
     );
     return {
+      status() {
+        const { currentIndex, currentTime, playing, isLoaded } =
+          list.currentStatus;
+        return {
+          index: currentIndex,
+          positionMs: Math.round(currentTime * 1000),
+          playing,
+          loaded: isLoaded,
+        };
+      },
       play: () => list.play(),
       pause: () => list.pause(),
       next: () => list.next(),
@@ -56,9 +61,10 @@ export const native: PlayerPorts = {
           console.warn('[player] seek failed', error);
         });
       },
-      add(track, end) {
-        if (end === 'front') list.insert(sourceOf(track), 0);
-        else list.add(sourceOf(track));
+      insert: (track, index) => list.insert(sourceOf(track), index),
+      remove: (index) => list.remove(index),
+      repeatOne(on) {
+        list.loop = on ? 'single' : 'none';
       },
       takeControls: (song) =>
         list.setActiveForLockScreen(true, song, {
