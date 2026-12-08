@@ -86,9 +86,20 @@ describe('albumKey', () => {
   });
 });
 
+test('a NUL that some MP4 taggers leave at the end of a text is not part of it', () => {
+  const common = { title: 'Title\0', artist: '\0', album: 'Album\0' };
+  expect(toTrackTags({ common, format: {} }, 'a/b.mp4')).toMatchObject({
+    title: 'Title',
+    artist: null,
+    album: 'Album',
+  });
+});
+
 test('formatOf reads the extension, case-insensitively', () => {
   expect(formatOf('a/b.FLAC')).toBe('flac');
   expect(formatOf('b.m4a')).toBe('m4a');
+  expect(formatOf('b.mp4')).toBe('m4a');
+  expect(formatOf('b.MP4')).toBe('m4a');
   expect(formatOf('cover.jpg')).toBe(null);
   expect(formatOf('noext')).toBe(null);
 });
