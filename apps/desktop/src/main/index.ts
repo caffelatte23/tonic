@@ -367,6 +367,9 @@ void app.whenReady().then(() => {
     );
   sync.catch((error: unknown) => console.error('[sync] not started', error));
   ipcMain.handle('sync:devices', async () => (await sync).devices());
+  ipcMain.handle('sync:unpair', async (_event, name: unknown) => {
+    if (typeof name === 'string') (await sync).unpair(name);
+  });
   ipcMain.handle('sync:offer', async () => (await sync).offer());
   ipcMain.handle('sync:log', () => log.runs());
   ipcMain.handle('sync:selection', () => loadSelection(selectionFile));

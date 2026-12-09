@@ -269,6 +269,10 @@ export async function startSync(file: string, host: SyncHost) {
 
   return {
     devices: pairing.devices,
+    unpair(name: string) {
+      pairing.unpair(name);
+      host.onPaired();
+    },
     async offer() {
       const { code, expiresAt } = pairing.issueCode();
       const url = pairingUrl({

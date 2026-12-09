@@ -23,6 +23,7 @@ import { Checkbox } from '../ui/checkbox.ts';
 import { Input } from '../ui/input.ts';
 import { Cover } from './Cover.tsx';
 import { Icon } from './icons.tsx';
+import { Pairing } from './Pairing.tsx';
 import { roomText } from './room.ts';
 import { isRunning, lastSync } from './sync-run.ts';
 import { WindowedList } from './WindowedList.tsx';
@@ -59,6 +60,7 @@ type Item = {
  * songs fit each phone's free space.
  */
 export function Sync({ library }: { library: LibraryView }) {
+  const devices = usePairedDevices();
   const [selection, setSelection] = useState<SyncSelection | null>(null);
   /** The selection when the screen opened: it orders the list, and its deleted playlists' songs can be checked back. */
   const [opened, setOpened] = useState<SyncSelection | null>(null);
@@ -132,48 +134,65 @@ export function Sync({ library }: { library: LibraryView }) {
         flexDirection: 'column',
       })}
     >
-      <h1 className={css({ textStyle: 'title', mb: '6' })}>スマホ</h1>
       <div
         className={css({
-          flex: '1',
-          minH: '[0]',
           display: 'flex',
-          flexDirection: 'column',
-          // beside the list when there is room, as in the reference; under it in a narrow window, where the page scrolls
-          overflowY: 'auto',
-          '@media (min-width: 1024px)': {
-            flexDirection: 'row',
-            alignItems: 'flex-start',
-          },
-          gap: '6',
+          alignItems: 'baseline',
+          gap: '4',
+          mb: '6',
         })}
       >
+        <h1 className={css({ textStyle: 'title' })}>スマホ</h1>
+        {devices && (
+          <span className={cx(sub, css({ textStyle: 'caption' }))}>
+            {devices.length > 0 ? 'ペアリング済み' : '未接続'}
+          </span>
+        )}
+      </div>
+      {devices?.length === 0 && <Pairing />}
+      {devices && devices.length > 0 && (
         <div
           className={css({
             flex: '1',
-            minW: '[0]',
-            // at least four rows of the list in a short, narrow window
-            minH: '[24rem]',
-            '@media (min-width: 1024px)': { minH: '[0]' },
-            alignSelf: 'stretch',
+            minH: '[0]',
             display: 'flex',
             flexDirection: 'column',
+            // beside the list when there is room, as in the reference; under it in a narrow window, where the page scrolls
+            overflowY: 'auto',
+            '@media (min-width: 1024px)': {
+              flexDirection: 'row',
+              alignItems: 'flex-start',
+            },
+            gap: '6',
           })}
         >
-          {opened && (
-            <Contents
-              library={library}
-              byId={byId}
-              opened={opened}
-              keptCount={keptCount}
-              checked={checked}
-              onToggle={toggle}
-            />
-          )}
-          <Room count={chosen.size} total={total} />
+          <div
+            className={css({
+              flex: '1',
+              minW: '[0]',
+              // at least four rows of the list in a short, narrow window
+              minH: '[24rem]',
+              '@media (min-width: 1024px)': { minH: '[0]' },
+              alignSelf: 'stretch',
+              display: 'flex',
+              flexDirection: 'column',
+            })}
+          >
+            {opened && (
+              <Contents
+                library={library}
+                byId={byId}
+                opened={opened}
+                keptCount={keptCount}
+                checked={checked}
+                onToggle={toggle}
+              />
+            )}
+            <Room devices={devices} count={chosen.size} total={total} />
+          </div>
+          <NextSync />
         </div>
-        <NextSync />
-      </div>
+      )}
     </section>
   );
 }
@@ -232,8 +251,8 @@ function NextSync() {
   );
 }
 
-/** The chosen songs' count, and whether they fit each paired phone. */
-function Room({ count, total }: { count: number; total: number }) {
+/** The paired phones with their storage reports; null until they first arrive. */
+function usePairedDevices() {
   const [devices, setDevices] = useState<PairedDevice[] | null>(null);
   useEffect(() => {
     const reload = () => void window.tonic.pairedDevices().then(setDevices);
@@ -245,15 +264,22 @@ function Room({ count, total }: { count: number; total: number }) {
       offStorage();
     };
   }, []);
+  return devices;
+}
 
+/** The chosen songs' count, and whether they fit each paired phone. */
+function Room({
+  devices,
+  count,
+  total,
+}: {
+  devices: PairedDevice[];
+  count: number;
+  total: number;
+}) {
   return (
     <div className={css({ flexShrink: 0, mt: '4' })}>
-      {devices?.length === 0 && (
-        <p>
-          スマホがまだペアリングされていません。設定の「スマホ」からペアリングできます
-        </p>
-      )}
-      {devices?.map(({ name, storage }) => (
+      {devices.map(({ name, storage }) => (
         <p key={name}>
           {devices.length > 1 && `${name}：`}
           {roomText(total, storage)}

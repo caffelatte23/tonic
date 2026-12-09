@@ -181,8 +181,11 @@ test('a corrupt settings.json falls back to 端末に合わせる', async () => 
 
 test('a phone pairs through the QR code, and stays paired after a restart', async () => {
   let page = await launch();
-  await openSettings(page);
-  await page.getByRole('button', { name: 'QRコードを表示' }).click();
+  // with no phone paired, 「スマホ」 shows the code by itself
+  await page
+    .getByRole('navigation', { name: 'メイン' })
+    .getByRole('button', { name: 'スマホ', exact: true })
+    .click();
   await page.getByRole('img', { name: 'ペアリング用のQRコード' }).waitFor();
   await screenshot(page, '7-pairing-qr');
   // a second code replaces the shown one; the e2e needs its URL, which the image does not expose
@@ -195,12 +198,13 @@ test('a phone pairs through the QR code, and stays paired after a restart', asyn
     body: JSON.stringify({ code: offer.code, deviceName: 'e2e phone' }),
   });
   const { token } = (await paired.json()) as PairResponse;
-  await page.getByText('ペアリング済み：e2e phone').waitFor();
   await expect
     .poll(() =>
       page.getByRole('img', { name: 'ペアリング用のQRコード' }).count(),
     )
     .toBe(0);
+  await openSettings(page);
+  await page.getByText('ペアリング済み：e2e phone').waitFor();
   await screenshot(page, '8-paired');
 
   await app!.close();

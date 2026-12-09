@@ -130,6 +130,12 @@ export function openPairing(file: string) {
       return token;
     },
 
+    /** Forgets the phone named `name`: its token stops working, and it must pair again to sync. */
+    unpair(name: string) {
+      state.devices = state.devices.filter((device) => device.name !== name);
+      save();
+    },
+
     /** Whether `token` belongs to a paired phone. */
     authenticate: (token: string) => deviceOf(token) !== undefined,
 
