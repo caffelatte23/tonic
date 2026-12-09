@@ -3,18 +3,20 @@
 //   POST /v1/storage    takes PhoneStorage
 //   GET  /v1/tracks     every chosen song and playlist, and explicit removals, as TrackList
 //   GET  /v1/files/:id  the song's file; its sha256 is the listed `hash`
+//   GET  /v1/covers/:id  the resized JPEG; Content-Length verifies the download
 //   POST /v1/progress   takes SyncProgress
 //   POST /v1/plays      takes PlayReport; 204 once every event is stored, and an event that comes again counts once
 // The phone imports this as @tonic/core/sync, so it must not import the DB schema.
 import * as v from 'valibot';
 
-import { audioFormats } from '../model.ts';
+import { audioFormats, isCoverId } from '../model.ts';
 import { parseOrNull, rowId } from '../valid.ts';
 
-import type { ContentHash, PlaylistId, TrackId } from '../model.ts';
+import type { ContentHash, CoverId, PlaylistId, TrackId } from '../model.ts';
 
 export { bytes } from '../bytes.ts';
-export type { ContentHash, PlaylistId, TrackId } from '../model.ts';
+export { isCoverId } from '../model.ts';
+export type { ContentHash, CoverId, PlaylistId, TrackId } from '../model.ts';
 
 /** One per PC install, a UUID. Tells the phone it reached the PC it paired with, not another one. */
 export type PcId = string & { __brand: 'PcId' };
@@ -170,7 +172,14 @@ const contentHash = v.pipe(
   v.transform((hash) => hash as ContentHash),
 );
 
-/** A song as the phone receives it. `hash` alone decides whether the phone's copy is current: tags are in the file. */
+const coverArt = v.object({
+  id: v.custom<CoverId>(
+    (value) => typeof value === 'string' && isCoverId(value),
+  ),
+  color: v.pipe(v.string(), v.regex(/^#[0-9a-fA-F]{6}$/)),
+});
+
+/** `hash` identifies the audio file. Omitted metadata leaves the phone's value in place. */
 export const syncTrack = v.object({
   id: trackId,
   hash: contentHash,
@@ -185,6 +194,11 @@ export const syncTrack = v.object({
   year: tagNumber,
   genre: tag,
   durationMs: v.number(),
+  cover: v.optional(v.nullable(coverArt)),
+  sampleRate: v.optional(tagNumber),
+  bitDepth: v.optional(tagNumber),
+  playCount: v.optional(v.nullable(count)),
+  albumTrackCount: v.optional(v.nullable(count)),
 });
 export type SyncTrack = v.InferOutput<typeof syncTrack>;
 
@@ -196,6 +210,7 @@ const syncPlaylist = v.object({
   id: rowId<PlaylistId>(),
   name: v.string(),
   trackIds: v.array(trackId),
+  smart: v.optional(v.nullable(v.boolean())),
 });
 export type SyncPlaylist = v.InferOutput<typeof syncPlaylist>;
 

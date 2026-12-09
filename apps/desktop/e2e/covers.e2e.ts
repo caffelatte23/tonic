@@ -1,9 +1,14 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import {
+  parsePairingOffer,
+  parsePairResponse,
+  parseTrackList,
+} from '@tonic/core/sync';
 import { _electron } from 'playwright-core';
 import { expect, test } from 'vitest';
 
@@ -72,6 +77,48 @@ test('embedded covers are shared, and broken or missing pictures use album artwo
       null,
     ]);
     expect(ordered[0]?.cover?.color).toBe('#ffffff');
+
+    const { url } = await page.evaluate(
+      async (tracks) => {
+        await window.tonic.setSyncSelection({
+          albums: [],
+          playlists: [],
+          tracks,
+        });
+        return window.tonic.pairingQr();
+      },
+      ordered.map((track) => track.id),
+    );
+    const offer = parsePairingOffer(url);
+    if (!offer) throw new Error('invalid pairing offer');
+    const base = `http://127.0.0.1:${offer.port}/v1`;
+    const pair = await fetch(`${base}/pair`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: offer.code, deviceName: 'cover e2e' }),
+    });
+    const paired = parsePairResponse(await pair.json());
+    if (!paired) throw new Error('pairing failed');
+    const headers = { authorization: `Bearer ${paired.token}` };
+    const snapshot = parseTrackList(
+      await (await fetch(`${base}/tracks`, { headers })).json(),
+    );
+    expect(snapshot?.tracks).toHaveLength(4);
+    expect(
+      snapshot?.tracks.filter((track) => track.cover?.id === id),
+    ).toHaveLength(2);
+    const response = await fetch(`${base}/covers/${id}`, { headers });
+    expect(response.status).toBe(200);
+    const downloaded = Buffer.from(await response.arrayBuffer());
+    expect(response.headers.get('content-length')).toBe(
+      String(downloaded.length),
+    );
+    expect(downloaded).toEqual(
+      readFileSync(join(work, 'profile', 'covers', id, '480.jpg')),
+    );
+    console.info(
+      `[sync] received one ${downloaded.length}-byte JPEG for two tracks`,
+    );
 
     await page.evaluate(
       (ids) => window.tonic.play(ids, 0),

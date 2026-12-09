@@ -6,8 +6,11 @@ import { Readable } from 'node:stream';
 import { createAdaptorServer } from '@hono/node-server';
 import { sValidator } from '@hono/standard-validator';
 import {
+  albumKey,
+  isCoverId,
   selectedPlaylists,
   selectedTracks,
+  type CoverId,
   type SyncSelection,
   type TrackId,
 } from '@tonic/core';
@@ -39,8 +42,9 @@ import type { AddressInfo } from 'node:net';
 export type SyncHost = {
   library: Pick<
     Library,
-    'view' | 'syncTracks' | 'syncRemovals' | 'pathOf' | 'record'
+    'view' | 'syncTracks' | 'syncRemovals' | 'pathOf' | 'hasCover' | 'record'
   >;
+  coverPath(id: CoverId): string;
   selection(): SyncSelection | null;
   onPaired(): void;
   onStorage(): void;
@@ -123,13 +127,38 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
     const unreadablePlaylist = library.playlists.some(
       ({ smart, rule, id }) => smart && !rule && playlistIds.has(id),
     );
-    const tracks = host.library.syncTracks(chosen);
+    const albumCounts = new Map<string, number>();
+    const metadata = new Map(
+      library.tracks.map((track) => {
+        const key = albumKey(track);
+        if (key !== null) albumCounts.set(key, (albumCounts.get(key) ?? 0) + 1);
+        return [
+          track.id,
+          { key, cover: track.cover, playCount: track.playCount },
+        ];
+      }),
+    );
+    const tracks = host.library.syncTracks(chosen).map((track) => {
+      const info = metadata.get(track.id);
+      return info
+        ? {
+            ...track,
+            cover: info.cover,
+            playCount: info.playCount,
+            albumTrackCount:
+              info.key === null ? null : albumCounts.get(info.key),
+          }
+        : track;
+    });
     if (unreadablePlaylist)
       return c.json({ tracks, removed: [] } satisfies TrackList);
     return c.json({
       tracks,
       removed: host.library.syncRemovals(chosen),
-      playlists: selectedPlaylists(selection, library, now),
+      playlists: selectedPlaylists(selection, library, now).map((playlist) => ({
+        ...playlist,
+        smart: library.playlists.find(({ id }) => id === playlist.id)?.smart,
+      })),
     } satisfies TrackList);
   });
 
@@ -143,6 +172,17 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
     // the stream closes the file when it ends, and when the phone goes away
     return c.body(file.stream, 200, {
       'content-type': 'application/octet-stream',
+      'content-length': String(file.size),
+    });
+  });
+
+  app.get('/v1/covers/:id', async (c) => {
+    const id = c.req.param('id');
+    if (!isCoverId(id) || !host.library.hasCover(id)) return c.notFound();
+    const file = await openFile(host.coverPath(id));
+    if (!file) return c.notFound();
+    return c.body(file.stream, 200, {
+      'content-type': 'image/jpeg',
       'content-length': String(file.size),
     });
   });
