@@ -299,6 +299,37 @@ test('sync shows the new removal before touching the library when the PC selecti
   expect(contents(xperia)).toEqual(contents(phone([first!])));
 });
 
+test.each([
+  ['transfer', song(1, 'first remaster'), song(1, 'second remaster')],
+  [
+    'metadata',
+    { ...before[0]!, artist: 'First artist' },
+    { ...before[0]!, artist: 'Second artist' },
+  ],
+] as const)(
+  'sync asks again when an already planned %s changes',
+  async (kind, first, second) => {
+    const xperia = phone([before[0]!]);
+    const plan = xperia.preview({ tracks: [first] });
+    expect(plan[kind]).toEqual([first]);
+
+    const { result } = await xperia.sync([second], {
+      confirmed: { pcId: pairing.pcId, plan },
+    });
+    expect(result).toMatchObject({
+      status: 'changed',
+      plan: { [kind]: [second] },
+    });
+    expect(contents(xperia)).toEqual(contents(phone([before[0]!])));
+    if (typeof result === 'string' || result.status !== 'changed')
+      throw new Error('expected a new preview');
+    expect(
+      (await xperia.sync([second], { confirmed: result })).result,
+    ).toMatchObject({ status: 'done' });
+    expect(xperia.rows.get(second.id)).toEqual(second);
+  },
+);
+
 test('prepares a 5,064-song PC snapshot', async () => {
   const tracks = Array.from({ length: 5064 }, (_, index) =>
     song(index + 1, `Song ${index + 1}`),

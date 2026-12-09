@@ -227,16 +227,40 @@ function samePreview(before: SyncPlan, after: SyncPlan) {
   )
     return false;
   const added = new Set(before.add.map(({ id }) => id));
-  const removed = new Map(
-    before.remove.map(({ song, reason }) => [song.id, reason]),
-  );
+  const removed = new Map(before.remove.map((entry) => [entry.song.id, entry]));
   return (
     after.add.every(({ id }) => added.has(id)) &&
-    after.remove.every(({ song, reason }) => removed.get(song.id) === reason)
+    after.remove.every(({ song, reason }) => {
+      const previous = removed.get(song.id);
+      return (
+        previous?.reason === reason &&
+        previous.song.pcId === song.pcId &&
+        sameTrack(previous.song, song)
+      );
+    }) &&
+    sameTracks(before.transfer, after.transfer) &&
+    sameTracks(before.metadata, after.metadata)
   );
 }
 
-function metadataChanged(saved: StoredSong, { cover, ...track }: SyncTrack) {
+function sameTracks(before: SyncTrack[], after: SyncTrack[]) {
+  if (before.length !== after.length) return false;
+  const byId = new Map(before.map((track) => [track.id, track]));
+  return after.every((track) => {
+    const previous = byId.get(track.id);
+    return previous !== undefined && sameTrack(previous, track);
+  });
+}
+
+function sameTrack(before: SyncTrack, after: SyncTrack) {
+  return (
+    (before.cover === undefined) === (after.cover === undefined) &&
+    !metadataChanged(before, after) &&
+    !metadataChanged(after, before)
+  );
+}
+
+function metadataChanged(saved: SyncTrack, { cover, ...track }: SyncTrack) {
   return (
     (cover !== undefined &&
       (saved.cover?.id !== cover?.id || saved.cover?.color !== cover?.color)) ||
