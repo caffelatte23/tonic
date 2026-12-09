@@ -1,27 +1,33 @@
-import { clock, type TrackId } from '@tonic/core';
-import { browser, type Group } from '@tonic/core/browse';
-import { sizes } from '@tonic/tokens';
 import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type MouseEvent,
-} from 'react';
+  emptySelection,
+  selectedTracks,
+  type SyncSelection,
+} from '@tonic/core';
+import { browser } from '@tonic/core/browse';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { css, cx } from '../../styled-system/css';
-import { button, input } from '../../styled-system/recipes';
+import { button, iconButton, input } from '../../styled-system/recipes';
 import { Input } from '../ui/input.ts';
-import { createMenuController, Menu } from '../ui/menu.ts';
+import { Select } from '../ui/select.ts';
+import { CoverGrid, type GridItems, type OpenCover } from './CoverGrid.tsx';
 import { Icon } from './icons.tsx';
+import { ImportBanner } from './ImportBanner.tsx';
+import { AlbumDetail, ArtistDetail } from './LibraryDetail.tsx';
+import { focusRing } from './libraryStyles.ts';
 import { menuContent, menuItem } from './popup.ts';
-import { EditTags } from './TagEditor.tsx';
-import { views, type BrowseView } from './views.ts';
-import { WindowedList } from './WindowedList.tsx';
+import { SongTable } from './SongTable.tsx';
+import {
+  albumOrders,
+  albumsOf,
+  sortAlbums,
+  views,
+  type AlbumOrder,
+  type BrowseView,
+} from './views.ts';
 
-import type { LibraryView, PlaylistRow, TrackRow } from '../preload/bridge.ts';
+import type { LibraryView, TrackRow } from '../preload/bridge.ts';
+import type { Group } from '@tonic/core/browse';
 
 export function AddFolder({ onAdded }: { onAdded: () => void }) {
   const [adding, setAdding] = useState(false);
@@ -56,332 +62,24 @@ export function AddFolder({ onAdded }: { onAdded: () => void }) {
   );
 }
 
-const ellipsis = css({
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  whiteSpace: 'nowrap',
-});
-const sub = css({ color: 'textSub' });
-const data = css({ textStyle: 'data', color: 'textSub' });
-
-// rows are grids, so a virtual <tbody> can scroll on its own and still line up with the header
-const songRow = css.raw({
-  display: 'grid',
-  gridTemplateColumns:
-    '[minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 4rem 3rem 6rem]',
-  alignItems: 'center',
-  gap: '4',
-  px: '3',
-  textAlign: 'left',
-  borderBottomWidth: '1px',
-  borderColor: 'line',
-});
-const columns = {
-  plain: css(songRow),
-  numbered: css(songRow, {
-    gridTemplateColumns:
-      '[2.5rem minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 4rem 3rem 6rem]',
-  }),
-};
-// the header reserves the body's scrollbar width, so the columns line up
-const gutter = css({ overflowY: 'hidden', scrollbarGutter: 'stable' });
+type ArtistPage = { kind: 'artist'; key: string; restoreFocus: () => void };
+type Detail =
+  | ArtistPage
+  | {
+      kind: 'album';
+      key: string;
+      restoreFocus: () => void;
+      artist: ArtistPage | null;
+    };
 
 const noTracks: TrackRow[] = [];
-
-const day = new Intl.DateTimeFormat('ja-JP', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
+const column = css({
+  flex: '1',
+  minH: '[0]',
+  display: 'flex',
+  flexDirection: 'column',
 });
 
-function SongTable({
-  tracks,
-  numbered,
-  label,
-  playlists,
-}: {
-  tracks: TrackRow[];
-  numbered: boolean;
-  label: string;
-  playlists: PlaylistRow[];
-}) {
-  const grid = columns[numbered ? 'numbered' : 'plain'];
-  const [playing, setPlaying] = useState<TrackId | null>(null);
-  useEffect(
-    () => window.tonic.onPlayer((player) => setPlaying(player.trackId)),
-    [],
-  );
-  const [selected, setSelected] = useState<ReadonlySet<TrackId>>(new Set());
-  const [anchor, setAnchor] = useState(0);
-  const playRow = useCallback(
-    (event: MouseEvent<HTMLElement>) =>
-      void window.tonic.play(
-        tracks.map((track) => track.id),
-        Number(event.currentTarget.dataset.index),
-      ),
-    [tracks],
-  );
-  const onKey = useCallback(
-    (event: KeyboardEvent<HTMLElement>) => {
-      if (event.key === 'Enter')
-        void window.tonic.play(
-          tracks.map((track) => track.id),
-          Number(event.currentTarget.dataset.index),
-        );
-      if (event.key === 'a' && (event.ctrlKey || event.metaKey)) {
-        event.preventDefault();
-        setSelected(new Set(tracks.map((track) => track.id)));
-      }
-    },
-    [tracks],
-  );
-  const selectRow = useCallback(
-    (event: MouseEvent<HTMLElement>) => {
-      const index = Number(event.currentTarget.dataset.index);
-      const { id } = tracks[index]!;
-      if (event.shiftKey) {
-        const [from, to] = [Math.min(anchor, index), Math.max(anchor, index)];
-        setSelected(new Set(tracks.slice(from, to + 1).map((t) => t.id)));
-        return;
-      }
-      setAnchor(index);
-      if (!event.ctrlKey && !event.metaKey) return setSelected(new Set([id]));
-      setSelected((prev) => {
-        const next = new Set(prev);
-        if (!next.delete(id)) next.add(id);
-        return next;
-      });
-    },
-    [tracks, anchor],
-  );
-  const chosen = useMemo(
-    () => tracks.filter((track) => selected.has(track.id)),
-    [tracks, selected],
-  );
-
-  // one menu for the whole table; a right-click (or Shift+F10) on a row opens it for that row
-  const [menu] = useState(() => createMenuController());
-  const menuFor = useRef<TrackId | null>(null);
-  const openMenu = useCallback(
-    (event: MouseEvent<HTMLElement>) => {
-      event.preventDefault();
-      menuFor.current =
-        tracks[Number(event.currentTarget.dataset.index)]?.id ?? null;
-      const { clientX: x, clientY: y } = event;
-      void menu.open({ anchor: x || y ? { x, y } : event.currentTarget });
-    },
-    [menu, tracks],
-  );
-  const runMenu = useCallback(
-    (value: string) => {
-      const id = menuFor.current;
-      if (id === null) return;
-      if (value === 'play-next') return void window.tonic.playNext([id]);
-      // the selected songs when the right-clicked one is among them, else that one alone
-      const songs = selected.has(id)
-        ? tracks.filter((track) => selected.has(track.id)).map((t) => t.id)
-        : [id];
-      if (value === 'new-playlist')
-        return void window.tonic.createPlaylist('新しいプレイリスト', songs);
-      const playlist = playlists.find((p) => value === `playlist:${p.id}`);
-      if (playlist)
-        void window.tonic.setPlaylistTracks(playlist.id, [
-          ...playlist.trackIds,
-          ...songs,
-        ]);
-    },
-    [playlists, selected, tracks],
-  );
-
-  const row = useCallback(
-    (track: TrackRow, index: number) => (
-      <tr
-        key={track.id}
-        data-index={index}
-        tabIndex={0}
-        aria-current={track.id === playing ? 'true' : undefined}
-        aria-selected={selected.has(track.id)}
-        onClick={selectRow}
-        onDoubleClick={playRow}
-        onKeyDown={onKey}
-        onContextMenu={openMenu}
-        className={cx(
-          grid,
-          css({
-            h: 'rowPc',
-            cursor: 'default',
-            userSelect: 'none',
-            _hover: { bg: 'surface' },
-            '&[aria-selected=true]': { bg: 'selected' },
-            '&[aria-current=true]': { color: 'mark' },
-          }),
-        )}
-      >
-        {numbered && <td className={data}>{track.trackNo}</td>}
-        <td className={ellipsis}>{track.title}</td>
-        <td className={cx(ellipsis, sub)}>{track.artist}</td>
-        <td className={cx(ellipsis, sub)}>{track.album}</td>
-        <td className={data}>{clock(track.durationMs)}</td>
-        <td className={data}>{track.playCount || ''}</td>
-        <td className={data}>
-          {track.lastPlayedAt !== null && day.format(track.lastPlayedAt)}
-        </td>
-      </tr>
-    ),
-    [grid, numbered, playing, selected, selectRow, playRow, onKey, openMenu],
-  );
-
-  return (
-    <>
-      <div
-        className={css({
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'flex-end',
-          gap: '3',
-          mb: '2',
-        })}
-      >
-        {chosen.length > 0 && (
-          <span className={cx(sub, css({ textStyle: 'label' }))}>
-            {chosen.length} 曲を選択中
-          </span>
-        )}
-        <EditTags tracks={chosen} />
-      </div>
-      <table
-        aria-label={label}
-        className={css({
-          display: 'grid',
-          gridTemplateRows: '[auto minmax(0, 1fr)]',
-          flex: '1',
-          minH: '[0]',
-        })}
-      >
-        <thead className={cx(gutter, css({ display: 'block' }))}>
-          <tr
-            className={cx(
-              grid,
-              css({ py: '2', color: 'textSub', textStyle: 'label' }),
-            )}
-          >
-            {numbered && <th aria-label='曲番号'>#</th>}
-            <th>タイトル</th>
-            <th>アーティスト</th>
-            <th>アルバム</th>
-            <th>時間</th>
-            <th aria-label='再生回数'>回数</th>
-            <th>最終再生</th>
-          </tr>
-        </thead>
-        <WindowedList
-          as='tbody'
-          items={tracks}
-          rowHeight={sizes.rowPc}
-          row={row}
-          className={gutter}
-        />
-        <Menu.Root controller={menu} onAction={runMenu}>
-          <Menu.Content className={menuContent}>
-            <Menu.Item value='play-next' className={menuItem}>
-              次に再生
-            </Menu.Item>
-            <Menu.Sub>
-              <Menu.SubTrigger className={menuItem}>
-                プレイリストに追加
-              </Menu.SubTrigger>
-              <Menu.SubContent className={menuContent}>
-                {playlists
-                  .filter((playlist) => !playlist.smart)
-                  .map((playlist) => (
-                    <Menu.Item
-                      key={playlist.id}
-                      value={`playlist:${playlist.id}`}
-                      className={menuItem}
-                    >
-                      {playlist.name}
-                    </Menu.Item>
-                  ))}
-                <Menu.Item value='new-playlist' className={menuItem}>
-                  <Icon name='add' size='inline' /> 新しいプレイリスト
-                </Menu.Item>
-              </Menu.SubContent>
-            </Menu.Sub>
-          </Menu.Content>
-        </Menu.Root>
-      </table>
-    </>
-  );
-}
-
-function GroupList({
-  groups,
-  selected,
-  label,
-  onSelect,
-}: {
-  groups: Group<TrackRow>[];
-  selected: Group<TrackRow> | undefined;
-  label: string;
-  onSelect: (key: string) => void;
-}) {
-  const choose = useCallback(
-    (event: MouseEvent<HTMLButtonElement>) =>
-      onSelect(event.currentTarget.value),
-    [onSelect],
-  );
-  const row = useCallback(
-    (group: Group<TrackRow>) => (
-      <li key={group.key}>
-        <button
-          type='button'
-          value={group.key}
-          aria-current={group === selected ? 'true' : undefined}
-          onClick={choose}
-          className={css({
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'center',
-            w: 'full',
-            h: 'rowPc',
-            px: '3',
-            textAlign: 'left',
-            rounded: 'control',
-            cursor: 'pointer',
-            _hover: { bg: 'selected' },
-            '&[aria-current=true]': { bg: 'selected' },
-          })}
-        >
-          <span className={cx(ellipsis, css({ w: 'full' }))}>
-            {group.label}
-          </span>
-          <span
-            className={cx(
-              ellipsis,
-              sub,
-              css({ w: 'full', textStyle: 'caption' }),
-            )}
-          >
-            {group.sub ? `${group.sub} · ` : ''}
-            {group.tracks.length} 曲
-          </span>
-        </button>
-      </li>
-    ),
-    [choose, selected],
-  );
-  return (
-    <WindowedList
-      as='ul'
-      items={groups}
-      rowHeight={sizes.rowPc}
-      row={row}
-      label={label}
-    />
-  );
-}
-
-/** One of the five views: a search box, then the groups on the left and the chosen group's songs on the right. */
 export function Browse({
   view,
   library,
@@ -392,143 +90,385 @@ export function Browse({
   onAdded: () => void;
 }) {
   const [query, setQuery] = useState('');
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const find = useMemo(() => browser(views, library.tracks), [library.tracks]);
-  const groups = useMemo(() => find(view, query), [find, view, query]);
-  const { label, grouping } = views[view];
-  // the selection stays while its group still exists, else the first group
-  const selected = groups.find((g) => g.key === selectedKey) ?? groups[0];
-  const songCount = useMemo(
-    () => groups.reduce((sum, g) => sum + g.tracks.length, 0),
-    [groups],
+  const [order, setOrder] = useState<AlbumOrder>('recent');
+  const [detail, setDetail] = useState<Detail | null>(null);
+  const closeDetail = useCallback(() => setDetail(null), []);
+  const searchControls = useSearch(query, setQuery, closeDetail);
+
+  const { chosen, groups, allAlbums, allArtists, items } = useBrowseResults(
+    view,
+    library,
+    query,
+    order,
   );
 
+  const artistPage = detail?.kind === 'album' ? detail.artist : detail;
+  const artist =
+    artistPage && allArtists.find((group) => group.key === artistPage.key);
+  const artistAlbums = useMemo(
+    () =>
+      artist
+        ? albumsOf(browser(views, artist.tracks)('albums', ''), chosen)
+        : [],
+    [artist, chosen],
+  );
+  const album =
+    detail?.kind === 'album' &&
+    (artistPage ? artistAlbums : allAlbums).find(
+      (item) => item.key === detail.key,
+    );
+
+  const openCover: OpenCover = useCallback(
+    (key, restoreFocus) => {
+      setDetail(
+        view === 'artists'
+          ? { kind: 'artist', key, restoreFocus }
+          : { kind: 'album', key, restoreFocus, artist: null },
+      );
+    },
+    [view],
+  );
+  const openArtistAlbum: OpenCover = useCallback(
+    (key, restoreFocus) => {
+      setDetail({ kind: 'album', key, restoreFocus, artist: artistPage });
+    },
+    [artistPage],
+  );
+  const goBack = useCallback(() => {
+    if (!detail) return;
+    setDetail(detail.kind === 'album' ? detail.artist : null);
+    requestAnimationFrame(detail.restoreFocus);
+  }, [detail]);
+  const changeOrder = useCallback((value: string | null) => {
+    const next = albumOrders.find((item) => item.value === value);
+    if (next) setOrder(next.value);
+  }, []);
+
+  const sort = useMemo(
+    () => (view === 'albums' ? { order, changeOrder } : null),
+    [view, order, changeOrder],
+  );
+  const { label } = views[view];
   if (library.tracks.length === 0) {
     return (
       <section>
         <h1 className={css({ textStyle: 'title', mb: '6' })}>{label}</h1>
+        <ImportBanner />
         <p className={css({ color: 'textSub', mb: '4' })}>まだ曲がありません</p>
         <AddFolder onAdded={onAdded} />
       </section>
     );
   }
-
   return (
-    <section
-      className={css({
-        flex: '1',
-        minH: '[0]',
-        display: 'flex',
-        flexDirection: 'column',
-      })}
-    >
-      <div
-        className={css({
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '4',
-          mb: '2',
-        })}
-      >
-        <h1 className={css({ textStyle: 'title' })}>{label}</h1>
-        <Input.Group
-          className={css({
-            position: 'relative',
-            w: '[18rem]',
-            '& input::-webkit-search-cancel-button': { display: 'none' },
-          })}
-        >
-          <Input.Root
-            type='search'
-            aria-label='ライブラリを検索'
-            placeholder='曲名・アーティスト・アルバム'
-            value={query}
-            onValueChange={setQuery}
-            className={cx(input(), css({ pr: '9' }))}
-          />
-          <Input.Clear
-            aria-label='検索を消す'
-            className={css({
-              position: 'absolute',
-              right: '1',
-              top: '1',
-              w: '[28px]',
-              h: '[28px]',
-              color: 'textSub',
-              cursor: 'pointer',
-              rounded: 'control',
-              _hover: { color: 'text' },
-            })}
-          >
-            <Icon name='close' size='inline' />
-          </Input.Clear>
-        </Input.Group>
-      </div>
-      <output
+    <div className={cx(column, css({ position: 'relative' }))}>
+      <section
         className={cx(
-          sub,
-          css({ display: 'flex', gap: '3', textStyle: 'label', mb: '4' }),
+          column,
+          (album || artist) && css({ visibility: 'hidden' }),
         )}
+        inert={Boolean(album || artist)}
       >
-        {grouping && (
+        <BrowseHeader label={label} sort={sort} search={searchControls} />
+        <ImportBanner />
+        <BrowseResults
+          view={view}
+          groups={groups}
+          items={items}
+          playlists={library.playlists}
+          onOpen={openCover}
+          resetKey={`${query}\u0000${order}`}
+        />
+      </section>
+      {artist && (
+        <ArtistDetail
+          artist={artist}
+          albums={artistAlbums}
+          syncedTracks={chosen}
+          playlists={library.playlists}
+          onOpen={openArtistAlbum}
+          onBack={goBack}
+          visible={!album}
+        />
+      )}
+      {album && (
+        <AlbumDetail
+          key={album.key}
+          album={album}
+          playlists={library.playlists}
+          backLabel={artist?.label ?? label}
+          onBack={goBack}
+        />
+      )}
+    </div>
+  );
+}
+
+function BrowseResults({
+  view,
+  groups,
+  items,
+  playlists,
+  onOpen,
+  resetKey,
+}: {
+  view: BrowseView;
+  groups: Group<TrackRow>[];
+  items: GridItems;
+  playlists: LibraryView['playlists'];
+  onOpen: OpenCover;
+  resetKey: string;
+}) {
+  const { label } = views[view];
+  const songs = view === 'songs';
+  return (
+    <>
+      <output
+        className={
+          songs
+            ? css({ color: 'textSub', textStyle: 'label', mb: '4' })
+            : css({ srOnly: true })
+        }
+      >
+        {!songs && (
           <span>
             {groups.length} {label}
           </span>
         )}
-        <span>{songCount} 曲</span>
+        <span>
+          {groups.reduce((sum, group) => sum + group.tracks.length, 0)} 曲
+        </span>
       </output>
       {groups.length === 0 ? (
-        <p className={sub}>見つかりませんでした</p>
-      ) : grouping ? (
-        <div
-          className={css({
-            flex: '1',
-            minH: '[0]',
-            display: 'grid',
-            gridTemplateColumns: '[18rem minmax(0, 1fr)]',
-            gap: '6',
-          })}
-        >
-          <GroupList
-            groups={groups}
-            selected={selected}
-            label={label}
-            onSelect={setSelectedKey}
-          />
-          {selected && (
-            <div
-              className={css({
-                display: 'flex',
-                flexDirection: 'column',
-                minH: '[0]',
-              })}
-            >
-              <h2 className={cx(ellipsis, css({ textStyle: 'section' }))}>
-                {selected.label}
-              </h2>
-              <p className={cx(ellipsis, sub, css({ textStyle: 'caption' }))}>
-                {selected.sub ? `${selected.sub} · ` : ''}
-                {selected.tracks.length} 曲
-              </p>
-              <SongTable
-                key={`${view}\u0000${selected.key}`}
-                tracks={selected.tracks}
-                numbered={view === 'albums'}
-                label={selected.label}
-                playlists={library.playlists}
-              />
-            </div>
-          )}
-        </div>
-      ) : (
+        <p className={css({ color: 'textSub' })}>見つかりませんでした</p>
+      ) : songs ? (
         <SongTable
-          tracks={selected?.tracks ?? noTracks}
+          tracks={groups[0]?.tracks ?? noTracks}
           numbered={false}
-          label='曲'
-          playlists={library.playlists}
+          label={label}
+          playlists={playlists}
+        />
+      ) : (
+        <CoverGrid
+          items={items}
+          label={label}
+          onOpen={onOpen}
+          resetKey={resetKey}
         />
       )}
-    </section>
+    </>
   );
+}
+
+function useSearch(
+  query: string,
+  setQuery: (query: string) => void,
+  closeDetail: () => void,
+) {
+  const [searchOpen, setSearchOpen] = useState(false);
+  const search = useRef<HTMLInputElement>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const openSearch = useCallback(() => {
+    closeDetail();
+    setSearchOpen(true);
+    requestAnimationFrame(() => search.current?.focus());
+  }, [closeDetail]);
+  const closeSearch = useCallback(() => {
+    setQuery('');
+    setSearchOpen(false);
+    searchButton.current?.focus();
+  }, [setQuery]);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+        event.preventDefault();
+        openSearch();
+      } else if (event.key === 'Escape' && event.target === search.current) {
+        event.preventDefault();
+        closeSearch();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openSearch, closeSearch]);
+  return {
+    query,
+    setQuery,
+    searchOpen,
+    search,
+    searchButton,
+    openSearch,
+    closeSearch,
+  };
+}
+
+const sortItems = [...albumOrders];
+
+function BrowseHeader({
+  label,
+  sort,
+  search: controls,
+}: {
+  label: string;
+  sort: {
+    order: AlbumOrder;
+    changeOrder: (value: string | null) => void;
+  } | null;
+  search: ReturnType<typeof useSearch>;
+}) {
+  const {
+    query,
+    setQuery,
+    searchOpen,
+    search,
+    searchButton,
+    openSearch,
+    closeSearch,
+  } = controls;
+  return (
+    <header
+      className={css({
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        columnGap: '4',
+        rowGap: '2',
+        mb: '6',
+      })}
+    >
+      <h1 className={css({ textStyle: 'title' })}>{label}</h1>
+      <div
+        className={css({
+          display: 'flex',
+          gap: '3',
+          minW: '[0]',
+          flexWrap: 'wrap',
+        })}
+      >
+        {searchOpen && (
+          <Input.Group
+            className={css({
+              position: 'relative',
+              w: '[18rem]',
+              maxW: 'full',
+              '& input::-webkit-search-cancel-button': { display: 'none' },
+            })}
+          >
+            <Input.Root
+              ref={search}
+              type='search'
+              aria-label='ライブラリを検索'
+              placeholder='曲名・アーティスト・アルバム'
+              value={query}
+              onValueChange={setQuery}
+              className={cx(input(), css({ pr: '9' }))}
+            />
+            <Input.Clear
+              aria-label='検索を消す'
+              className={cx(
+                iconButton(),
+                css({ position: 'absolute', top: '[0]', right: '[0]' }),
+              )}
+            >
+              <Icon name='close' size='inline' />
+            </Input.Clear>
+          </Input.Group>
+        )}
+        <button
+          ref={searchButton}
+          type='button'
+          aria-label={searchOpen ? '検索を閉じる' : '検索'}
+          aria-expanded={searchOpen}
+          onClick={searchOpen ? closeSearch : openSearch}
+          className={cx(iconButton({ outlined: true }), focusRing)}
+        >
+          <Icon name={searchOpen ? 'close' : 'search'} size='inline' />
+        </button>
+        {sort && (
+          <Select.Root
+            items={sortItems}
+            value={sort.order}
+            onValueChange={sort.changeOrder}
+          >
+            <Select.Trigger
+              aria-label='アルバムの並び順'
+              className={cx(button(), focusRing)}
+            >
+              <Select.Value />
+              <Icon name='down' size='inline' />
+            </Select.Trigger>
+            <Select.Content className={menuContent}>
+              {albumOrders.map((item) => (
+                <Select.Item
+                  key={item.value}
+                  value={item.value}
+                  className={menuItem}
+                >
+                  {item.label}
+                </Select.Item>
+              ))}
+            </Select.Content>
+          </Select.Root>
+        )}
+      </div>
+    </header>
+  );
+}
+
+function useBrowseResults(
+  view: BrowseView,
+  library: LibraryView,
+  query: string,
+  order: AlbumOrder,
+) {
+  const [selection, setSelection] = useState<SyncSelection>(emptySelection);
+  useEffect(() => {
+    if (view === 'songs') return;
+    let current = true;
+    void window.tonic.syncSelection().then((saved) => {
+      if (current) setSelection(saved);
+    });
+    return () => {
+      current = false;
+    };
+  }, [view, library]);
+  const chosen = useMemo(
+    // oxlint-disable-next-line react/purity -- evaluate smart playlists at this library reload
+    () => selectedTracks(selection, library, Date.now()),
+    [selection, library],
+  );
+
+  const find = useMemo(() => browser(views, library.tracks), [library.tracks]);
+  const groups = useMemo(() => find(view, query), [find, view, query]);
+  const allAlbums = useMemo(
+    () =>
+      view === 'albums'
+        ? sortAlbums(albumsOf(find('albums', ''), chosen), order)
+        : [],
+    [find, view, chosen, order],
+  );
+  const albums = useMemo(() => {
+    if (!query.trim()) return allAlbums;
+    const matching = new Set(groups.map((group) => group.key));
+    return allAlbums.filter((album) => matching.has(album.key));
+  }, [allAlbums, groups, query]);
+  const allArtists = useMemo(
+    () => (view === 'artists' ? find('artists', '') : []),
+    [find, view],
+  );
+  const artists = useMemo(() => {
+    if (!query.trim()) return allArtists;
+    const matching = new Set(groups.map((group) => group.key));
+    return allArtists.filter((artist) => matching.has(artist.key));
+  }, [allArtists, groups, query]);
+
+  const items = useMemo(
+    (): GridItems =>
+      view === 'albums'
+        ? { kind: 'albums', albums }
+        : { kind: 'artists', artists },
+    [view, albums, artists],
+  );
+
+  return { chosen, groups, allAlbums, allArtists, items };
 }

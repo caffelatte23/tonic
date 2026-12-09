@@ -175,6 +175,12 @@ export const sizes = {
   sliderRail: 2,
   sliderThumb: 10,
   volumePc: 96,
+  albumCoverPc: 200,
+  artistCoverPc: 160,
+  albumHeroPc: 180,
+  syncBadgePc: 18,
+  syncDotPc: 6,
+  importRailPc: 4,
 } as const;
 
 export const coverDesign = {

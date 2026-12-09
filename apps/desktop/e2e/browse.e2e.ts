@@ -1,4 +1,4 @@
-// The five views and search, checked against counts taken from library.db with SQL.
+// The three views and search, checked against counts taken from library.db with SQL.
 // Runs on a small generated library; point TONIC_BROWSE_LIBRARY at a large one for the perf numbers:
 //   node scripts/make-fixture-library.ts <dir> 5000 1
 //   TONIC_BROWSE_LIBRARY=<dir> pnpm exec vitest run -c vitest.e2e.config.ts e2e/browse.e2e.ts
@@ -11,6 +11,7 @@ import Database from 'better-sqlite3';
 import {
   _electron,
   type ElectronApplication,
+  type Locator,
   type Page,
 } from 'playwright-core';
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -41,6 +42,9 @@ beforeAll(async () => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
   }, music);
   page = await app.firstWindow();
+  await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]!.setContentSize(1440, 900),
+  );
   await page.getByText('まだ曲がありません').waitFor();
   await screenshot('empty');
   await page.getByRole('button', { name: 'フォルダを追加' }).click();
@@ -86,7 +90,10 @@ const views = [
 async function screenshot(name: string) {
   if (!screenshotDir) return;
   mkdirSync(screenshotDir, { recursive: true });
-  await page.screenshot({ path: join(screenshotDir, `${name}.png`) });
+  await page.screenshot({
+    path: join(screenshotDir, `${name}.png`),
+    scale: 'css',
+  });
 }
 
 const count = async (suffix: string) =>
@@ -103,6 +110,12 @@ const open = (label: string) =>
     .click();
 const searchBox = () =>
   page.getByRole('searchbox', { name: 'ライブラリを検索' });
+const openSearch = () =>
+  page.getByRole('button', { name: '検索', exact: true }).click();
+const isFocused = (target: Locator) =>
+  target.evaluate((element) => element === document.activeElement);
+const expectFocus = (target: Locator) =>
+  expect.poll(() => isFocused(target)).toBe(true);
 
 test('each view lists as many groups and songs as the DB holds', async () => {
   const songs = sql<{ n: number }>(`select count(*) as n ${live}`)[0]!.n;
@@ -128,7 +141,7 @@ test('an album lists its songs in track-number order', async () => {
   await albumButtons.nth(1).click();
   const name = (await page
     .getByRole('main')
-    .getByRole('heading', { level: 2 })
+    .getByRole('heading', { level: 1 })
     .textContent())!;
   const numbers = await page
     .getByRole('table', { name })
@@ -145,6 +158,7 @@ test('an album lists its songs in track-number order', async () => {
 
 test('typing one character at a time narrows the results', async () => {
   await open('曲');
+  if (!(await searchBox().count())) await openSearch();
   const box = searchBox();
   const typed = 'Song 12';
   const counts: number[] = [];
@@ -191,6 +205,7 @@ test('a keystroke shows its results within 100 ms', async () => {
   let worst = 0;
   for (const [label] of views) {
     await open(label);
+    if (!(await searchBox().count())) await openSearch();
     const box = searchBox();
     const before = (await keyMs()).length;
     for (const char of 'song 1234') {
@@ -215,8 +230,99 @@ test('a keystroke shows its results within 100 ms', async () => {
   console.log(
     `[perf] keystroke to painted results (${report.length} views × 18 keys): ${report.join('; ')}`,
   );
-  expect(worst).toBeLessThan(100);
+  expect(worst).toBeLessThan(process.env.TONIC_BROWSE_LIBRARY ? 50 : 100);
 }, 120_000);
+
+test('the album grid opens and plays with Tab and Enter, then restores focus', async () => {
+  const navigation = page.getByRole('navigation');
+  await navigation.getByRole('button', { name: '曲', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expectFocus(
+    navigation.getByRole('button', { name: 'アルバム', exact: true }),
+  );
+  await page.keyboard.press('Enter');
+  const album = page
+    .getByRole('list', { name: 'アルバム' })
+    .getByRole('button')
+    .first();
+  for (let step = 0; step < 20 && !(await isFocused(album)); step++)
+    await page.keyboard.press('Tab');
+  await expectFocus(album);
+  expect(
+    await album.evaluate((element) => getComputedStyle(element).outlineStyle),
+  ).toBe('solid');
+  await page.keyboard.press('Enter');
+  const main = page.getByRole('main');
+  const back = main.getByRole('button', { name: 'アルバムに戻る' });
+  await expectFocus(back);
+  const song = main.getByRole('table').locator('tbody tr[data-index]').first();
+  const title = await song.locator('td').nth(1).textContent();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expectFocus(song);
+  await page.keyboard.press('Enter');
+  await page
+    .getByRole('contentinfo', { name: '再生' })
+    .getByText(title!, { exact: true })
+    .waitFor();
+  for (let step = 0; step < 3; step++) await page.keyboard.press('Shift+Tab');
+  await expectFocus(back);
+  await page.keyboard.press('Enter');
+  await expectFocus(album);
+  await page.keyboard.press('Control+f');
+  await expectFocus(searchBox());
+  await page.keyboard.press('Escape');
+  await expectFocus(page.getByRole('button', { name: '検索', exact: true }));
+});
+
+test('returning from an album preserves its grid scroll position', async () => {
+  await open('曲');
+  await open('アルバム');
+  const list = page.getByRole('list', { name: 'アルバム' });
+  await app!.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]!.setContentSize(800, 640),
+  );
+  try {
+    await expect
+      .poll(() =>
+        list
+          .locator('li:has(button)')
+          .first()
+          .evaluate(
+            (row) =>
+              getComputedStyle(row).gridTemplateColumns.split(' ').length,
+          ),
+      )
+      .toBe(2);
+    await list.evaluate(
+      (element) => (element.scrollTop = element.scrollHeight),
+    );
+    const card = list.locator(`[data-cover-index="${expected.albums() - 1}"]`);
+    await card.scrollIntoViewIfNeeded();
+    const name = await card.textContent();
+    const offset = await list.evaluate((element) => element.scrollTop);
+    expect(offset).toBeGreaterThan(0);
+    await card.click();
+    await page.getByRole('button', { name: 'アルバムに戻る' }).click();
+    await expectFocus(card);
+    expect(await card.textContent()).toBe(name);
+    expect(await list.evaluate((element) => element.scrollTop)).toBe(offset);
+    await screenshot('albums-small');
+    await card.click();
+    await app!.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.setContentSize(1440, 900),
+    );
+    await page.waitForFunction(() => window.innerWidth >= 1440);
+    await page.getByRole('button', { name: 'アルバムに戻る' }).click();
+    await expectFocus(card);
+    expect(await card.textContent()).toBe(name);
+  } finally {
+    await app!.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.setContentSize(1440, 900),
+    );
+  }
+});
 
 test('the song list scrolls end to end without long frames or blank rows', async () => {
   await open('曲');
@@ -275,3 +381,61 @@ test('the song list scrolls end to end without long frames or blank rows', async
   );
   expect(result.blank).toBe(0);
 }, 120_000);
+
+test.skipIf(!process.env.TONIC_BROWSE_LIBRARY)(
+  'albums scroll to the end in under 50 ms per frame',
+  async () => {
+    await open('アルバム');
+    const list = page.getByRole('list', { name: 'アルバム' });
+    const result = await list.evaluate(async (element) => {
+      const gaps: number[] = [];
+      let blank = 0;
+      let maxCards = 0;
+      let last: number | undefined;
+      await new Promise<void>((resolve) => {
+        const tick = (now: number) => {
+          if (last !== undefined) gaps.push(now - last);
+          last = now;
+          const bounds = element.getBoundingClientRect();
+          const rows = [...element.querySelectorAll(':scope > li:has(button)')];
+          maxCards = Math.max(
+            maxCards,
+            element.querySelectorAll('button').length,
+          );
+          if (
+            !rows.some((row) => {
+              const box = row.getBoundingClientRect();
+              return box.top < bounds.bottom && box.bottom > bounds.top;
+            })
+          )
+            blank++;
+          if (
+            element.scrollTop + element.clientHeight >=
+            element.scrollHeight - 1
+          )
+            resolve();
+          else {
+            element.scrollTop += 600;
+            requestAnimationFrame(tick);
+          }
+        };
+        requestAnimationFrame(tick);
+      });
+      const sorted = gaps.toSorted((a, b) => a - b);
+      return {
+        blank,
+        maxCards,
+        frames: gaps.length,
+        p50: sorted[Math.floor(sorted.length / 2)],
+        p99: sorted[Math.floor(sorted.length * 0.99)],
+        max: sorted.at(-1),
+        height: element.scrollHeight,
+      };
+    });
+    console.log('[perf] album scroll at 600 px/frame', result);
+    expect(result.blank).toBe(0);
+    expect(result.max).toBeLessThan(50);
+    expect(result.maxCards).toBeLessThan(50);
+  },
+  120_000,
+);

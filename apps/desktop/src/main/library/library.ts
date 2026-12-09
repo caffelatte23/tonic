@@ -32,6 +32,7 @@ import * as v from 'valibot';
 
 import {
   maxPlaylistName,
+  type ImportProgress,
   type LibraryView,
   type TagEdit,
   type TagEditError,
@@ -110,6 +111,7 @@ export function openLibrary(
   file: string,
   onChange: () => void,
   rememberCover?: (data: Uint8Array) => Promise<CoverArt | null>,
+  onImportProgress?: (progress: ImportProgress | null) => void,
 ) {
   const sqlite = new Database(file);
   sqlite.pragma('journal_mode = WAL');
@@ -311,7 +313,7 @@ export function openLibrary(
     }
   }
 
-  async function reconcile(root: Root, dirs: string[]) {
+  async function reconcile(root: Root, dirs: string[], importing = false) {
     // an unplugged drive looks like a folder whose songs were all deleted: do nothing instead
     if (closed || !isDir(root.path)) return;
     // also re-attaches the watch on a drive that came back
@@ -336,8 +338,18 @@ export function openLibrary(
     const plan = planScan(indexed, files);
     const knownPaths = new Set(indexed.map(({ relPath }) => relPath));
     const read: ReadFile[] = [];
+    let nextProgress = 0;
+    let processed = 0;
     for (const scanned of plan.toRead) {
       if (closed) return;
+      if (importing && performance.now() >= nextProgress) {
+        onImportProgress?.({
+          folder: dirname(join(root.path, scanned.relPath)),
+          fraction: processed / plan.toRead.length,
+        });
+        nextProgress = performance.now() + 80;
+      }
+      processed++;
       // oxlint-disable-next-line react-doctor/async-await-in-loop -- reading in parallel only adds seeks on a hard disk
       const file = await readTags(root.path, scanned, rememberCover);
       if (!file) continue;
@@ -358,6 +370,17 @@ export function openLibrary(
     unhashable.clear();
     onChange();
     void fillHashes();
+  }
+
+  function importRoot(root: Root) {
+    return serialize(async () => {
+      onImportProgress?.({ folder: root.path, fraction: null });
+      try {
+        await reconcile(root, [''], true);
+      } finally {
+        onImportProgress?.(null);
+      }
+    });
   }
 
   async function watch(root: Root) {
@@ -384,7 +407,7 @@ export function openLibrary(
       const all = db.select().from(roots).all();
       const same = all.find((root) => relative(root.path, target) === '');
       if (same) {
-        await serialize(() => reconcile(same, ['']));
+        await importRoot(same);
         return null;
       }
       const inside = (a: string, b: string) => {
@@ -396,7 +419,7 @@ export function openLibrary(
       );
       if (overlap) return `${overlap.path} と重なるフォルダは追加できません`;
       const root = db.insert(roots).values({ path: target }).returning().get();
-      await serialize(() => reconcile(root, ['']));
+      await importRoot(root);
       return null;
     },
 
@@ -582,6 +605,7 @@ export function openLibrary(
             album: tracks.album,
             trackNo: tracks.trackNo,
             discNo: tracks.discNo,
+            year: tracks.year,
             genre: tracks.genre,
             durationMs: tracks.durationMs,
             sampleRate: tracks.sampleRate,

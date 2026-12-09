@@ -137,19 +137,20 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   await page.getByRole('button', { name: new RegExp(album) }).click();
   await page.getByRole('cell', { name: 'Song 1', exact: true }).dblclick();
   const bar = page.getByRole('contentinfo', { name: '再生' });
+  const play = bar.getByRole('button', { name: '再生', exact: true });
+  const pause = bar.getByRole('button', { name: '一時停止', exact: true });
   await expect
     .poll(() => bar.getByText('Song 10').count(), { timeout: 40_000 })
     .toBe(1);
   await expect
-    .poll(() => page.getByRole('button', { name: '再生' }).count(), {
+    .poll(() => play.count(), {
       timeout: 6000,
     })
     .toBe(1);
   expect(await bar.getByRole('alert').count()).toBe(0);
 
-  const playButton = () => page.getByRole('button', { name: '再生' }).count();
-  const pauseButton = () =>
-    page.getByRole('button', { name: '一時停止' }).count();
+  const playButton = () => play.count();
+  const pauseButton = () => pause.count();
   const elapsedMs = async () => {
     const [m = 0, s = 0] = (await page.getByTestId('elapsed').textContent())!
       .split(':')
@@ -168,7 +169,7 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   await dialog.waitFor({ state: 'hidden', timeout: 5000 });
   expect((await parseFile(last)).common.artist).toBe('After The End');
   expect(await bar.getByText('Song 10').count()).toBe(1);
-  await page.getByRole('button', { name: '再生' }).click();
+  await play.click();
   await expect.poll(pauseButton).toBe(1);
   expect(await bar.getByText('Song 10').count()).toBe(1);
 
@@ -192,7 +193,7 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
 
-  await page.getByRole('button', { name: '一時停止' }).click();
+  await pause.click();
   await expect.poll(playButton).toBe(1);
   const at = await elapsedMs();
   await saveArtist('Song 13', 'Paused Edit');
@@ -200,7 +201,7 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   expect((await parseFile(longPath)).common.artist).toBe('Paused Edit');
   expect(await bar.getByText('Song 13').count()).toBe(1);
   expect(await elapsedMs()).toBeGreaterThanOrEqual(at);
-  await page.getByRole('button', { name: '再生' }).click();
+  await play.click();
   await expect.poll(elapsedMs, { timeout: 5000 }).toBeGreaterThan(at);
   expect(await bar.getByText('Song 13').count()).toBe(1);
 

@@ -274,6 +274,7 @@ export function App() {
             ))
           ) : (
             <Browse
+              key={screen}
               view={screen as BrowseView}
               library={library}
               onAdded={reload}

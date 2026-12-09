@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { css } from '../../styled-system/css';
 import { button } from '../../styled-system/recipes';
 import { Radio } from '../ui/radio.ts';
+import { ImportBanner } from './ImportBanner.tsx';
 import { AddFolder } from './Library.tsx';
 
 import type {
@@ -34,6 +35,7 @@ export function Settings({
   return (
     <div className={css({ overflowY: 'auto', minH: '[0]' })}>
       <h1 className={css({ textStyle: 'title', mb: '6' })}>設定</h1>
+      <ImportBanner />
       <section className={css({ mb: '8' })}>
         <h2 className={heading}>音楽フォルダ</h2>
         {library.roots.map((root) => (
