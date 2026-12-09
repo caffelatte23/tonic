@@ -285,8 +285,10 @@ export function Playlist({
           // a narrow window puts the panel under the songs
           '@media (max-width: 1100px)': {
             gridTemplateColumns: '[minmax(0, 1fr)]',
-            gridTemplateRows: '[minmax(0, 1fr) auto]',
+            // the songs keep room for a few rows; a short window scrolls the whole area instead
+            gridTemplateRows: '[minmax(12rem, 1fr) auto]',
             gap: '4',
+            overflowY: 'auto',
           },
         })}
       >
@@ -410,7 +412,7 @@ function AddSongs({
           className={css({
             overflowY: 'auto',
             minH: '[0]',
-            '@media (max-width: 1100px)': { maxH: '[9rem]' },
+            '@media (max-width: 1100px)': { maxH: '[7rem]' },
           })}
         >
           {found.map((track) => (
@@ -445,7 +447,15 @@ function AddSongs({
       {query.trim() !== '' && found.length === 0 && (
         <p className={cx(sub, css({ textStyle: 'caption' }))}>見つかりません</p>
       )}
-      <p className={cx(sub, css({ textStyle: 'caption' }))}>
+      <p
+        className={cx(
+          sub,
+          css({
+            textStyle: 'caption',
+            '@media (max-width: 1100px)': { display: 'none' },
+          }),
+        )}
+      >
         曲の一覧で右クリックして「プレイリストに追加」からも足せます。
       </p>
     </aside>
