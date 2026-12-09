@@ -79,6 +79,14 @@ const songCount = async (page: Page) =>
       ' ',
     )[0],
   );
+/** The rule box read as text, its parts joined by spaces. */
+const sentence = (page: Page) =>
+  page
+    .getByRole('group', { name: '条件' })
+    .locator(':scope > span, :scope > button')
+    .evaluateAll((parts) =>
+      parts.map((part) => part.textContent?.trim()).join(' '),
+    );
 async function choose(page: Page, select: string, option: string) {
   await page.getByRole('combobox', { name: select }).click();
   await page.getByRole('option', { name: option, exact: true }).click();
@@ -147,7 +155,7 @@ test('evaluate over 10,000 songs stays under 200 ms', () => {
   expect(allByCount.max).toBeLessThan(200);
 });
 
-test('in a 10,000-song library, a rule edit is painted in under 200 ms', async () => {
+test('in a 5,075-song library, a rule edit is painted in under 100 ms', async () => {
   const dir = join(work, 'perf');
   const file = join(dir, 'library.db');
   mkdirSync(dir);
@@ -164,7 +172,7 @@ test('in a 10,000-song library, a rule edit is painted in under 200 ms', async (
     `insert into play_events (id, trackId, kind, at, source) values (?, ?, 'play', ?, 'pc')`,
   );
   db.transaction(() => {
-    for (const t of synthetic) {
+    for (const t of synthetic.slice(0, 5075)) {
       track.run(
         `a/${t.id}.flac`,
         t.title,
@@ -185,7 +193,8 @@ test('in a 10,000-song library, a rule edit is painted in under 200 ms', async (
   const page = await launch(dir);
   await nav(page).getByRole('button', { name: '重い' }).click();
   await expect.poll(() => songCount(page)).toBe(500);
-  await shoot(page, 'pr09-smart-10k.png');
+  await shoot(page, 'pr09-smart-5k.png');
+  await page.getByRole('button', { name: /^件数の上限/ }).click();
   // per edit: the limit field's text replaced, from the input event to the count changing, then the frame
   // after it, then the task after that frame, when its paint is done
   const edit = (limit: string) =>
@@ -222,9 +231,9 @@ test('in a 10,000-song library, a rule edit is painted in under 200 ms', async (
     await page.waitForTimeout(700);
   }
   console.log(
-    `[perf] rule edit (limit field) to painted, 10,000 songs, 20 runs: ${show(stats(painted))}; count changed ${show(stats(counted))}`,
+    `[perf] rule edit (limit field) to painted, 5,075 songs, 20 runs: ${show(stats(painted))}; count changed ${show(stats(counted))}`,
   );
-  expect(stats(painted).max).toBeLessThan(200);
+  expect(stats(painted).max).toBeLessThan(100);
 }, 120_000);
 
 test('a smart playlist fills itself from plays, follows a rule change at once, and keeps its rule across a restart', async () => {
@@ -255,9 +264,9 @@ test('a smart playlist fills itself from plays, follows a rule change at once, a
   });
   await expect.poll(() => smartButton.count()).toBe(1);
   // a new one picks the songs played at least once: none yet
-  expect(
-    await page.getByRole('combobox', { name: '条件 1 の項目' }).textContent(),
-  ).toContain('再生回数');
+  expect(await sentence(page)).toBe(
+    '再生回数が 1回以上 の曲を、 最近聴いた順 に すべて 並べる 条件を追加',
+  );
   expect(await songCount(page)).toBe(0);
   await page.getByText('条件に合う曲はありません').waitFor();
   await shoot(page, 'pr09-editor-empty.png');
@@ -298,8 +307,10 @@ test('a smart playlist fills itself from plays, follows a rule change at once, a
   expect(played).not.toContain('Song 2');
   await shoot(page, 'pr09-smart-played.png');
 
+  await page.getByRole('button', { name: '条件 1 再生回数が1回以上' }).click();
   await choose(page, '条件 1 の項目', 'ジャンル');
   await choose(page, '条件 1 のジャンル', 'Jazz');
+  await page.keyboard.press('Escape');
   await expect.poll(() => songCount(page)).toBe(10);
   await shoot(page, 'pr09-editor-genre.png');
   await shoot(page, 'pr09-nav-both.png');
@@ -320,20 +331,77 @@ test('a smart playlist fills itself from plays, follows a rule change at once, a
     .poll(() => JSON.parse(stored()).rules)
     .toEqual([{ field: 'genre', op: 'is', value: 'Jazz' }]);
 
+  // one value changed in place: the rest of the rule stays as it was
+  const before = JSON.parse(stored());
+  await page.getByRole('button', { name: '件数の上限 すべて' }).click();
+  await page.getByRole('textbox', { name: '件数の上限' }).fill('4');
+  await page.keyboard.press('Escape');
+  await expect.poll(() => songCount(page)).toBe(4);
+  await expect
+    .poll(() => JSON.parse(stored()))
+    .toEqual({ ...before, limit: 4 });
+  const saved = await sentence(page);
+  expect(saved).toBe(
+    'ジャンルが Jazz の曲を、 最近聴いた順 に 4曲まで 並べる 条件を追加',
+  );
+  await shoot(page, 'd05c-sentence-edited.png');
+
   await app!.close();
   page = await launch(userData);
   await nav(page)
     .getByRole('button', { name: 'よく聴く', exact: true })
     .click({ timeout: 10_000 });
-  await expect
-    .poll(() =>
-      page.getByRole('combobox', { name: '条件 1 の項目' }).textContent(),
-    )
-    .toContain('ジャンル');
+  // the saved rule reads back the same after a restart
+  await expect.poll(() => sentence(page)).toBe(saved);
+  await expect.poll(() => songCount(page)).toBe(4);
+  await page.getByRole('button', { name: '条件 1 ジャンルがJazz' }).click();
   expect(
     await page
       .getByRole('combobox', { name: '条件 1 のジャンル' })
       .textContent(),
   ).toContain('Jazz');
-  await expect.poll(() => songCount(page)).toBe(10);
+  await page.keyboard.press('Escape');
+
+  // two rules joined by a chip; the screen at 1440x900 dark and mono, then at 800x640
+  await page.getByRole('button', { name: '条件を追加' }).click();
+  await expect
+    .poll(() => sentence(page))
+    .toBe(
+      'ジャンルが Jazz かつ 再生回数が 1回以上 の曲を、 最近聴いた順 に 4曲まで 並べる 条件を追加',
+    );
+  const size = (width: number, height: number) =>
+    app!.evaluate(
+      ({ BrowserWindow }, [w, h]) =>
+        BrowserWindow.getAllWindows()[0]!.setContentSize(w!, h!),
+      [width, height],
+    );
+  await size(1440, 900);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await shoot(page, 'd05c-1440-dark.png');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await shoot(page, 'd05c-1440-mono.png');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await size(800, 640);
+  await shoot(page, 'd05c-800.png');
+  await page.getByRole('button', { name: '条件 2 再生回数が1回以上' }).click();
+  // every control of the open rule is inside the window and can be pressed
+  for (const control of [
+    page.getByRole('combobox', { name: '条件 2 の項目' }),
+    page.getByRole('textbox', { name: '条件 2 の回数' }),
+    page.getByRole('combobox', { name: '条件 2 の比べ方' }),
+    page.getByRole('button', { name: '条件 2 を外す' }),
+  ]) {
+    const box = (await control.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(800);
+    expect(box.y + box.height).toBeLessThanOrEqual(640);
+  }
+  await shoot(page, 'd05c-800-rule-open.png');
+  await choose(page, '条件 2 の比べ方', '回以下');
+  await expect
+    .poll(() => sentence(page))
+    .toContain('かつ 再生回数が 1回以下 の曲を');
+  await page.getByRole('button', { name: '条件 2 を外す' }).click();
+  await expect
+    .poll(() => JSON.parse(stored()).rules)
+    .toEqual([{ field: 'genre', op: 'is', value: 'Jazz' }]);
 }, 90_000);

@@ -4,12 +4,9 @@ import {
   evaluate,
   newSmartQuery,
   playTime,
-  smartOps,
-  smartSortKeys,
   type SmartField,
   type SmartQuery,
   type SmartRule,
-  type SmartSortKey,
   type TrackId,
 } from '@tonic/core';
 import { sizes } from '@tonic/tokens';
@@ -24,46 +21,30 @@ import {
 } from 'react';
 
 import { css, cx } from '../../styled-system/css';
-import { button, iconButton, input } from '../../styled-system/recipes';
+import { button, input } from '../../styled-system/recipes';
 import { Input } from '../ui/input.ts';
+import { Popover } from '../ui/popover.ts';
 import { Select } from '../ui/select.ts';
 import { Icon } from './icons.tsx';
 import { PlaylistHeader } from './Playlist.tsx';
 import { menuContent, menuItem } from './popup.ts';
+import {
+  fieldLabels,
+  matchLabels,
+  opLabels,
+  sentence,
+  sortChoice,
+  sortChoices,
+  withField,
+  withNumber,
+  withoutRule,
+  withRule,
+  withSort,
+  type SortChoice,
+} from './smartSentence.ts';
 import { WindowedList } from './WindowedList.tsx';
 
 import type { PlaylistRow, TrackRow } from '../preload/bridge.ts';
-
-const fieldLabels: Record<SmartField, string> = {
-  playCount: '再生回数',
-  lastPlayedAt: '最終再生',
-  addedAt: '追加日',
-  genre: 'ジャンル',
-};
-// read after the value: "再生回数 1 回以上", "追加日 30 日以内", "ジャンル Jazz である"
-const opLabels: {
-  [F in SmartField]: Record<(typeof smartOps)[F][number], string>;
-} = {
-  playCount: { atLeast: '回以上', atMost: '回以下', is: '回ちょうど' },
-  lastPlayedAt: { within: '日以内', notWithin: '日以内でない' },
-  addedAt: { within: '日以内', notWithin: '日以内でない' },
-  genre: { is: 'である', isNot: 'ではない' },
-};
-const sortLabels: Record<SmartSortKey, string> = {
-  title: 'タイトル',
-  artist: 'アーティスト',
-  playCount: '再生回数',
-  lastPlayedAt: '最終再生',
-  addedAt: '追加日',
-};
-
-/** The rule a field starts with when the user picks it. */
-const firstRule: { [F in SmartField]: (genres: string[]) => SmartRule } = {
-  playCount: () => ({ field: 'playCount', op: 'atLeast', value: 1 }),
-  lastPlayedAt: () => ({ field: 'lastPlayedAt', op: 'within', days: 30 }),
-  addedAt: () => ({ field: 'addedAt', op: 'within', days: 30 }),
-  genre: (genres) => ({ field: 'genre', op: 'is', value: genres[0] ?? '' }),
-};
 
 const ellipsis = css({
   overflow: 'hidden',
@@ -263,13 +244,29 @@ export function SmartPlaylist({
   );
 }
 
-const rowStyle = css({
-  display: 'flex',
-  alignItems: 'center',
-  flexWrap: 'wrap',
-  gap: '2',
-});
+const chip = cx(
+  button(),
+  css({
+    h: 'controlSm',
+    px: '3',
+    bg: 'surface',
+    fontWeight: 'regular',
+    _hover: { bg: 'selected' },
+  }),
+);
+const panel = cx(
+  menuContent,
+  css({
+    maxW: '[28rem]',
+    p: '3',
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: '2',
+  }),
+);
 
+/** The rule as one sentence; each value in it is a chip that changes in place. */
 function RuleEditor({
   query,
   genres,
@@ -280,16 +277,12 @@ function RuleEditor({
   onChange: (query: SmartQuery) => void;
 }) {
   const setRule = useCallback(
-    (index: number, rule: SmartRule) =>
-      onChange({ ...query, rules: query.rules.with(index, rule) }),
+    (index: number, rule: SmartRule) => onChange(withRule(query, index, rule)),
     [onChange, query],
   );
   const removeRule = useCallback(
     (event: MouseEvent<HTMLButtonElement>) =>
-      onChange({
-        ...query,
-        rules: query.rules.toSpliced(Number(event.currentTarget.value), 1),
-      }),
+      onChange(withoutRule(query, Number(event.currentTarget.value))),
     [onChange, query],
   );
   const addRule = useCallback(
@@ -301,13 +294,8 @@ function RuleEditor({
     (match: SmartQuery['match']) => onChange({ ...query, match }),
     [onChange, query],
   );
-  const setSortBy = useCallback(
-    (by: SmartSortKey) => onChange({ ...query, sort: { ...query.sort, by } }),
-    [onChange, query],
-  );
-  const setSortDesc = useCallback(
-    (desc: 'asc' | 'desc') =>
-      onChange({ ...query, sort: { ...query.sort, desc: desc === 'desc' } }),
+  const setSort = useCallback(
+    (choice: SortChoice) => onChange(withSort(query, choice)),
     [onChange, query],
   );
   const setLimit = useCallback(
@@ -315,102 +303,125 @@ function RuleEditor({
     [onChange, query],
   );
 
+  const parts = sentence(query);
   return (
-    <fieldset
-      aria-label='条件'
-      className={css({
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '3',
-        p: '4',
-        borderWidth: '1px',
-        borderColor: 'line',
-        rounded: 'control',
-      })}
-    >
-      <div className={rowStyle}>
-        <span>次の条件の</span>
-        <Choice
-          label='条件の合わせ方'
-          value={query.match}
-          options={matchOptions}
-          onChange={setMatch}
-        />
-        <span>に合う曲</span>
-      </div>
-      {query.rules.length === 0 && (
-        <p className={sub}>条件がないので、ライブラリの全曲が入ります</p>
-      )}
-      {query.rules.map((rule, index) => (
-        // rules carry no id; a number field shows its saved value whenever it is not focused, so a shift is harmless
-        // oxlint-disable-next-line react-doctor/no-array-index-as-key -- see above
-        <div key={index} className={rowStyle}>
-          <RuleRow
-            rule={rule}
-            index={index}
-            genres={genres}
-            onChange={setRule}
-          />
-          <button
-            type='button'
-            value={index}
-            aria-label={`条件 ${index + 1} を外す`}
-            onClick={removeRule}
-            className={cx(iconButton(), sub)}
-          >
-            <Icon name='close' size='inline' />
-          </button>
-        </div>
-      ))}
-      <div>
+    <section aria-labelledby='smart-rule'>
+      <h2 id='smart-rule' className={css({ textStyle: 'section', mb: '3' })}>
+        スマートプレイリストの条件
+      </h2>
+      <fieldset
+        aria-label='条件'
+        className={css({
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          gap: '2',
+          p: '3',
+          borderWidth: '1px',
+          borderColor: 'line',
+          rounded: 'control',
+        })}
+      >
+        {parts.map((part, i) => {
+          const { key, slot } = part;
+          if (!slot) return <span key={key}>{part.text}</span>;
+          switch (slot.kind) {
+            case 'match':
+              return (
+                <Choice
+                  key={key}
+                  label='条件の合わせ方'
+                  value={query.match}
+                  options={matchOptions}
+                  onChange={setMatch}
+                  text={part.text}
+                />
+              );
+            case 'sort':
+              return (
+                <Choice
+                  key={key}
+                  label='並び順'
+                  value={sortChoice(query.sort)}
+                  options={sortChoices}
+                  onChange={setSort}
+                  text={part.text}
+                />
+              );
+            case 'limit':
+              return (
+                <Popover.Root key={key}>
+                  <Popover.Trigger
+                    aria-label={`件数の上限 ${part.text}`}
+                    className={chip}
+                  >
+                    {part.text}
+                  </Popover.Trigger>
+                  <Popover.Content className={panel}>
+                    <Popover.Title className={sub}>件数の上限</Popover.Title>
+                    <NumberField
+                      label='件数の上限'
+                      value={query.limit}
+                      min={1}
+                      onChange={setLimit}
+                    />
+                    <span>曲（空欄で上限なし）</span>
+                  </Popover.Content>
+                </Popover.Root>
+              );
+            case 'rule':
+              return (
+                <Popover.Root key={key}>
+                  <Popover.Trigger
+                    aria-label={`条件 ${slot.index + 1} ${parts[i - 1]!.text}${part.text}`}
+                    className={chip}
+                  >
+                    {part.text}
+                  </Popover.Trigger>
+                  <Popover.Content className={panel}>
+                    <Popover.Title className={css({ srOnly: true })}>
+                      条件 {slot.index + 1}
+                    </Popover.Title>
+                    <RuleRow
+                      rule={query.rules[slot.index]!}
+                      index={slot.index}
+                      genres={genres}
+                      onChange={setRule}
+                    />
+                    {/* closes first: the next rule takes this chip's place */}
+                    <Popover.Close
+                      value={slot.index}
+                      aria-label={`条件 ${slot.index + 1} を外す`}
+                      onClick={removeRule}
+                      className={button({ kind: 'ghost' })}
+                    >
+                      <Icon name='close' size='inline' /> 外す
+                    </Popover.Close>
+                  </Popover.Content>
+                </Popover.Root>
+              );
+          }
+        })}
         <button
           type='button'
           onClick={addRule}
-          className={button({ kind: 'ghost' })}
+          className={cx(button({ kind: 'ghost' }), css({ ml: 'auto' }))}
         >
           <Icon name='add' size='inline' /> 条件を追加
         </button>
-      </div>
-      <div className={rowStyle}>
-        <span>並び順</span>
-        <Choice
-          label='並び順'
-          value={query.sort.by}
-          options={sortOptions}
-          onChange={setSortBy}
-        />
-        <Choice
-          label='並びの向き'
-          value={query.sort.desc ? 'desc' : 'asc'}
-          options={directionOptions}
-          onChange={setSortDesc}
-        />
-        <span className={css({ ml: '4' })}>件数の上限</span>
-        <NumberField
-          label='件数の上限'
-          value={query.limit}
-          min={1}
-          onChange={setLimit}
-        />
-        <span>曲</span>
-      </div>
-    </fieldset>
+      </fieldset>
+    </section>
   );
 }
 
 type Options<T extends string> = readonly (readonly [T, string])[];
 const matchOptions: Options<SmartQuery['match']> = [
-  ['all', 'すべて'],
-  ['any', 'どれか'],
+  ['all', `${matchLabels.all}（すべてに合う）`],
+  ['any', `${matchLabels.any}（どれかに合う）`],
 ];
 const fieldOptions = Object.entries(
   fieldLabels,
 ) as unknown as Options<SmartField>;
-const sortOptions = smartSortKeys.map((key) => [key, sortLabels[key]] as const);
-const directionOptions: Options<'asc' | 'desc'> = [
-  ['asc', '昇順'],
-  ['desc', '降順'],
-];
 
 function RuleRow({
   rule,
@@ -425,10 +436,8 @@ function RuleRow({
 }) {
   const n = index + 1;
   const setField = useCallback(
-    (field: SmartField) => {
-      if (field !== rule.field) onChange(index, firstRule[field](genres));
-    },
-    [genres, index, onChange, rule.field],
+    (field: SmartField) => onChange(index, withField(rule, field, genres)),
+    [genres, index, onChange, rule],
   );
   const setOp = useCallback(
     (op: string) => onChange(index, { ...rule, op } as SmartRule),
@@ -436,13 +445,7 @@ function RuleRow({
   );
   const setNumber = useCallback(
     (value: number | null) => {
-      if (value === null) return;
-      onChange(
-        index,
-        rule.field === 'playCount'
-          ? { ...rule, value }
-          : ({ ...rule, days: value } as SmartRule),
-      );
+      if (value !== null) onChange(index, withNumber(rule, value));
     },
     [index, onChange, rule],
   );
@@ -450,9 +453,15 @@ function RuleRow({
     (value: string) => onChange(index, { ...rule, value } as SmartRule),
     [index, onChange, rule],
   );
-  const ops = Object.entries(
-    opLabels[rule.field],
-  ) as unknown as Options<string>;
+  // the comparisons read with the value left out: "以上", "以内でない", "以外"
+  const ops = useMemo(
+    () =>
+      Object.entries(opLabels[rule.field]).map(
+        ([op, text]) =>
+          [op, (text as (v: string) => string)('').trim() || 'である'] as const,
+      ),
+    [rule.field],
+  );
   // a genre no song has any more still shows as chosen
   const missing =
     rule.field === 'genre' && rule.value !== '' && !genres.includes(rule.value);
@@ -497,17 +506,19 @@ function RuleRow({
   );
 }
 
-/** A dropdown of `options`, each a value and its label. */
+/** A dropdown of `options`, each a value and its label. Given `text`, a chip in the sentence that shows it. */
 function Choice<T extends string>({
   label,
   value,
   options,
   onChange,
+  text,
 }: {
   label: string;
   value: T;
   options: Options<T>;
   onChange: (value: T) => void;
+  text?: string;
 }) {
   const items = useMemo(
     () => options.map(([key, text]) => ({ value: key, label: text })),
@@ -521,10 +532,16 @@ function Choice<T extends string>({
   );
   return (
     <Select.Root items={items} value={value} onValueChange={onValueChange}>
-      <Select.Trigger aria-label={label} className={trigger}>
-        <Select.Value />
-        <span aria-hidden>▾</span>
-      </Select.Trigger>
+      {text === undefined ? (
+        <Select.Trigger aria-label={label} className={trigger}>
+          <Select.Value />
+          <span aria-hidden>▾</span>
+        </Select.Trigger>
+      ) : (
+        <Select.Trigger aria-label={`${label} ${text}`} className={chip}>
+          {text}
+        </Select.Trigger>
+      )}
       <Select.Content className={menuContent}>
         {items.map((item) => (
           <Select.Item key={item.value} value={item.value} className={menuItem}>
