@@ -15,10 +15,15 @@ export const volume = v.pipe(
 const settings = v.object({
   theme: v.fallback(v.custom<ThemePreference>(isThemePreference), 'system'),
   volume: v.fallback(volume, 100),
+  audioDevice: v.fallback(v.pipe(v.string(), v.nonEmpty()), 'auto'),
 });
 export type Settings = v.InferOutput<typeof settings>;
 
-const defaults: Settings = { theme: 'system', volume: 100 };
+const defaults: Settings = {
+  theme: 'system',
+  volume: 100,
+  audioDevice: 'auto',
+};
 
 /** Missing, corrupt or unknown values fall back to the defaults instead of failing startup. */
 export function parseSettings(text: string): Settings {

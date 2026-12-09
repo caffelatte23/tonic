@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
 import type {
+  AudioOutputView,
   Bridge,
   ImportProgress,
   PlayerView,
@@ -68,6 +69,8 @@ contextBridge.exposeInMainWorld('tonic', {
   setRepeat: (repeat) => ipcRenderer.invoke('player:repeat', repeat),
   setShuffle: (on) => ipcRenderer.invoke('player:shuffle', on),
   setVolume: (value) => ipcRenderer.invoke('player:volume', value),
+  setAudioDevice: (device) => ipcRenderer.invoke('player:audio-device', device),
+  onAudioOutput: latest<AudioOutputView>('player:audio-output'),
   onPlayer: latest<PlayerView>('player:view'),
   onQueue: latest<QueueView>('player:queue'),
   pairedDevices: () => ipcRenderer.invoke('sync:devices'),

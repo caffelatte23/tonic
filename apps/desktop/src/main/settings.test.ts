@@ -9,20 +9,34 @@ import { loadSettings, parseSettings, saveSettings } from './settings.ts';
 test.each(['', 'not json', 'null', '[]', '{}', '{"theme":"light"}'])(
   'parseSettings falls back to system for %j',
   (text) => {
-    expect(parseSettings(text)).toEqual({ theme: 'system', volume: 100 });
+    expect(parseSettings(text)).toEqual({
+      theme: 'system',
+      volume: 100,
+      audioDevice: 'auto',
+    });
   },
 );
 
-test('saved theme and volume read back, and only settings.json is left', () => {
+test('saved preferences read back, and only settings.json is left', () => {
   const dir = mkdtempSync(join(tmpdir(), 'tonic-settings-'));
   const file = join(dir, 'nested', 'settings.json');
-  expect(loadSettings(file)).toEqual({ theme: 'system', volume: 100 });
+  expect(loadSettings(file)).toEqual({
+    theme: 'system',
+    volume: 100,
+    audioDevice: 'auto',
+  });
 
-  saveSettings(file, { theme: 'mono', volume: 0 });
-  expect(loadSettings(file)).toEqual({ theme: 'mono', volume: 0 });
-  saveSettings(file, { theme: 'dark', volume: 37 });
+  const mono = {
+    theme: 'mono',
+    volume: 0,
+    audioDevice: 'wasapi/headphones',
+  } as const;
+  saveSettings(file, mono);
+  expect(loadSettings(file)).toEqual(mono);
+  const dark = { theme: 'dark', volume: 37, audioDevice: 'auto' } as const;
+  saveSettings(file, dark);
 
-  expect(loadSettings(file)).toEqual({ theme: 'dark', volume: 37 });
+  expect(loadSettings(file)).toEqual(dark);
   expect(readdirSync(join(dir, 'nested'))).toEqual(['settings.json']);
 });
 
@@ -35,7 +49,11 @@ test.each([
 ])(
   'missing or invalid volume falls back to 100 while keeping the theme in %s',
   (text) => {
-    expect(parseSettings(text)).toEqual({ theme: 'mono', volume: 100 });
+    expect(parseSettings(text)).toEqual({
+      theme: 'mono',
+      volume: 100,
+      audioDevice: 'auto',
+    });
   },
 );
 
@@ -45,5 +63,9 @@ test('a corrupt file reads as system at volume 100', () => {
     'settings.json',
   );
   writeFileSync(file, '{"theme":');
-  expect(loadSettings(file)).toEqual({ theme: 'system', volume: 100 });
+  expect(loadSettings(file)).toEqual({
+    theme: 'system',
+    volume: 100,
+    audioDevice: 'auto',
+  });
 });

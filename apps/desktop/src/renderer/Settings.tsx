@@ -1,15 +1,23 @@
 import { themes, type ThemePreference } from '@tonic/tokens';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { css } from '../../styled-system/css';
+import { css, cx } from '../../styled-system/css';
 import { button } from '../../styled-system/recipes';
 import { Radio } from '../ui/radio.ts';
+import { Select } from '../ui/select.ts';
 import { dateTime } from './clock.ts';
 import { Confirm } from './Confirm.tsx';
+import { Icon } from './icons.tsx';
 import { ImportBanner } from './ImportBanner.tsx';
 import { AddFolder } from './Library.tsx';
+import { ellipsis, focusRing } from './libraryStyles.ts';
+import { menuContent, menuItem } from './popup.ts';
 
-import type { LibraryView, PairedDevice } from '../preload/bridge.ts';
+import type {
+  AudioOutputView,
+  LibraryView,
+  PairedDevice,
+} from '../preload/bridge.ts';
 
 // each picture is two halves: the left and right colors of what that choice looks like
 const half = (background: string) => ({ background });
@@ -241,9 +249,77 @@ export function Settings({
             ))}
           </Radio.Group>
         </section>
+        <AudioOutput />
         <Phones />
       </div>
     </div>
+  );
+}
+
+function AudioOutput() {
+  const [output, setOutput] = useState<AudioOutputView>();
+  useEffect(() => window.tonic.onAudioOutput(setOutput), []);
+  const items = useMemo(
+    () => [
+      { value: 'auto', label: 'Windowsの既定のデバイス' },
+      ...(output?.devices ?? []).map(({ name, description }) => ({
+        value: name,
+        label: description,
+      })),
+    ],
+    [output],
+  );
+  const selectDevice = useCallback((device: string | null) => {
+    if (device !== null) void window.tonic.setAudioDevice(device);
+  }, []);
+
+  return (
+    <section className={section}>
+      <h2 className={heading}>音声の出力</h2>
+      <div
+        id='audio-output-label'
+        className={css({ textStyle: 'caption', mb: '2' })}
+      >
+        出力先
+      </div>
+      <Select.Root
+        items={items}
+        value={output?.selected ?? 'auto'}
+        onValueChange={selectDevice}
+      >
+        <Select.Trigger
+          aria-labelledby='audio-output-label'
+          className={cx(
+            button(),
+            focusRing,
+            css({
+              w: 'full',
+              maxW: 'audioOutputPc',
+              justifyContent: 'space-between',
+              bg: 'surface',
+            }),
+          )}
+        >
+          <Select.Value className={ellipsis} />
+          <span className={css({ display: 'flex', flexShrink: '0' })}>
+            <Icon name='down' size='inline' />
+          </span>
+        </Select.Trigger>
+        <Select.Content className={menuContent}>
+          {items.map((item) => (
+            <Select.Item
+              key={item.value}
+              value={item.value}
+              className={menuItem}
+            >
+              <span className={ellipsis} title={item.label}>
+                {item.label}
+              </span>
+            </Select.Item>
+          ))}
+        </Select.Content>
+      </Select.Root>
+    </section>
   );
 }
 

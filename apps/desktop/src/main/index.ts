@@ -154,6 +154,16 @@ void app.whenReady().then(() => {
     pathOf: (id) => library.pathOf(id),
     durationOf: (id) => library.durationOf(id),
     volume: preferences.volume,
+    audioDevice: preferences.audioDevice,
+    onAudioOutput: (output) => {
+      BrowserWindow.getAllWindows().forEach((w) =>
+        w.webContents.send('player:audio-output', output),
+      );
+      if (output.selected === preferences.audioDevice) return;
+      const updated = { ...preferences, audioDevice: output.selected };
+      saveSettings(settingsFile, updated);
+      preferences = updated;
+    },
     onPlayEvent: (event) => library.record([event]),
     onQueue: (queue) =>
       BrowserWindow.getAllWindows().forEach((w) =>
@@ -256,6 +266,9 @@ void app.whenReady().then(() => {
     preferences = updated;
     return player.setVolume(updated.volume);
   });
+  ipcMain.handle('player:audio-device', (_event, device: unknown) =>
+    player.setAudioDevice(parseOrThrow(v.string(), device)),
+  );
 
   ipcMain.handle(
     'library:edit-tags',
