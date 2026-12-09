@@ -9,7 +9,7 @@ import {
 } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { isCoverId, type CoverArt } from '@tonic/core';
+import { isCoverId, type CoverArt, type CoverId } from '@tonic/core';
 import { WebContentsView } from 'electron';
 
 import type { EncodedCover } from '../../preload/cover-image.ts';
@@ -91,6 +91,7 @@ export function openCovers(root: string) {
 
   return {
     close: encoder.close,
+    smallPath: (id: CoverId) => join(root, id, '480.jpg'),
     async remember(data: Uint8Array): Promise<CoverArt | null> {
       const id = createHash('sha256').update(data).digest('hex');
       if (!isCoverId(id)) return null;

@@ -15,6 +15,7 @@ import {
   tracks,
   type ContentHash,
   type CoverArt,
+  type CoverId,
   type IndexedTrack,
   type LibraryOp,
   type PlayEvent,
@@ -648,6 +649,8 @@ export function openLibrary(
           year: tracks.year,
           genre: tracks.genre,
           durationMs: tracks.durationMs,
+          sampleRate: tracks.sampleRate,
+          bitDepth: tracks.bitDepth,
         })
         .from(tracks)
         .where(
@@ -659,6 +662,16 @@ export function openLibrary(
         )
         .orderBy(asc(tracks.id))
         .all();
+    },
+
+    hasCover(id: CoverId): boolean {
+      return (
+        db
+          .select({ id: tracks.id })
+          .from(tracks)
+          .where(and(eq(tracks.coverId, id), isNull(tracks.removedAt)))
+          .get() !== undefined
+      );
     },
 
     /** Known songs outside the current selection, including the library's tombstones. */

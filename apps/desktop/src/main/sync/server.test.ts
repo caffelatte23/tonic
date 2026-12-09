@@ -8,6 +8,7 @@ import { createAdaptorServer } from '@hono/node-server';
 import { albumKey, emptySelection, newSmartQuery } from '@tonic/core';
 import {
   parseTrackList,
+  isCoverId,
   type PlayReport,
   type SyncProgress,
   type SyncTrack,
@@ -77,9 +78,11 @@ function setup(change: Partial<SyncHost['library']> = {}) {
       syncTracks: library.syncTracks,
       syncRemovals: library.syncRemovals,
       pathOf: library.pathOf,
+      hasCover: library.hasCover,
       record: library.record,
       ...change,
     },
+    coverPath: (id) => join(work, `${id}.jpg`),
     selection: () => selection,
     onPaired: () => {},
     onStorage: () => {},
@@ -105,11 +108,50 @@ test('none of the song routes answers without a token', async () => {
   const { app, onProgress } = setup();
   expect((await app.request('/v1/tracks')).status).toBe(401);
   expect((await app.request('/v1/files/1')).status).toBe(401);
+  expect((await app.request(`/v1/covers/${'a'.repeat(64)}`)).status).toBe(401);
   const progress = await app.request('/v1/progress', { method: 'POST' });
   expect(progress.status).toBe(401);
   const plays = await app.request('/v1/plays', { method: 'POST' });
   expect(plays.status).toBe(401);
   expect(onProgress).not.toHaveBeenCalled();
+});
+
+test('serves only known cover IDs, with JPEG size and bytes', async () => {
+  const id = 'a'.repeat(64);
+  if (!isCoverId(id)) throw new Error('invalid fixture ID');
+  const jpeg = Uint8Array.of(255, 216, 255, 217);
+  writeFileSync(join(work, `${id}.jpg`), jpeg);
+  const db = new Database(dbFile);
+  const mark = db.prepare(
+    'update tracks set coverId = ?, coverColor = ? where title = ?',
+  );
+  mark.run(id, '#123456', 'Song 11');
+  try {
+    const { get, list } = setup();
+    selection = { playlists: [], albums: [album(2)] };
+    expect(
+      (await list()).find(({ title }) => title === 'Song 11'),
+    ).toMatchObject({
+      cover: { id, color: '#123456' },
+      albumTrackCount: 2,
+      playCount: 0,
+    });
+    const response = await get(`/v1/covers/${id}`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('image/jpeg');
+    expect(response.headers.get('content-length')).toBe('4');
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(jpeg);
+    for (const invalid of [
+      'b'.repeat(64),
+      `${id}%2f..%2f480`,
+      `${id}/480`,
+      '%2e%2e%2f480',
+    ])
+      expect((await get(`/v1/covers/${invalid}`)).status).toBe(404);
+  } finally {
+    mark.run(null, null, 'Song 11');
+    db.close();
+  }
 });
 
 describe('GET /v1/tracks', () => {
@@ -208,8 +250,8 @@ describe('GET /v1/tracks', () => {
     try {
       const { tracks, playlists } = await snapshot();
       expect(playlists).toEqual([
-        { id: manual, name: 'Manual', trackIds: [c, a, b] },
-        { id: smart, name: 'Smart', trackIds: expect.any(Array) },
+        { id: manual, name: 'Manual', trackIds: [c, a, b], smart: false },
+        { id: smart, name: 'Smart', trackIds: expect.any(Array), smart: true },
       ]);
       const titleOf = new Map(tracks.map(({ id, title }) => [id, title]));
       expect(playlists![1]!.trackIds.map((id) => titleOf.get(id))).toEqual([
@@ -220,7 +262,7 @@ describe('GET /v1/tracks', () => {
       library.setPlaylistTracks(manual, [b!, a!]);
       selection = { playlists: [manual], albums: [] };
       expect((await snapshot()).playlists).toEqual([
-        { id: manual, name: 'Renamed', trackIds: [b, a] },
+        { id: manual, name: 'Renamed', trackIds: [b, a], smart: false },
       ]);
     } finally {
       for (const id of [manual, smart, unchosen]) library.deletePlaylist(id);
