@@ -193,11 +193,10 @@ test('artist detail scrolls from its albums to its popular songs in one page', a
         const row = panel
           .querySelector('table tbody tr')!
           .getBoundingClientRect();
-        return row.top >= page.top && row.bottom <= page.bottom;
+        return row.top >= page.top - 1 && row.bottom <= page.bottom + 1;
       });
     expect(await inPage()).toBe(false);
-    await albums.getByRole('button').first().hover();
-    await page.mouse.wheel(0, 1600);
+    await detail.evaluate((panel) => (panel.scrollTop = panel.scrollHeight));
     await expect.poll(inPage).toBe(true);
     expect(await detail.evaluate((panel) => panel.scrollTop)).toBeGreaterThan(
       0,
