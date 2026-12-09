@@ -1,12 +1,12 @@
 import { sizes, space, textStyles } from '@tonic/tokens';
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type MouseEvent,
-  type ReactNode,
 } from 'react';
 
 import { css, cx } from '../../styled-system/css';
@@ -72,16 +72,23 @@ export function CoverGrid({
   items,
   label,
   onOpen,
-  children,
+  inline = false,
   resetKey,
 }: {
   items: GridItems;
   label: string;
   onOpen: OpenCover;
-  children?: ReactNode;
+  inline?: boolean;
   resetKey?: string;
 }) {
   const [width, setWidth] = useState(0);
+  const [list, setList] = useState<HTMLUListElement | null>(null);
+  useEffect(() => {
+    if (!list) return;
+    const observer = new ResizeObserver(() => setWidth(list.clientWidth));
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [list]);
   const { columns, tileWidth } = coverColumns(width);
   const isArtist = items.kind === 'artists';
   const groups = items.kind === 'artists' ? items.artists : items.albums;
@@ -251,7 +258,11 @@ export function CoverGrid({
     [columns, groups, isArtist, items, open, rowStyle, showYear],
   );
 
-  return (
+  return inline ? (
+    <ul ref={setList} aria-label={label}>
+      {rows.map(row)}
+    </ul>
+  ) : (
     <WindowedList
       key={resetKey}
       as='ul'
@@ -262,8 +273,6 @@ export function CoverGrid({
       onWidth={setWidth}
       overscanRows={2}
       className={css({ flex: '1', scrollbarGutter: 'stable' })}
-    >
-      {children && <li role='presentation'>{children}</li>}
-    </WindowedList>
+    />
   );
 }

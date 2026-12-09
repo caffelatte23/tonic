@@ -26,7 +26,6 @@ export function WindowedList<T>({
   label,
   className,
   onWidth,
-  children,
   overscanRows = overscan,
 }: {
   as: 'tbody' | 'ul';
@@ -37,7 +36,6 @@ export function WindowedList<T>({
   label?: string;
   className?: string;
   onWidth?: (width: number) => void;
-  children?: ReactNode;
   overscanRows?: number;
 }) {
   const [box, setBox] = useState<HTMLElement | null>(null);
@@ -91,6 +89,5 @@ export function WindowedList<T>({
     spacer('before', start),
     items.slice(start, end).map((item, i) => row(item, start + i)),
     spacer('after', items.length - end),
-    children,
   );
 }
