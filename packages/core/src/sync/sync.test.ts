@@ -208,6 +208,10 @@ describe('parseTrackList', () => {
     ['no list', {}],
     ['invalid removal id', { tracks: [], removed: [{ id: 0, hash: null }] }],
     ['invalid removal hash', { tracks: [], removed: [{ id: 1, hash: 'abc' }] }],
+    [
+      'invalid removal reason',
+      { tracks: [], removed: [{ id: 1, hash: null, reason: 'unknown' }] },
+    ],
     ['id 0', { tracks: [{ ...song(1), id: 0 }] }],
     ['a short hash', { tracks: [{ ...song(1), hash: 'abc' }] }],
     [

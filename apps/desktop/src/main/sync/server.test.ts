@@ -163,7 +163,7 @@ describe('GET /v1/tracks', () => {
     expect(await snapshot()).toMatchObject({
       tracks: [],
       removed: expect.arrayContaining(
-        sent.map(({ id, hash }) => ({ id, hash })),
+        sent.map(({ id, hash }) => ({ id, hash, reason: 'deselected' })),
       ),
     });
     selection = { playlists: [], albums: [album(2)] };
@@ -182,7 +182,11 @@ describe('GET /v1/tracks', () => {
     try {
       const { tracks, removed } = await snapshot();
       expect(tracks.map(({ id }) => id)).not.toContain(track!.id);
-      expect(removed).toContainEqual({ id: track!.id, hash: track!.hash });
+      expect(removed).toContainEqual({
+        id: track!.id,
+        hash: track!.hash,
+        reason: 'removed-on-pc',
+      });
     } finally {
       mark.run(null, track!.id);
       db.close();

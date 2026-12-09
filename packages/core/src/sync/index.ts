@@ -202,7 +202,14 @@ export const syncTrack = v.object({
 });
 export type SyncTrack = v.InferOutput<typeof syncTrack>;
 
-const syncRemoval = v.object({ id: trackId, hash: v.nullable(contentHash) });
+const syncRemovalReason = v.picklist(['removed-on-pc', 'deselected']);
+export type SyncRemovalReason = v.InferOutput<typeof syncRemovalReason>;
+
+const syncRemoval = v.object({
+  id: trackId,
+  hash: v.nullable(contentHash),
+  reason: v.optional(syncRemovalReason),
+});
 export type SyncRemoval = v.InferOutput<typeof syncRemoval>;
 
 /** A chosen playlist, whole and in its order, a smart one as its rule picks now. Some songs may not be in `tracks` yet. */

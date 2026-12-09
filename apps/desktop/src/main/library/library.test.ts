@@ -664,12 +664,9 @@ test('a removed folder that is no longer on disk still sends its songs to the ph
   await library.removeRoot(folder);
   // the drive was unplugged, or the folder moved away, before the phone synced
   renameSync(folder, `${folder}-gone`);
-  expect(
-    library
-      .syncRemovals(new Set())
-      .map(({ id }) => id)
-      .toSorted(),
-  ).toEqual(ids.toSorted());
+  const removals = library.syncRemovals(new Set());
+  expect(removals.map(({ id }) => id).toSorted()).toEqual(ids.toSorted());
+  expect(removals.every(({ reason }) => reason === 'removed-on-pc')).toBe(true);
 }, 60_000);
 
 test('removing a folder while its songs are hashing, then adding it again, hashes them all', async () => {

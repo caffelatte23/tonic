@@ -798,12 +798,13 @@ export function openLibrary(
     },
 
     /** Known songs outside the current selection, including the library's tombstones. */
-    syncRemovals(chosen: ReadonlySet<TrackId>): SyncRemoval[] {
+    syncRemovals(chosen: ReadonlySet<TrackId>): Required<SyncRemoval>[] {
       const availableRoots = new Map<string, boolean>();
       return db
         .select({
           id: tracks.id,
           hash: tracks.hash,
+          removedAt: tracks.removedAt,
           root: roots.path,
           rootRemovedAt: roots.removedAt,
         })
@@ -818,7 +819,14 @@ export function openLibrary(
           availableRoots.set(root, available);
           return available;
         })
-        .map(({ id, hash }) => ({ id, hash }));
+        .map(({ id, hash, removedAt, rootRemovedAt }) => ({
+          id,
+          hash,
+          reason:
+            removedAt !== null || rootRemovedAt !== null
+              ? 'removed-on-pc'
+              : 'deselected',
+        }));
     },
 
     /**
