@@ -88,6 +88,10 @@ type Active = Mode & {
 export type PlayerState = (Mode & { status: 'idle' }) | Active;
 
 export const currentSong = ({ order }: Active) => order.list[order.index]!;
+
+/** How far into the song, from 0 to 1. A song without a known length shows none. */
+export const progressOf = (positionMs: number, durationMs: number) =>
+  durationMs > 0 ? Math.min(Math.max(positionMs / durationMs, 0), 1) : 0;
 const goTo = (active: Active, index: number): Active => ({
   ...active,
   order: { ...active.order, index },
