@@ -11,7 +11,7 @@ import {
 } from './CoverGrid.tsx';
 import { Icon } from './icons.tsx';
 import { ellipsis, focusRing } from './libraryStyles.ts';
-import { SongTable } from './SongTable.tsx';
+import { SongTable, type OpenTags } from './SongTable.tsx';
 import { popularTracks, type Album } from './views.ts';
 
 import type { LibraryView, TrackRow } from '../preload/bridge.ts';
@@ -162,12 +162,14 @@ export function AlbumDetail({
   syncedTracks,
   backLabel,
   onBack,
+  onEditTags,
 }: {
   album: Album;
   playlists: LibraryView['playlists'];
   syncedTracks: ReadonlySet<TrackId>;
   backLabel: string;
   onBack: () => void;
+  onEditTags: OpenTags;
 }) {
   return (
     <section className={css(panel)}>
@@ -184,6 +186,7 @@ export function AlbumDetail({
         label={album.label}
         playlists={playlists}
         syncedTracks={syncedTracks}
+        onEditTags={onEditTags}
       />
     </section>
   );
@@ -196,6 +199,7 @@ export function ArtistDetail({
   syncedTracks,
   onOpen,
   onBack,
+  onEditTags,
   visible,
 }: {
   artist: Group<TrackRow>;
@@ -204,6 +208,7 @@ export function ArtistDetail({
   syncedTracks: ReadonlySet<TrackId>;
   onOpen: OpenCover;
   onBack: () => void;
+  onEditTags: OpenTags;
   visible: boolean;
 }) {
   const popular = useMemo(() => popularTracks(artist.tracks), [artist.tracks]);
@@ -238,6 +243,7 @@ export function ArtistDetail({
             tracks={popular}
             kind='popular'
             syncedTracks={syncedTracks}
+            onEditTags={onEditTags}
             label='よく聴く曲'
             playlists={playlists}
           />

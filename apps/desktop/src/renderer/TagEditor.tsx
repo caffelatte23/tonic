@@ -1,4 +1,14 @@
-import { useCallback, useId, useMemo, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 
 import { css, cx } from '../../styled-system/css';
 import { button, input } from '../../styled-system/recipes';
@@ -8,8 +18,9 @@ import {
   type TagEdit,
   type TrackRow,
 } from '../preload/bridge.ts';
-import { Dialog } from '../ui/dialog.ts';
 import { Input } from '../ui/input.ts';
+import { Cover as TrackCover } from './Cover.tsx';
+import { ellipsis } from './libraryStyles.ts';
 
 type Text = 'title' | 'artist' | 'album' | 'trackNo';
 const fields: [Text, string][] = [
@@ -46,51 +57,11 @@ const stack = css({ display: 'flex', flexDirection: 'column', gap: '1' });
 
 export function EditTags({
   tracks,
-  primary,
-}: {
-  tracks: TrackRow[];
-  primary?: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
-  return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Trigger
-        disabled={tracks.length === 0}
-        className={button({ kind: primary ? 'primary' : undefined })}
-      >
-        タグを編集
-      </Dialog.Trigger>
-      <Dialog.Backdrop
-        className={css({ position: 'fixed', inset: '[0]', bg: 'bg/70' })}
-      />
-      <Dialog.Content
-        className={css({
-          position: 'fixed',
-          inset: '[0]',
-          w: '[30rem]',
-          h: 'fit-content',
-          maxW: '[calc(100vw - 4rem)]',
-          m: 'auto',
-          p: '6',
-          bg: 'surface',
-          color: 'text',
-          borderWidth: '1px',
-          borderColor: 'line',
-          rounded: 'hero',
-        })}
-      >
-        {open && <TagForm tracks={tracks} onDone={close} />}
-      </Dialog.Content>
-    </Dialog.Root>
-  );
-}
-
-function TagForm({
-  tracks,
+  from,
   onDone,
 }: {
   tracks: TrackRow[];
+  from: string;
   onDone: () => void;
 }) {
   const many = tracks.length > 1;
@@ -109,6 +80,17 @@ function TagForm({
   const [cover, setCover] = useState<TagEdit['cover']>();
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<[id: string, message: string][]>([]);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const titleId = useId();
+  useLayoutEffect(() => heading.current?.focus({ preventScroll: true }), []);
+
+  const cancel = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key === 'Escape' && !event.defaultPrevented && !saving) onDone();
+  });
+  useEffect(() => {
+    window.addEventListener('keydown', cancel);
+    return () => window.removeEventListener('keydown', cancel);
+  }, []);
 
   const setValue = useCallback(
     (field: Text, value: string) =>
@@ -152,64 +134,145 @@ function TagForm({
 
   return (
     <form
+      aria-labelledby={titleId}
       onSubmit={save}
-      className={css({ display: 'flex', flexDirection: 'column', gap: '4' })}
+      className={css({
+        overflowY: 'auto',
+        overflowWrap: 'anywhere',
+        minH: '[0]',
+      })}
     >
-      <div className={stack}>
-        <Dialog.Title className={css({ textStyle: 'sheetTitle' })}>
+      <header className={cx(stack, css({ mb: '7' }))}>
+        <p className={label}>{from} / タグを編集</p>
+        <h1
+          id={titleId}
+          ref={heading}
+          tabIndex={-1}
+          className={css({ textStyle: 'title', outline: 'none' })}
+        >
           タグを編集
-        </Dialog.Title>
-        <Dialog.Description className={label}>
-          {many
-            ? `${tracks.length} 曲 · タイトルと曲番号は1曲ずつ直せます`
-            : tracks[0]?.title}
-        </Dialog.Description>
-      </div>
-      {fields.map(([field, name]) => (
-        <TextField
-          key={field}
-          field={field}
-          name={name}
-          value={values[field]}
-          mixed={initial[field] === null}
-          disabled={saving || (many && oneSongOnly.has(field))}
-          invalid={field === 'trackNo' && badTrackNo}
-          onChange={setValue}
-        />
-      ))}
-      <CoverField cover={cover} disabled={saving} onChange={setCover} />
-      {errors.length > 0 && (
+        </h1>
         <ul
-          role='alert'
           className={css({
-            color: 'danger',
-            textStyle: 'caption',
-            maxH: '[8rem]',
-            overflowY: 'auto',
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '2',
+            mt: '2',
           })}
         >
-          {errors.map(([key, error]) => (
-            <li key={key}>{error}</li>
+          {tracks.slice(0, 3).map((track) => (
+            <li
+              key={track.id}
+              title={track.title}
+              className={cx(
+                ellipsis,
+                css({
+                  maxW: 'tagCoverPc',
+                  textStyle: 'label',
+                  px: '2',
+                  py: '1',
+                  borderWidth: '1px',
+                  borderColor: 'control',
+                  rounded: 'pill',
+                }),
+              )}
+            >
+              {track.title}
+            </li>
           ))}
         </ul>
-      )}
+        {many && (
+          <p className={label}>
+            {tracks.length} 曲 · タイトルと曲番号は1曲ずつ直せます
+          </p>
+        )}
+      </header>
       <div
         className={css({
           display: 'flex',
-          justifyContent: 'flex-end',
-          gap: '2',
+          flexWrap: 'wrap',
+          alignItems: 'flex-start',
+          columnGap: '10',
+          rowGap: '6',
         })}
       >
-        <Dialog.Close className={button({ kind: 'ghost' })}>
-          {errors.length > 0 ? '閉じる' : 'キャンセル'}
-        </Dialog.Close>
-        <button
-          type='submit'
-          disabled={Object.keys(edit).length === 0 || badTrackNo || saving}
-          className={button({ kind: 'primary' })}
+        <CoverField
+          track={tracks[0]!}
+          cover={cover}
+          disabled={saving}
+          onChange={setCover}
+        />
+        <div
+          className={css({
+            flexGrow: 1,
+            flexBasis: 'tagFieldsPc',
+            minW: '[0]',
+          })}
         >
-          {saving ? '保存中…' : '保存'}
-        </button>
+          <div
+            className={css({
+              display: 'grid',
+              gridTemplateColumns: '[repeat(2, minmax(0, 1fr))]',
+              gap: '6',
+            })}
+          >
+            {fields.map(([field, name]) => (
+              <TextField
+                key={field}
+                field={field}
+                name={name}
+                value={values[field]}
+                mixed={initial[field] === null}
+                disabled={saving || (many && oneSongOnly.has(field))}
+                invalid={field === 'trackNo' && badTrackNo}
+                onChange={setValue}
+              />
+            ))}
+          </div>
+          {errors.length > 0 && (
+            <ul
+              role='alert'
+              className={css({
+                color: 'danger',
+                textStyle: 'caption',
+                maxH: '[8rem]',
+                overflowY: 'auto',
+                mt: '4',
+              })}
+            >
+              {errors.map(([key, error]) => (
+                <li key={key}>{error}</li>
+              ))}
+            </ul>
+          )}
+          <div
+            className={css({
+              display: 'flex',
+              justifyContent: 'flex-end',
+              gap: '2',
+              mt: '6',
+              py: '4',
+              borderTopWidth: '1px',
+              borderColor: 'line',
+            })}
+          >
+            <button
+              type='button'
+              onClick={onDone}
+              disabled={saving}
+              className={button()}
+            >
+              {errors.length > 0 ? '閉じる' : 'キャンセル'}
+            </button>
+            <button
+              type='submit'
+              disabled={Object.keys(edit).length === 0 || badTrackNo || saving}
+              className={button({ kind: 'primary' })}
+            >
+              {saving ? '保存中…' : '保存'}
+            </button>
+          </div>
+        </div>
       </div>
     </form>
   );
@@ -265,16 +328,23 @@ function TextField({
 }
 
 function CoverField({
+  track,
   cover,
   disabled,
   onChange,
 }: {
+  track: TrackRow;
   cover: Cover | null | undefined;
   disabled: boolean;
   onChange: (cover: Cover | null | undefined) => void;
 }) {
   const [preview, setPreview] = useState<string>();
   const [refused, setRefused] = useState<string>();
+  const removed = cover === null;
+  const artwork = useMemo(
+    () => (removed ? { ...track, cover: null } : track),
+    [removed, track],
+  );
   const pick = useCallback(async () => {
     const picked = await window.tonic.pickCover();
     if (!picked) return;
@@ -299,31 +369,34 @@ function CoverField({
   }, [onChange]);
 
   return (
-    <div className={stack}>
-      <span className={label}>ジャケット</span>
-      <div className={css({ display: 'flex', alignItems: 'center', gap: '3' })}>
-        {preview ? (
-          <img
-            src={preview}
-            alt='新しいジャケット'
-            className={css({
-              w: 'thumb',
-              h: 'thumb',
-              objectFit: 'cover',
-              rounded: 'thumb',
-            })}
-          />
-        ) : (
-          <span className={css({ color: 'textSub' })}>
-            {cover === null ? '削除する' : '変更なし'}
-          </span>
-        )}
-        <span className={css({ flex: '1' })} />
+    <div
+      className={css({
+        display: 'grid',
+        gap: '3',
+        w: 'tagCoverPc',
+        maxW: 'full',
+      })}
+    >
+      {preview ? (
+        <img
+          src={preview}
+          alt='新しいジャケット'
+          className={css({
+            w: 'full',
+            aspectRatio: '[1]',
+            objectFit: 'cover',
+            rounded: 'control',
+          })}
+        />
+      ) : (
+        <TrackCover track={artwork} />
+      )}
+      <div className={css({ display: 'flex', flexWrap: 'wrap', gap: '2' })}>
         <button
           type='button'
           onClick={pick}
           disabled={disabled}
-          className={button()}
+          className={cx(button(), css({ flexGrow: 1 }))}
         >
           画像を選ぶ…
         </button>
@@ -336,6 +409,7 @@ function CoverField({
           {cover === undefined ? '削除' : '元に戻す'}
         </button>
       </div>
+      {cover === null && <p className={label}>ジャケットを削除する</p>}
       {refused && (
         <p className={css({ color: 'danger', textStyle: 'caption' })}>
           {refused}

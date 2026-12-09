@@ -20,10 +20,11 @@ import { Icon } from './icons.tsx';
 import { ellipsis, focusRing } from './libraryStyles.ts';
 import { menuContent, menuItem } from './popup.ts';
 import { selectSongs, type SongSelection } from './songSelection.ts';
-import { EditTags } from './TagEditor.tsx';
 import { WindowedList } from './WindowedList.tsx';
 
 import type { PlaylistRow, TrackRow } from '../preload/bridge.ts';
+
+export type OpenTags = (tracks: TrackRow[], trigger: HTMLButtonElement) => void;
 
 const sub = css({ color: 'textSub' });
 const data = css({ textStyle: 'data', color: 'textSub' });
@@ -120,11 +121,13 @@ function SelectionBar({
   total,
   playlists,
   onAdd,
+  onEdit,
 }: {
   tracks: TrackRow[];
   total: number;
   playlists: PlaylistRow[];
   onAdd: (value: string) => void;
+  onEdit: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   const hasSelection = tracks.length > 0;
   return (
@@ -159,7 +162,13 @@ function SelectionBar({
       </output>
       {hasSelection && (
         <div className={css({ display: 'flex', gap: '3', flexShrink: 0 })}>
-          <EditTags tracks={tracks} primary />
+          <button
+            type='button'
+            className={button({ kind: 'primary' })}
+            onClick={onEdit}
+          >
+            タグを編集
+          </button>
           <Menu.Root onAction={onAdd}>
             <Menu.Trigger className={button()}>プレイリストに追加</Menu.Trigger>
             <Menu.Content className={menuContent}>
@@ -178,12 +187,14 @@ export function SongTable({
   label,
   playlists,
   syncedTracks,
+  onEditTags,
 }: {
   tracks: TrackRow[];
   kind: 'songs' | 'album' | 'popular';
   label: string;
   playlists: PlaylistRow[];
   syncedTracks: ReadonlySet<TrackId>;
+  onEditTags: OpenTags;
 }) {
   const grid = kind === 'popular' ? popularColumns : songColumns;
   const [playing, setPlaying] = useState<TrackId | null>(null);
@@ -241,6 +252,11 @@ export function SongTable({
   const chosen = useMemo(
     () => tracks.filter((track) => selected.has(track.id)),
     [tracks, selected],
+  );
+  const editChosen = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) =>
+      onEditTags(chosen, event.currentTarget),
+    [chosen, onEditTags],
   );
 
   // one menu for the whole table; a right-click (or Shift+F10) on a row opens it for that row
@@ -365,6 +381,7 @@ export function SongTable({
           total={tracks.length}
           playlists={playlists}
           onAdd={addChosen}
+          onEdit={editChosen}
         />
       )}
       {(kind === 'album' || (kind === 'popular' && chosen.length > 0)) && (
@@ -382,7 +399,14 @@ export function SongTable({
               {chosen.length} 曲を選択中
             </span>
           )}
-          <EditTags tracks={chosen} />
+          <button
+            type='button'
+            className={button()}
+            disabled={chosen.length === 0}
+            onClick={editChosen}
+          >
+            タグを編集
+          </button>
         </div>
       )}
       <table

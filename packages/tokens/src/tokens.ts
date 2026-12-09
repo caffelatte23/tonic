@@ -183,6 +183,8 @@ export const sizes = {
   sliderThumb: 10,
   volumePc: 96,
   albumCoverPc: 200,
+  tagCoverPc: 240,
+  tagFieldsPc: 352, // minimum space beside the cover before the layout stacks
   albumCoverPhone: 232, // phone album detail
   artistCoverPc: 160,
   albumHeroPc: 180,
