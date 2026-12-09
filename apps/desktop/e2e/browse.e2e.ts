@@ -2,7 +2,7 @@
 // Runs on a small generated library; point TONIC_BROWSE_LIBRARY at a large one for the perf numbers:
 //   node scripts/make-fixture-library.ts <dir> 5000 1
 //   TONIC_BROWSE_LIBRARY=<dir> pnpm exec vitest run -c vitest.e2e.config.ts e2e/browse.e2e.ts
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -120,6 +120,18 @@ const isFocused = (target: Locator) =>
   target.evaluate((element) => element === document.activeElement);
 const expectFocus = (target: Locator) =>
   expect.poll(() => isFocused(target)).toBe(true);
+const setTheme = async (theme: string) => {
+  await page.getByRole('button', { name: '設定' }).click();
+  await page.getByText(theme, { exact: true }).click();
+  await open('曲');
+};
+const resize = (width: number, height: number) =>
+  app!.evaluate(
+    ({ BrowserWindow }, size) => {
+      BrowserWindow.getAllWindows()[0]!.setContentSize(...size);
+    },
+    [width, height] as const,
+  );
 
 test('each view lists as many groups and songs as the DB holds', async () => {
   const songs = sql<{ n: number }>(`select count(*) as n ${live}`)[0]!.n;
@@ -295,18 +307,6 @@ test('the songs selection bar edits tags and adds the same three songs to a play
   };
   const selectedTitles = () =>
     table.locator('tr[aria-selected=true] td:nth-child(2)').allTextContents();
-  const setTheme = async (theme: string) => {
-    await page.getByRole('button', { name: '設定' }).click();
-    await page.getByText(theme, { exact: true }).click();
-    await open('曲');
-  };
-  const resize = (width: number, height: number) =>
-    app!.evaluate(
-      ({ BrowserWindow }, size) => {
-        BrowserWindow.getAllWindows()[0]!.setContentSize(...size);
-      },
-      [width, height] as const,
-    );
 
   await checkboxes.first().waitFor();
   expect(await edit.count()).toBe(0);
@@ -361,6 +361,68 @@ test('the songs selection bar edits tags and adds the same three songs to a play
       await resize(1440, 900);
       await setTheme('端末に合わせる');
     }
+    await open('アルバム');
+  }
+});
+
+test('the playlist header shows four covers and its sync switch changes only that playlist', async () => {
+  const selectionFile = join(userData, 'sync-selection.json');
+  const stored = () => JSON.parse(readFileSync(selectionFile, 'utf8'));
+  const { before, playlist, other } = await page.evaluate(async () => {
+    const before = await window.tonic.syncSelection();
+    const { tracks } = await window.tonic.library();
+    // one song from each of the first five albums
+    const firsts = [...new Map(tracks.map((t) => [t.album, t.id])).values()];
+    const other = await window.tonic.createPlaylist('Other fixture', []);
+    const playlist = await window.tonic.createPlaylist(
+      'Header fixture',
+      firsts.slice(0, 5),
+    );
+    await window.tonic.setSyncSelection({
+      ...before,
+      playlists: [other],
+      albums: ['kept album'],
+    });
+    return { before, playlist, other };
+  });
+  const start = stored();
+  try {
+    await open('Header fixture');
+    const header = page.locator('header').filter({ hasText: 'Header fixture' });
+    await header.getByRole('heading', { name: 'Header fixture' }).waitFor();
+    expect(await header.locator('[aria-hidden=true] > span').count()).toBe(4);
+    const sync = header.getByRole('switch', { name: 'スマホに同期する' });
+    await expect.poll(() => sync.isChecked()).toBe(false);
+
+    await sync.click();
+    await expect
+      .poll(stored)
+      .toEqual({ ...start, playlists: [...start.playlists, playlist] });
+    await sync.click();
+    await expect.poll(stored).toEqual(start);
+
+    if (screenshotDir) {
+      await sync.click();
+      await sync.and(page.locator('[aria-checked=true]')).waitFor();
+      await setTheme('ダーク');
+      await open('Header fixture');
+      await screenshot('d-05a-dark-1440x900', { width: 1440, height: 900 });
+      await resize(800, 640);
+      await screenshot('d-05a-dark-800x640', { width: 800, height: 640 });
+      await resize(1440, 900);
+      await setTheme('ライト');
+      await open('Header fixture');
+      await screenshot('d-05a-mono-1440x900', { width: 1440, height: 900 });
+      await setTheme('端末に合わせる');
+    }
+  } finally {
+    await page.evaluate(
+      async ({ before, ids }) => {
+        for (const id of ids) await window.tonic.deletePlaylist(id);
+        await window.tonic.setSyncSelection(before);
+      },
+      { before, ids: [playlist, other] },
+    );
     await open('アルバム');
   }
 });

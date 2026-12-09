@@ -28,7 +28,7 @@ import { button, iconButton, input } from '../../styled-system/recipes';
 import { Input } from '../ui/input.ts';
 import { Select } from '../ui/select.ts';
 import { Icon } from './icons.tsx';
-import { DeletePlaylist, Name } from './Playlist.tsx';
+import { PlaylistHeader } from './Playlist.tsx';
 import { menuContent, menuItem } from './popup.ts';
 import { WindowedList } from './WindowedList.tsx';
 
@@ -141,9 +141,13 @@ export function SmartPlaylist({
     () => trackIds.map((trackId, index): Entry => ({ id: trackId, index })),
     [trackIds],
   );
-  const durationMs = useMemo(
-    () => trackIds.reduce((sum, t) => sum + (byId.get(t)?.durationMs ?? 0), 0),
+  const ordered = useMemo(
+    () => trackIds.flatMap((t) => byId.get(t) ?? []),
     [trackIds, byId],
+  );
+  const durationMs = useMemo(
+    () => ordered.reduce((sum, track) => sum + track.durationMs, 0),
+    [ordered],
   );
   const [playing, setPlaying] = useState<TrackId | null>(null);
   useEffect(
@@ -224,28 +228,13 @@ export function SmartPlaylist({
         flexDirection: 'column',
       })}
     >
-      <div
-        className={css({
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '4',
-          mb: '4',
-        })}
-      >
-        <Name key={id} playlist={playlist} renaming={renaming} />
-        <div className={css({ display: 'flex', gap: '2', flexShrink: 0 })}>
-          <button
-            type='button'
-            disabled={trackIds.length === 0}
-            onClick={playFromTop}
-            className={button({ kind: 'primary' })}
-          >
-            再生
-          </button>
-          <DeletePlaylist playlist={playlist} onDeleted={onDeleted} />
-        </div>
-      </div>
+      <PlaylistHeader
+        playlist={playlist}
+        tracks={ordered}
+        renaming={renaming}
+        onPlay={playFromTop}
+        onDeleted={onDeleted}
+      />
       {query === null && (
         <p role='alert' className={css({ color: 'danger', mb: '2' })}>
           条件を読めませんでした。新しい条件を決めると曲が並びます

@@ -1,4 +1,4 @@
-import { clock, playTime, type TrackId } from '@tonic/core';
+import { clock, playTime, withPlaylist, type TrackId } from '@tonic/core';
 import { sizes } from '@tonic/tokens';
 import {
   useCallback,
@@ -20,7 +20,10 @@ import {
 } from '../preload/bridge.ts';
 import { AlertDialog } from '../ui/alert-dialog.ts';
 import { Input } from '../ui/input.ts';
+import { Switch } from '../ui/switch.ts';
+import { Cover } from './Cover.tsx';
 import { Icon } from './icons.tsx';
+import { artistCovers } from './views.ts';
 import { WindowedList } from './WindowedList.tsx';
 
 type Entry = { id: TrackId; index: number };
@@ -71,9 +74,13 @@ export function Playlist({
     () => trackIds.map((trackId, index): Entry => ({ id: trackId, index })),
     [trackIds],
   );
-  const durationMs = useMemo(
-    () => trackIds.reduce((sum, t) => sum + (byId.get(t)?.durationMs ?? 0), 0),
+  const ordered = useMemo(
+    () => trackIds.flatMap((t) => byId.get(t) ?? []),
     [trackIds, byId],
+  );
+  const durationMs = useMemo(
+    () => ordered.reduce((sum, track) => sum + track.durationMs, 0),
+    [ordered],
   );
   const [playing, setPlaying] = useState<TrackId | null>(null);
   useEffect(
@@ -247,28 +254,13 @@ export function Playlist({
         flexDirection: 'column',
       })}
     >
-      <div
-        className={css({
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '4',
-          mb: '2',
-        })}
-      >
-        <Name key={id} playlist={playlist} renaming={renaming} />
-        <div className={css({ display: 'flex', gap: '2', flexShrink: 0 })}>
-          <button
-            type='button'
-            disabled={trackIds.length === 0}
-            onClick={playFromTop}
-            className={button({ kind: 'primary' })}
-          >
-            再生
-          </button>
-          <DeletePlaylist playlist={playlist} onDeleted={onDeleted} />
-        </div>
-      </div>
+      <PlaylistHeader
+        playlist={playlist}
+        tracks={ordered}
+        renaming={renaming}
+        onPlay={playFromTop}
+        onDeleted={onDeleted}
+      />
       <output className={cx(sub, css({ textStyle: 'label', mb: '4' }))}>
         {trackIds.length} 曲 · {playTime(durationMs)}
       </output>
@@ -286,6 +278,151 @@ export function Playlist({
         />
       )}
     </section>
+  );
+}
+
+/** A playlist page's top: four covers, the name, play, and whether the phone gets it. */
+export function PlaylistHeader({
+  playlist,
+  tracks,
+  renaming,
+  onPlay,
+  onDeleted,
+}: {
+  playlist: PlaylistRow;
+  /** The songs in playlist order. */
+  tracks: readonly TrackRow[];
+  renaming: boolean;
+  onPlay: () => void;
+  onDeleted: () => void;
+}) {
+  const { id } = playlist;
+  // fewer than four albums repeat, so the square stays four tiles; an empty playlist draws from its name
+  const art = useMemo(() => {
+    const covers = artistCovers([...tracks]);
+    if (covers.length < 2)
+      return { track: covers[0] ?? { album: playlist.name, cover: null } };
+    const tile = (i: number) => covers[i % covers.length]!;
+    return { tiles: [tile(0), tile(1), tile(2), tile(3)] as const };
+  }, [tracks, playlist.name]);
+
+  const [synced, setSynced] = useState<boolean | null>(null);
+  useEffect(() => {
+    let current = true;
+    void window.tonic.syncSelection().then((saved) => {
+      if (current) setSynced(saved.playlists.includes(id));
+    });
+    return () => {
+      current = false;
+    };
+  }, [id]);
+  const setSync = useCallback(
+    async (on: boolean) => {
+      setSynced(on);
+      // read the file again: the スマホ screen may have changed it since this page opened
+      const saved = await window.tonic.syncSelection();
+      await window.tonic.setSyncSelection(withPlaylist(saved, id, on));
+    },
+    [id],
+  );
+  const onSyncChange = useCallback(
+    (on: boolean) => void setSync(on),
+    [setSync],
+  );
+
+  return (
+    <header
+      className={css({
+        display: 'flex',
+        alignItems: 'flex-end',
+        columnGap: '7',
+        mb: '6',
+      })}
+    >
+      <div
+        className={css({
+          w: 'albumHeroPc',
+          maxW: '[30%]',
+          flexShrink: 0,
+          '& > *': { rounded: 'hero' },
+        })}
+      >
+        <Cover {...art} />
+      </div>
+      <div
+        className={css({
+          display: 'grid',
+          flex: '1',
+          gridTemplateColumns: '[minmax(0, 1fr)]',
+          gap: '4',
+          minW: '[0]',
+        })}
+      >
+        <Name key={id} playlist={playlist} renaming={renaming} />
+        <div
+          className={css({
+            display: 'flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '4',
+          })}
+        >
+          <button
+            type='button'
+            aria-label='再生'
+            disabled={tracks.length === 0}
+            onClick={onPlay}
+            className={cx(
+              iconButton({ size: 'touch', filled: true }),
+              css({ color: 'onAccent', _disabled: { opacity: 0.4 } }),
+            )}
+          >
+            <Icon name='play' className={css({ fill: 'currentColor' })} />
+          </button>
+          {/* oxlint-disable-next-line jsx-a11y/label-has-associated-control -- Switch.Root renders the control inside the label */}
+          <label
+            className={css({
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '2',
+              cursor: 'pointer',
+              userSelect: 'none',
+            })}
+          >
+            <Switch.Root
+              checked={synced ?? false}
+              disabled={synced === null}
+              onCheckedChange={onSyncChange}
+              className={css({
+                display: 'inline-flex',
+                alignItems: 'center',
+                w: '[36px]',
+                h: '[20px]',
+                p: '[2px]',
+                rounded: 'pill',
+                bg: 'control',
+                cursor: 'pointer',
+                _checked: { bg: 'accent' },
+              })}
+            >
+              <Switch.Thumb
+                className={css({
+                  w: '[16px]',
+                  h: '[16px]',
+                  rounded: 'pill',
+                  bg: 'text',
+                  _checked: { transform: 'translateX(16px)', bg: 'onAccent' },
+                })}
+              />
+            </Switch.Root>
+            スマホに同期する
+          </label>
+          <span className={css({ ml: 'auto' })}>
+            <DeletePlaylist playlist={playlist} onDeleted={onDeleted} />
+          </span>
+        </div>
+      </div>
+    </header>
   );
 }
 
@@ -326,7 +463,7 @@ export function Name({
 
   if (!editing)
     return (
-      <h1 className={css({ textStyle: 'title', minW: '[0]' })}>
+      <h1 className={css({ textStyle: 'display', minW: '[0]' })}>
         <button
           type='button'
           title='クリックして名前を変える'
@@ -355,7 +492,7 @@ export function Name({
       onValueChange={setValue}
       onKeyDown={onKeyDown}
       onBlur={onBlur}
-      className={cx(input(), css({ flex: '1', textStyle: 'section' }))}
+      className={cx(input(), css({ textStyle: 'display', h: 'auto' }))}
     />
   );
 }
