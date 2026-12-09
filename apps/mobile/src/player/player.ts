@@ -1,4 +1,5 @@
 import {
+  clearQueue,
   moveSong,
   nextIndex,
   playNext,
@@ -84,6 +85,8 @@ type Active = Mode & {
   playing: boolean;
   /** The title of a song that was skipped because it cannot be played, until another song or play comes. */
   failed: string | null;
+  /** The queue before it was cleared, which undo brings back, until the queue changes again. */
+  cleared: Order<StoredSong> | null;
 };
 export type PlayerState = (Mode & { status: 'idle' }) | Active;
 
@@ -369,7 +372,9 @@ export function createPlayer(
     // the song may have changed and the event not have arrived yet
     if (opened) follow(opened);
     if (state.status === 'idle') return setState({ ...state, ...mode });
-    const next = { ...state, ...mode, order: change(state.order) };
+    const order = change(state.order);
+    const cleared = order === state.order ? state.cleared : null;
+    const next = { ...state, ...mode, order, cleared };
     setState(next);
     if (opened) fill(opened, next);
   }
@@ -391,6 +396,7 @@ export function createPlayer(
       order: startOrder(queue, index, shuffle),
       playing: true,
       failed: null,
+      cleared: null,
     });
   }
 
@@ -459,6 +465,23 @@ export function createPlayer(
 
     remove(place: number) {
       edit((order) => removeSong(order, place));
+    },
+
+    /** Leaves only the current song, and keeps the queue as it was for undo. */
+    clear() {
+      if (opened) follow(opened);
+      if (state.status === 'idle') return;
+      const before = state.order;
+      edit(clearQueue);
+      if (state.status === 'active' && state.order !== before)
+        setState({ ...state, cleared: before });
+    },
+
+    /** Brings back the queue from before clear, in its order and its own order under shuffle, at the same song. */
+    undo() {
+      if (state.status === 'idle' || state.cleared === null) return;
+      const { cleared } = state;
+      edit(() => cleared);
     },
 
     setShuffle(on: boolean) {

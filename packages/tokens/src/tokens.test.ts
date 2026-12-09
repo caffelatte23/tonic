@@ -38,6 +38,8 @@ for (const name of Object.keys(themes) as ThemeName[]) {
     assert.ok(contrast(t.onAccent, t.accent) >= 4.5, 'onAccent on accent');
     assert.ok(contrast(t.danger, t.bg) >= 4.5, 'danger text on bg');
     assert.ok(contrast(t.onDanger, t.danger) >= 4.5, 'onDanger on danger');
+    assert.ok(contrast(t.bg, t.text) >= 4.5, 'toast text on toast');
+    assert.ok(contrast(t.toastAction, t.text) >= 4.5, 'toast action on toast');
   });
 }
 

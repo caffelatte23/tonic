@@ -49,6 +49,7 @@ export type ColorRole =
   | 'accent'
   | 'onAccent'
   | 'mark'
+  | 'toastAction' // the button on a toast, whose ground is the text color
   | 'focus'
   | 'danger'
   | 'onDanger'; // destructive actions only (delete, disconnect)
@@ -69,6 +70,7 @@ export const themes: Record<ThemeName, Record<ColorRole, string>> = {
     accent: palette.amber[500],
     onAccent: palette.charcoal[950],
     mark: palette.amber[500],
+    toastAction: palette.amber[800],
     focus: palette.sand[100],
     danger: palette.red[400],
     onDanger: palette.charcoal[950],
@@ -87,6 +89,7 @@ export const themes: Record<ThemeName, Record<ColorRole, string>> = {
     accent: palette.gray[950],
     onAccent: palette.gray[0],
     mark: palette.gray[950],
+    toastAction: palette.gray[0],
     focus: palette.gray[950],
     danger: palette.red[700],
     onDanger: palette.gray[0],
