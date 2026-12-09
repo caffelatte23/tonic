@@ -46,16 +46,32 @@ export async function allowLocalNetwork() {
 const v1 = ({ host, port }: { host: string; port: number }) =>
   `http://${host}:${port}/v1`;
 
-// fetch waits as long as the OS does for an address that no longer answers
-async function request(url: string, init: RequestInit = {}, timeoutMs = 5000) {
+async function readResponse<T>(
+  url: string,
+  init: RequestInit,
+  read: (response: Response) => T | Promise<T>,
+  timeoutMs = 5000,
+): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error('PC request timed out'));
+    }, timeoutMs);
+  });
   try {
-    return await fetch(url, { ...init, signal: controller.signal });
+    return await Promise.race([
+      fetch(url, { ...init, signal: controller.signal }).then(read),
+      deadline,
+    ]);
   } finally {
     clearTimeout(timer);
   }
 }
+
+const request = (url: string, init: RequestInit = {}) =>
+  readResponse(url, init, (response) => response);
 
 /** Trades the offer's code for a token and keeps it. Null when the PC refused the code; throws when it could not be reached. */
 export async function pair(offer: PairingOffer): Promise<Pairing | null> {
@@ -134,14 +150,16 @@ const post = (pc: Pairing, path: string, body: unknown) =>
 /** The PC's song list and any explicit removals. */
 export async function syncSnapshot(pc: Pairing): Promise<TrackList> {
   // a large library takes the PC a moment to list
-  const response = await request(
+  return readResponse(
     `${v1(pc)}/tracks`,
     { headers: bearer(pc) },
+    async (response) => {
+      const list = response.ok ? parseTrackList(await response.json()) : null;
+      if (!list) throw new Error(`no song list: ${response.status}`);
+      return list;
+    },
     30_000,
   );
-  const list = response.ok ? parseTrackList(await response.json()) : null;
-  if (!list) throw new Error(`no song list: ${response.status}`);
-  return list;
 }
 
 export const songRequest = (pc: Pairing, id: TrackId) => ({
@@ -150,12 +168,16 @@ export const songRequest = (pc: Pairing, id: TrackId) => ({
 });
 
 export async function downloadCover(pc: Pairing, id: CoverId) {
-  const response = await request(`${v1(pc)}/covers/${id}`, {
-    headers: bearer(pc),
-  });
-  const size = Number(response.headers.get('content-length'));
-  if (!response.ok || !Number.isSafeInteger(size) || size <= 0) return false;
-  return saveCover(id, new Uint8Array(await response.arrayBuffer()), size);
+  const image = await readResponse(
+    `${v1(pc)}/covers/${id}`,
+    { headers: bearer(pc) },
+    async (response) => {
+      const size = Number(response.headers.get('content-length'));
+      if (!response.ok || !Number.isSafeInteger(size) || size <= 0) return null;
+      return { bytes: new Uint8Array(await response.arrayBuffer()), size };
+    },
+  );
+  return image ? saveCover(id, image.bytes, image.size) : false;
 }
 
 export async function reportProgress(pc: Pairing, progress: SyncProgress) {
