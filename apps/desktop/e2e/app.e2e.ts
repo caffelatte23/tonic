@@ -1,7 +1,7 @@
 import { createSocket } from 'node:dgram';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { parsePairingOffer, pcHost, type PairResponse } from '@tonic/core/sync';
@@ -239,6 +239,13 @@ test('a phone pairs through the QR code, and stays paired after a restart', asyn
       );
       return answers[0];
     })
-    .toBe(offer.host);
+    .toBeDefined();
+  // a lookup from this PC itself can arrive on a virtual adapter (WSL, Hyper-V), so the answer is that adapter's
+  // address; a phone on the Wi-Fi gets offer.host. Either way it must be one of this PC's own addresses.
+  const own = Object.values(networkInterfaces())
+    .flat()
+    .map((each) => each?.address);
+  expect(own).toContain(answers[0]);
+  expect(own).toContain(offer.host);
   lookup.destroy();
 });
