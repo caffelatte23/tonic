@@ -249,7 +249,9 @@ export type Bridge = {
   pairedDevices(): Promise<PairedDevice[]>;
   /** Issues a new pairing code; the one shown before stops working. */
   pairingQr(): Promise<PairingQr>;
-  /** Calls `listener` when a phone pairs; returns the unsubscribe. */
+  /** Forgets a paired phone; it must pair again to sync. */
+  unpair(name: string): Promise<void>;
+  /** Calls `listener` when a phone pairs or is unpaired; returns the unsubscribe. */
   onPaired(listener: () => void): () => void;
   /** Calls `listener` when a phone reports its storage; returns the unsubscribe. */
   onStorage(listener: () => void): () => void;

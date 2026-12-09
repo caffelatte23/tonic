@@ -40,7 +40,7 @@ export function Scanner({
         <Text style={[theme.text.body, { color: theme.colors.textSub }]}>
           {permission?.granted === false
             ? 'QRコードを読むにはカメラの許可が必要です。設定から Tonic にカメラを許可してください。'
-            : 'PCの Tonic の 設定 → スマホ に出ているQRコードを写してください。'}
+            : 'PCの Tonic の「スマホ」画面に出ているQRコードを写してください。'}
         </Text>
         <View
           style={{

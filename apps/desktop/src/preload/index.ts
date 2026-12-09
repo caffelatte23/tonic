@@ -70,6 +70,7 @@ contextBridge.exposeInMainWorld('tonic', {
   onQueue: latest<QueueView>('player:queue'),
   pairedDevices: () => ipcRenderer.invoke('sync:devices'),
   pairingQr: () => ipcRenderer.invoke('sync:offer'),
+  unpair: (name) => ipcRenderer.invoke('sync:unpair', name),
   onPaired(listener) {
     const handler = () => listener();
     ipcRenderer.on('sync:paired', handler);

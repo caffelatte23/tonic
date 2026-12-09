@@ -71,6 +71,20 @@ describe('pairing code', () => {
     expect(pairing.authenticate(fresh)).toBe(true);
   });
 
+  test('an unpaired phone is forgotten, across a reload, until it pairs again', () => {
+    const file = tempFile();
+    const pairing = openPairing(file);
+    const a = pairing.redeem(pairing.issueCode().code, 'A')!;
+    const b = pairing.redeem(pairing.issueCode().code, 'B')!;
+    pairing.unpair('A');
+    expect(pairing.authenticate(a)).toBe(false);
+    expect(pairing.authenticate(b)).toBe(true);
+    expect(names(openPairing(file))).toEqual(['B']);
+    const again = pairing.redeem(pairing.issueCode().code, 'A')!;
+    expect(pairing.authenticate(again)).toBe(true);
+    expect(names(pairing)).toEqual(['B', 'A']);
+  });
+
   test('a new code replaces the one before it', () => {
     const pairing = openPairing(tempFile());
     const first = pairing.issueCode().code;

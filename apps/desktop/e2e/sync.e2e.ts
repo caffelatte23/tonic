@@ -90,6 +90,8 @@ const album = (page: Page, name: string) =>
   page
     .getByRole('list', { name: '同期する内容' })
     .getByRole('checkbox', { name: new RegExp(`^${name}(?![0-9])`) });
+const qr = (page: Page) =>
+  page.getByRole('img', { name: 'ペアリング用のQRコード' });
 const status = (page: Page) => page.getByRole('main').locator('output');
 
 /** The folder button picks `music`; resolves once its 30 songs are in. */
@@ -137,6 +139,7 @@ async function pairPhone(page: Page) {
         songBytes,
       } satisfies Partial<PhoneStorage>),
     progress: (progress: SyncProgress) => post('progress', progress),
+    status: async () => (await get('tracks')).status,
   };
 }
 
@@ -211,6 +214,7 @@ test('in a 5,075-song library with 507 albums and three smart playlists chosen, 
   );
 
   const page = await launch(dir);
+  await pairPhone(page);
   await openSync(page);
   await album(page, 'Album 0').waitFor();
   await expect
@@ -277,7 +281,9 @@ test('two albums and a playlist that overlaps one count each song once, against 
   );
 
   await openSync(page);
-  await page.getByText('スマホがまだペアリングされていません').waitFor();
+  // nothing to choose until a phone pairs
+  await qr(page).waitFor();
+  const { report, progress } = await pairPhone(page);
   await album(page, 'Album 1').click();
   await album(page, 'Album 2').click();
   await page.getByRole('checkbox', { name: 'ドライブ' }).click();
@@ -294,8 +300,7 @@ test('two albums and a playlist that overlaps one count each song once, against 
   expect(await status(page).textContent()).toMatch(/^選んだ曲 21 曲・/);
   await shoot(page, 'pr11-sync-chosen.png');
 
-  // a phone pairs, then reports its storage
-  const { report, progress } = await pairPhone(page);
+  // the paired phone has not reported its storage yet
   await page.getByText('スマホの空き容量はまだ届いていません').waitFor();
 
   const free = sum * 4;
@@ -397,8 +402,9 @@ test('two albums and a playlist that overlaps one count each song once, against 
 test('unchecking an album sends removals, and checking it again withdraws them', async () => {
   const page = await launch(join(work, 'removals'));
   await addMusic(page);
-  await openSync(page);
+  // paired before 「スマホ」 opens, whose own code would replace this one
   const phone = await pairPhone(page);
+  await openSync(page);
   const first = album(page, 'Album 1');
   await first.click();
   await expect.poll(async () => (await phone.tracks()).length).toBe(10);
@@ -428,8 +434,9 @@ test('the songs of a deleted playlist stay on the phone until they are unchecked
       tracks.slice(0, 3).map(({ id }) => id),
     );
   });
-  await openSync(page);
+  // paired before 「スマホ」 opens, whose own code would replace this one
   const phone = await pairPhone(page);
+  await openSync(page);
   await page.getByRole('checkbox', { name: 'ドライブ' }).click();
   await expect.poll(async () => (await phone.tracks()).length).toBe(3);
   const ids = (await phone.tracks()).map(({ id }) => id);
@@ -459,8 +466,9 @@ test('the songs of a deleted playlist stay on the phone until they are unchecked
 test('a chosen album stays on the phone when its name is edited', async () => {
   const page = await launch(join(work, 'renamed'));
   await addMusic(page);
-  await openSync(page);
+  // paired before 「スマホ」 opens, whose own code would replace this one
   const phone = await pairPhone(page);
+  await openSync(page);
   await album(page, 'Album 1').click();
   await expect.poll(async () => (await phone.tracks()).length).toBe(10);
   const ids = (await phone.tracks()).map(({ id }) => id);
@@ -488,8 +496,9 @@ test('a phone lists and downloads every chosen song, and after a tag edit only t
     createHash('sha256').update(data).digest('hex');
   const page = await launch(join(work, 'phone'));
   await addMusic(page);
-  await openSync(page);
+  // paired before 「スマホ」 opens, whose own code would replace this one
   const phone = await pairPhone(page);
+  await openSync(page);
   expect(await phone.tracks()).toEqual([]);
   await album(page, 'Album 1').click();
   await album(page, 'Album 2').click();
@@ -550,4 +559,73 @@ test('a phone lists and downloads every chosen song, and after a tag edit only t
     [edited.id, '新しい題'],
   ]);
   expect(sha256(await phone.file(edited.id))).toBe(changed[0]!.hash);
+}, 90_000);
+
+test('unpairing in 設定 and pairing again leaves the sync choice as it was, and the new phone keeps every song', async () => {
+  const userData = join(work, 'repair');
+  const page = await launch(userData);
+  await addMusic(page);
+  await openSync(page);
+  await qr(page).waitFor();
+  await page.getByText('未接続', { exact: true }).first().waitFor();
+  const first = await pairPhone(page);
+  await album(page, 'Album 1').click();
+  await expect.poll(async () => (await first.tracks()).length).toBe(10);
+  const ids = (await first.tracks()).map(({ id }) => id);
+  await nav(page).getByRole('button', { name: '曲', exact: true }).click();
+  const file = join(userData, 'sync-selection.json');
+  await expect.poll(() => existsSync(file)).toBe(true);
+  const saved = readFileSync(file);
+
+  await nav(page).getByRole('button', { name: '設定' }).click();
+  await page.getByText('ペアリング済み：e2e phone').waitFor();
+  await shoot(page, 'd-06c-settings-paired.png');
+  await page.getByRole('button', { name: 'ペアリングを解除' }).click();
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: '解除', exact: true })
+    .click();
+  await page
+    .getByText('ペアリングしているスマホはありません', { exact: false })
+    .waitFor();
+  expect(await first.status()).toBe(401);
+
+  await openSync(page);
+  await qr(page).waitFor();
+  if (screenshotDir) {
+    const resize = (width: number, height: number) =>
+      app!.evaluate(
+        ({ BrowserWindow }, [w, h]) => {
+          BrowserWindow.getAllWindows()[0]!.setContentSize(w!, h!);
+        },
+        [width, height],
+      );
+    const setTheme = async (theme: string) => {
+      await nav(page).getByRole('button', { name: '設定' }).click();
+      await page.getByText(theme, { exact: true }).click();
+      await openSync(page);
+      await qr(page).waitFor();
+    };
+    await resize(1440, 900);
+    await setTheme('ダーク');
+    await shoot(page, 'd-06c-dark-1440x900.png');
+    await resize(800, 640);
+    await shoot(page, 'd-06c-dark-800x640.png');
+    await resize(1440, 900);
+    await setTheme('ライト');
+    await shoot(page, 'd-06c-mono-1440x900.png');
+    await setTheme('端末に合わせる');
+  }
+
+  const second = await pairPhone(page);
+  expect(await album(page, 'Album 1').getAttribute('aria-checked')).toBe(
+    'true',
+  );
+  const { tracks, removed } = await second.snapshot();
+  expect(tracks.map(({ id }) => id).toSorted()).toEqual(ids.toSorted());
+  expect(removed?.filter(({ id }) => ids.includes(id)) ?? []).toEqual([]);
+  await nav(page).getByRole('button', { name: '曲', exact: true }).click();
+  // a round trip after any write the screens could have sent
+  await page.evaluate(() => window.tonic.syncSelection());
+  expect(readFileSync(file)).toEqual(saved);
 }, 90_000);

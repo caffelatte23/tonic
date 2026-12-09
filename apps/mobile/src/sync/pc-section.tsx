@@ -104,9 +104,7 @@ function LinkStatus({
         <>
           {link.status === 'failed'
             ? note(link.message, colors.danger)
-            : note(
-                'PCの Tonic の 設定 → スマホ に出るQRコードを読み取ります。',
-              )}
+            : note('PCの Tonic の「スマホ」画面に出るQRコードを読み取ります。')}
           <Button label='PCとペアリング' onPress={onScan} />
         </>
       );
