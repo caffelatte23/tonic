@@ -2,6 +2,7 @@ import {
   bytes,
   selectedTracks,
   totalBytes,
+  withPlaylist,
   type PlaylistId,
   type SyncSelection,
   type TrackId,
@@ -97,8 +98,7 @@ export function Sync({ library }: { library: LibraryView }) {
         change({ ...selection, tracks: on ? kept : undefined });
       } else if (value.startsWith('p:')) {
         const id = Number(value.slice(2)) as PlaylistId;
-        const rest = selection.playlists.filter((p) => p !== id);
-        change({ ...selection, playlists: on ? [...rest, id] : rest });
+        change(withPlaylist(selection, id, on));
       } else {
         const key = value.slice(2);
         const rest = selection.albums.filter((k) => k !== key);
