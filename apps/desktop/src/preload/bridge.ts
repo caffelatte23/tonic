@@ -2,6 +2,7 @@ import * as v from 'valibot';
 
 import type {
   AudioFormat,
+  CoverArt,
   PlaylistId,
   Repeat,
   SmartQuery,
@@ -22,9 +23,12 @@ export type TrackRow = Pick<
   | 'discNo'
   | 'genre'
   | 'durationMs'
+  | 'sampleRate'
+  | 'bitDepth'
 > & {
   id: TrackId;
   format: AudioFormat;
+  cover: CoverArt | null;
   /** The music folder the file is in, as the user added it. */
   root: string;
   /** The file's folder relative to `root`, `/`-separated; `''` for the root itself. */

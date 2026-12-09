@@ -8,9 +8,9 @@ import type {
 } from './model.ts';
 
 export type ScanPlan = {
-  /** New paths, and known paths whose size or mtime changed: their tags must be read. */
+  /** New paths, changed files, and tracks marked for a metadata reread. */
   toRead: ScannedFile[];
-  /** New paths whose size matches a vanished hashed track: hash them now, they may be that track moved. */
+  /** New paths that might be a move, and metadata rereads of unchanged files. */
   toHash: Set<string>;
   /** Known tracks whose path is gone. */
   missing: IndexedTrack[];
@@ -18,7 +18,7 @@ export type ScanPlan = {
 
 /**
  * Compares what the DB holds for the walked folders with what the walk found.
- * A file with the same path, size and mtime is not read again.
+ * A file with the same path, size and mtime is only read again if a migration marked it.
  */
 export function planScan(
   indexed: IndexedTrack[],
@@ -28,7 +28,12 @@ export function planScan(
   const found = new Set(scanned.map((file) => file.relPath));
   const toRead = scanned.filter((file) => {
     const known = byPath.get(file.relPath);
-    return !known || known.size !== file.size || known.mtimeMs !== file.mtimeMs;
+    return (
+      !known ||
+      known.needsMetadataRead ||
+      known.size !== file.size ||
+      known.mtimeMs !== file.mtimeMs
+    );
   });
   const missing = indexed.filter((track) => !found.has(track.relPath));
   const movableSizes = new Set(
@@ -36,9 +41,14 @@ export function planScan(
   );
   const toHash = new Set(
     toRead
-      .filter(
-        (file) => !byPath.has(file.relPath) && movableSizes.has(file.size),
-      )
+      .filter((file) => {
+        const known = byPath.get(file.relPath);
+        return known
+          ? known.needsMetadataRead &&
+              known.size === file.size &&
+              known.mtimeMs === file.mtimeMs
+          : movableSizes.has(file.size);
+      })
       .map((file) => file.relPath),
   );
   return { toRead, toHash, missing };
@@ -69,11 +79,10 @@ export function resolveScan(
       changes.push({ type: 'add', file });
       continue;
     }
-    const { relPath, size, mtimeMs } = file;
     changes.push({
       type: 'move',
       id: movedId,
-      file: { relPath, size, mtimeMs },
+      file,
     });
   }
   const moved = new Set(

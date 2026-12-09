@@ -1,9 +1,10 @@
-import { clock, nextRepeat, repeatLabel } from '@tonic/core';
+import { audioFormatLabel, clock, nextRepeat, repeatLabel } from '@tonic/core';
 import { useCallback, useEffect, useState } from 'react';
 
 import { css, cx } from '../../styled-system/css';
 import { iconButton } from '../../styled-system/recipes';
 import { Slider } from '../ui/slider.ts';
+import { Cover } from './Cover.tsx';
 import { Icon } from './icons.tsx';
 import { useQueue } from './useQueue.ts';
 
@@ -133,30 +134,39 @@ export function PlayerBar({
           </p>
         ) : (
           track && (
-            <>
-              <p
-                className={css({
-                  fontSize: '14',
-                  fontWeight: 'semibold',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                })}
-              >
-                {track.title}
-              </p>
-              <p
-                className={css({
-                  textStyle: 'caption',
-                  color: 'textSub',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                })}
-              >
-                {track.artist}
-              </p>
-            </>
+            <div
+              className={css({
+                display: 'flex',
+                alignItems: 'center',
+                gap: '3',
+              })}
+            >
+              <Cover track={track} className={css({ w: 'playerCoverPc' })} />
+              <div className={css({ minW: '[0]' })}>
+                <p
+                  className={css({
+                    fontSize: '14',
+                    fontWeight: 'semibold',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  })}
+                >
+                  {track.title}
+                </p>
+                <p
+                  className={css({
+                    textStyle: 'caption',
+                    color: 'textSub',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  })}
+                >
+                  {track.artist}
+                </p>
+              </div>
+            </div>
           )
         )}
       </div>
@@ -280,7 +290,11 @@ export function PlayerBar({
           gap: '2',
         })}
       >
-        {track && <span className={data}>{track.format.toUpperCase()}</span>}
+        {track && (
+          <span className={cx(data, css({ whiteSpace: 'nowrap' }))}>
+            {audioFormatLabel(track)}
+          </span>
+        )}
         <button
           type='button'
           aria-label='キュー'

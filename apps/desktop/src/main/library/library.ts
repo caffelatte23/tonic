@@ -14,6 +14,7 @@ import {
   syncState,
   tracks,
   type ContentHash,
+  type CoverArt,
   type IndexedTrack,
   type LibraryOp,
   type PlayEvent,
@@ -83,20 +84,33 @@ const isDir = (path: string) => {
   }
 };
 
-const columns = ({ relPath, size, mtimeMs, format, hash, tags }: ReadFile) => ({
-  relPath,
-  size,
-  mtimeMs,
-  format,
-  hash,
-  ...tags,
+const artworkColumns = ({ cover, tags }: ReadFile) => ({
+  coverId: cover?.id ?? null,
+  coverColor: cover?.color ?? null,
+  sampleRate: tags.sampleRate,
+  bitDepth: tags.bitDepth,
+  needsMetadataRead: false,
+});
+
+const columns = (file: ReadFile) => ({
+  relPath: file.relPath,
+  size: file.size,
+  mtimeMs: file.mtimeMs,
+  format: file.format,
+  hash: file.hash,
+  ...file.tags,
+  ...artworkColumns(file),
 });
 
 /**
  * The library DB. The only module that writes to it. Every change, from the first scan, the watcher or the
  * catch-up at startup, goes through `reconcile`: walk, plan, read, resolve, apply in one transaction.
  */
-export function openLibrary(file: string, onChange: () => void) {
+export function openLibrary(
+  file: string,
+  onChange: () => void,
+  rememberCover?: (data: Uint8Array) => Promise<CoverArt | null>,
+) {
   const sqlite = new Database(file);
   sqlite.pragma('journal_mode = WAL');
   sqlite.pragma('foreign_keys = ON');
@@ -197,13 +211,30 @@ export function openLibrary(file: string, onChange: () => void) {
               })
               .run();
             break;
-          case 'update':
-            // the old hash no longer describes the file; seq advances when the new one lands
-            db.update(tracks).set(columns(op.file)).where(where).run();
+          case 'update': {
+            // A metadata reread is immediately syncable. Keep its seq if the bytes didn't change.
+            const hash = op.file.hash;
+            const current = hash
+              ? db.select({ hash: tracks.hash }).from(tracks).where(where).get()
+              : undefined;
+            db.update(tracks)
+              .set({
+                ...columns(op.file),
+                seq: hash && hash !== current?.hash ? nextSeq() : undefined,
+              })
+              .where(where)
+              .run();
             break;
+          }
           case 'move':
             db.update(tracks)
-              .set({ ...op.file, seq: nextSeq() })
+              .set({
+                relPath: op.file.relPath,
+                size: op.file.size,
+                mtimeMs: op.file.mtimeMs,
+                ...artworkColumns(op.file),
+                seq: nextSeq(),
+              })
               .where(where)
               .run();
             break;
@@ -293,6 +324,7 @@ export function openLibrary(file: string, onChange: () => void) {
         size: tracks.size,
         mtimeMs: tracks.mtimeMs,
         hash: tracks.hash,
+        needsMetadataRead: tracks.needsMetadataRead,
       })
       .from(tracks)
       .where(and(eq(tracks.rootId, root.id), isNull(tracks.removedAt)))
@@ -302,16 +334,20 @@ export function openLibrary(file: string, onChange: () => void) {
           isUnder(track.relPath, dirs) && !isUnder(track.relPath, skipped),
       );
     const plan = planScan(indexed, files);
+    const knownPaths = new Set(indexed.map(({ relPath }) => relPath));
     const read: ReadFile[] = [];
     for (const scanned of plan.toRead) {
+      if (closed) return;
       // oxlint-disable-next-line react-doctor/async-await-in-loop -- reading in parallel only adds seeks on a hard disk
-      const file = await readTags(root.path, scanned);
+      const file = await readTags(root.path, scanned, rememberCover);
       if (!file) continue;
       if (plan.toHash.has(file.relPath)) {
         // oxlint-disable-next-line react-doctor/async-await-in-loop -- same disk as above
         const hashed = await hasher.hash(join(root.path, file.relPath));
         if (hashed?.size === file.size && hashed.mtimeMs === file.mtimeMs)
           file.hash = hashed.hash;
+        // Leave a failed verification pending so it can't hide an existing song from sync.
+        else if (knownPaths.has(file.relPath)) continue;
       }
       read.push(file);
     }
@@ -548,6 +584,10 @@ export function openLibrary(file: string, onChange: () => void) {
             discNo: tracks.discNo,
             genre: tracks.genre,
             durationMs: tracks.durationMs,
+            sampleRate: tracks.sampleRate,
+            bitDepth: tracks.bitDepth,
+            coverId: tracks.coverId,
+            coverColor: tracks.coverColor,
             format: tracks.format,
             root: roots.path,
             relPath: tracks.relPath,
@@ -562,8 +602,10 @@ export function openLibrary(file: string, onChange: () => void) {
           .where(isNull(tracks.removedAt))
           .all()
           // unordered: each browse view sorts its own way in the renderer
-          .map(({ relPath, ...track }) => ({
+          .map(({ relPath, coverId, coverColor, ...track }) => ({
             ...track,
+            cover:
+              coverId && coverColor ? { id: coverId, color: coverColor } : null,
             folder: relPath.slice(0, Math.max(0, relPath.lastIndexOf('/'))),
           })),
       };

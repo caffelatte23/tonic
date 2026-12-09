@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
 import { formatOf } from './model.ts';
-import { albumKey, toTrackTags } from './tags.ts';
+import { albumKey, audioFormatLabel, toTrackTags } from './tags.ts';
 
 describe('toTrackTags', () => {
   test('copies the tags a song shows', () => {
@@ -18,7 +18,7 @@ describe('toTrackTags', () => {
             year: 2019,
             genres: ['Jazz', 'Pop'],
           },
-          format: { duration: 201.4567 },
+          format: { duration: 201.4567, sampleRate: 96000, bitsPerSample: 24 },
         },
         'Ann/Songs/03 Blue.flac',
       ),
@@ -32,6 +32,8 @@ describe('toTrackTags', () => {
       year: 2019,
       genre: 'Jazz',
       durationMs: 201_457,
+      sampleRate: 96000,
+      bitDepth: 24,
     });
   });
 
@@ -48,6 +50,8 @@ describe('toTrackTags', () => {
       year: null,
       genre: null,
       durationMs: 0,
+      sampleRate: null,
+      bitDepth: null,
     });
   });
 
@@ -66,6 +70,18 @@ describe('toTrackTags', () => {
       year: null,
     });
   });
+});
+
+test('the format label keeps fractional kHz and omits unknown values', () => {
+  expect(
+    audioFormatLabel({ format: 'flac', sampleRate: 96000, bitDepth: 24 }),
+  ).toBe('FLAC 24/96');
+  expect(
+    audioFormatLabel({ format: 'flac', sampleRate: 44100, bitDepth: 16 }),
+  ).toBe('FLAC 16/44.1');
+  expect(
+    audioFormatLabel({ format: 'mp3', sampleRate: null, bitDepth: null }),
+  ).toBe('MP3');
 });
 
 describe('albumKey', () => {

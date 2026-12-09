@@ -10,6 +10,7 @@ import {
 
 import { css, cx } from '../../styled-system/css';
 import { iconButton } from '../../styled-system/recipes';
+import { Cover } from './Cover.tsx';
 import { Icon } from './icons.tsx';
 import { useQueue } from './useQueue.ts';
 import { WindowedList } from './WindowedList.tsx';
@@ -149,16 +150,26 @@ export function QueuePanel({ tracks }: { tracks: TrackRow[] }) {
               ⠿
             </button>
           )}
-          <div className={css({ minW: '[0]' })}>
-            <p className={ellipsis}>{track?.title ?? '（見つからない曲）'}</p>
-            <p
-              className={cx(
-                ellipsis,
-                css({ color: 'textSub', textStyle: 'caption' }),
-              )}
-            >
-              {track?.artist}
-            </p>
+          <div
+            className={css({
+              display: 'flex',
+              alignItems: 'center',
+              minW: '[0]',
+              gap: '2',
+            })}
+          >
+            {track && <Cover track={track} className={css({ w: 'thumbPc' })} />}
+            <div className={css({ minW: '[0]' })}>
+              <p className={ellipsis}>{track?.title ?? '（見つからない曲）'}</p>
+              <p
+                className={cx(
+                  ellipsis,
+                  css({ color: 'textSub', textStyle: 'caption' }),
+                )}
+              >
+                {track?.artist}
+              </p>
+            </div>
           </div>
           {!current && (
             <button

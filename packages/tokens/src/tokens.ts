@@ -169,11 +169,35 @@ export const sizes = {
   rowPhone: 60,
   thumb: 44,
   thumbPc: 36,
+  playerCoverPc: 56,
   playPc: 40,
   sliderControl: 20,
   sliderRail: 2,
   sliderThumb: 10,
   volumePc: 96,
+} as const;
+
+export const coverDesign = {
+  figureSize: '56%',
+  figureRadius: {
+    circle: '50%',
+    rounded: '7%',
+    arch: '50% 50% 7% 7%',
+    square: '0',
+    leaf: '50% 0 50% 0',
+  },
+  palette: [
+    { background: '#1d5555', foreground: '#f4a258' },
+    { background: '#292e45', foreground: '#94a4fc' },
+    { background: '#532d37', foreground: '#ffce67' },
+    { background: '#e3d9c5', foreground: '#be3524' },
+    { background: '#3b3833', foreground: '#e7e5df' },
+    { background: '#26472c', foreground: '#b1e1a1' },
+    { background: '#402717', foreground: '#ffb606' },
+    { background: '#192338', foreground: '#5cadE8' },
+    { background: '#634865', foreground: '#efceef' },
+    { background: '#d4e1da', foreground: '#376858' },
+  ],
 } as const;
 
 export const icon = { stroke: 1.6, inline: 16, header: 20, tab: 22 } as const;

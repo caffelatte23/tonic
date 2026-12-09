@@ -25,10 +25,12 @@ import {
   nativeTheme,
   powerMonitor,
   powerSaveBlocker,
+  protocol,
 } from 'electron';
 import * as v from 'valibot';
 
 import { coverOf } from '../preload/bridge.ts';
+import { openCovers } from './library/covers.ts';
 import { openLibrary, parsePlaylistName } from './library/library.ts';
 import { parseTagEdit } from './library/write.ts';
 import { createPlayer } from './player/player.ts';
@@ -55,6 +57,9 @@ const themeSource = {
 } as const satisfies Record<ThemePreference, typeof nativeTheme.themeSource>;
 
 app.on('window-all-closed', () => app.quit());
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'tonic-cover', privileges: { secure: true } },
+]);
 
 // no top-level await: Electron emits 'ready' only after this module finishes evaluating
 void app.whenReady().then(() => {
@@ -73,12 +78,24 @@ void app.whenReady().then(() => {
     nativeTheme.themeSource = themeSource[pref];
   });
 
-  const library = openLibrary(join(app.getPath('userData'), 'library.db'), () =>
-    BrowserWindow.getAllWindows().forEach((w) =>
-      w.webContents.send('library:changed'),
-    ),
+  const covers = openCovers(join(app.getPath('userData'), 'covers'));
+  protocol.handle('tonic-cover', covers.serve);
+  const library = openLibrary(
+    join(app.getPath('userData'), 'library.db'),
+    () =>
+      BrowserWindow.getAllWindows().forEach((w) =>
+        w.webContents.send('library:changed'),
+      ),
+    covers.remember,
   );
-  app.on('will-quit', () => void library.close());
+  app.once('before-quit', (event) => {
+    event.preventDefault();
+    covers.close();
+    void library
+      .close()
+      .catch(console.error)
+      .finally(() => app.quit());
+  });
   ipcMain.handle('library:get', () => library.view());
   const playlistId = (id: unknown) =>
     parseOrThrow(v.message(rowId<PlaylistId>(), 'wants a playlist id'), id);

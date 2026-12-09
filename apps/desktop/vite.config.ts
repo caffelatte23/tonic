@@ -21,7 +21,17 @@ export default defineConfig({
         entry: { main: 'src/main/index.ts' },
         vite: { build: { rolldownOptions: { external } } },
       },
-      preload: { input: { preload: 'src/preload/index.ts' } },
+      preload: [
+        { input: { preload: 'src/preload/index.ts' } },
+        {
+          input: { 'cover-image': 'src/preload/cover-image.ts' },
+          vite: {
+            build: {
+              rolldownOptions: { output: { entryFileNames: '[name].cjs' } },
+            },
+          },
+        },
+      ],
     }),
   ],
 });

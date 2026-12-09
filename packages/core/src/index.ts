@@ -9,3 +9,4 @@ export * from './selection.ts';
 export * from './valid.ts';
 export * from './bytes.ts';
 export * from './clock.ts';
+export * from './cover.ts';
