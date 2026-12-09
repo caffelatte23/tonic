@@ -1,4 +1,5 @@
 import { clock, playTime, withPlaylist, type TrackId } from '@tonic/core';
+import { browser } from '@tonic/core/browse';
 import { sizes } from '@tonic/tokens';
 import {
   useCallback,
@@ -23,7 +24,8 @@ import { Input } from '../ui/input.ts';
 import { Switch } from '../ui/switch.ts';
 import { Cover } from './Cover.tsx';
 import { Icon } from './icons.tsx';
-import { artistCovers } from './views.ts';
+import { added, moved, removed } from './playlistEdit.ts';
+import { artistCovers, views } from './views.ts';
 import { WindowedList } from './WindowedList.tsx';
 
 type Entry = { id: TrackId; index: number };
@@ -35,16 +37,10 @@ const ellipsis = css({
 });
 const sub = css({ color: 'textSub' });
 
-/** `list` with the entry at `from` moved to `to`. */
-const moved = (list: readonly TrackId[], from: number, to: number) => {
-  const next = [...list];
-  next.splice(to, 0, ...next.splice(from, 1));
-  return next;
-};
-
 /**
- * One playlist: its name (click to rename), the songs in order, play and delete. Drag a row, or Alt+↑/↓ on it,
- * to move it; × or Delete takes it out; double-click or Enter plays from it.
+ * One playlist: its name (click to rename), the songs in order, play and delete. Drag a row by its grip, or
+ * Alt+↑/↓ on it, to move it; × or Delete takes it out; double-click or Enter plays from it. The panel on the
+ * right finds songs to add.
  */
 export function Playlist({
   playlist,
@@ -117,7 +113,11 @@ export function Playlist({
     [play],
   );
   const remove = useCallback(
-    (index: number) => save(trackIds.toSpliced(index, 1)),
+    (index: number) => save(removed(trackIds, index)),
+    [save, trackIds],
+  );
+  const add = useCallback(
+    (trackId: TrackId) => save(added(trackIds, trackId)),
     [save, trackIds],
   );
   const removeRow = useCallback(
@@ -193,28 +193,38 @@ export function Playlist({
           onDragEnd={onDragEnd}
           className={css({
             display: 'grid',
-            gridTemplateColumns:
-              '[2.5rem minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 4rem auto]',
+            gridTemplateColumns: '[auto auto minmax(0, 1fr) 4rem auto]',
             alignItems: 'center',
-            gap: '4',
+            gap: '3',
             h: 'rowPc',
             px: '3',
             borderBottomWidth: '1px',
             borderColor: 'line',
-            cursor: 'grab',
             userSelect: 'none',
             _hover: { bg: 'surface' },
             '&[aria-current=true]': { color: 'mark' },
             '&[data-dragging=true]': { opacity: 0.4 },
           })}
         >
-          <span className={css({ textStyle: 'data', color: 'textSub' })}>
-            {index + 1}
+          <span
+            aria-hidden='true'
+            className={css({ color: 'textSub', cursor: 'grab', px: '1' })}
+          >
+            <Icon name='grip' size='inline' />
           </span>
-          <span className={ellipsis}>{title}</span>
-          <span className={cx(ellipsis, sub)}>{track?.artist}</span>
-          <span className={cx(ellipsis, sub)}>{track?.album}</span>
-          <span className={css({ textStyle: 'data', color: 'textSub' })}>
+          {track ? (
+            <Cover track={track} className={css({ w: 'thumbPc' })} />
+          ) : (
+            <span className={css({ w: 'thumbPc' })} />
+          )}
+          <TwoLines title={title} artist={track?.artist} />
+          <span
+            className={css({
+              textStyle: 'data',
+              color: 'textSub',
+              textAlign: 'right',
+            })}
+          >
             {track && clock(track.durationMs)}
           </span>
           <button
@@ -264,20 +274,181 @@ export function Playlist({
       <output className={cx(sub, css({ textStyle: 'label', mb: '4' }))}>
         {trackIds.length} 曲 · {playTime(durationMs)}
       </output>
-      {trackIds.length === 0 ? (
-        <p className={sub}>
-          まだ曲がありません。曲を右クリックして「プレイリストに追加」から足せます
-        </p>
-      ) : (
-        <WindowedList
-          as='ul'
-          items={entries}
-          rowHeight={sizes.rowPc}
-          row={row}
-          label={playlist.name}
-        />
-      )}
+      <div
+        className={css({
+          flex: '1',
+          minH: '[0]',
+          display: 'grid',
+          gridTemplateColumns: '[minmax(0, 1fr) 20rem]',
+          gridTemplateRows: '[minmax(0, 1fr)]',
+          gap: '8',
+          // a narrow window puts the panel under the songs
+          '@media (max-width: 1100px)': {
+            gridTemplateColumns: '[minmax(0, 1fr)]',
+            gridTemplateRows: '[minmax(0, 1fr) auto]',
+            gap: '4',
+          },
+        })}
+      >
+        <div
+          className={css({
+            minH: '[0]',
+            display: 'flex',
+            flexDirection: 'column',
+          })}
+        >
+          {trackIds.length === 0 ? (
+            <p className={sub}>
+              まだ曲がありません。「曲を追加」から探して足せます
+            </p>
+          ) : (
+            <>
+              <WindowedList
+                as='ul'
+                items={entries}
+                rowHeight={sizes.rowPc}
+                row={row}
+                label={playlist.name}
+              />
+              <p className={cx(sub, css({ textStyle: 'caption', mt: '3' }))}>
+                左のつまみをドラッグして、順番を変えられます。キーボードでは
+                Alt+↑ / Alt+↓ で動かせます。
+              </p>
+            </>
+          )}
+        </div>
+        <AddSongs tracks={tracks} trackIds={trackIds} onAdd={add} />
+      </div>
     </section>
+  );
+}
+
+/** A song's title over its artist, both cut short with an ellipsis. */
+function TwoLines({
+  title,
+  artist,
+}: {
+  title: string;
+  artist?: string | null;
+}) {
+  return (
+    <span className={css({ minW: '[0]' })}>
+      <span className={cx(ellipsis, css({ display: 'block' }))}>{title}</span>
+      <span
+        className={cx(
+          ellipsis,
+          sub,
+          css({ display: 'block', textStyle: 'caption' }),
+        )}
+      >
+        {artist}
+      </span>
+    </span>
+  );
+}
+
+/** Finds songs not yet in the playlist and adds one with +. */
+function AddSongs({
+  tracks,
+  trackIds,
+  onAdd,
+}: {
+  tracks: TrackRow[];
+  trackIds: readonly TrackId[];
+  onAdd: (trackId: TrackId) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const find = useMemo(() => browser(views, tracks), [tracks]);
+  const found = useMemo(() => {
+    if (!query.trim()) return [];
+    const inList = new Set(trackIds);
+    // shortcut: shows the first 50 matches; window the list if more are ever wanted
+    return (find('songs', query)[0]?.tracks ?? [])
+      .filter((track) => !inList.has(track.id))
+      .slice(0, 50);
+  }, [find, query, trackIds]);
+  const search = useRef<HTMLInputElement>(null);
+  const addRow = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      onAdd(Number(event.currentTarget.value) as TrackId);
+      // the added song leaves the results and its button with it: keep the focus in the panel
+      search.current?.focus();
+    },
+    [onAdd],
+  );
+  return (
+    <aside
+      aria-labelledby='add-songs'
+      className={css({
+        alignSelf: 'start',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: '3',
+        minH: '[0]',
+        maxH: 'full',
+        p: '5',
+        borderWidth: '1px',
+        borderColor: 'line',
+        rounded: 'hero',
+      })}
+    >
+      <h2 id='add-songs' className={css({ textStyle: 'section' })}>
+        曲を追加
+      </h2>
+      <Input.Root
+        ref={search}
+        type='search'
+        aria-label='追加する曲を検索'
+        placeholder='曲名・アーティスト・アルバム'
+        value={query}
+        onValueChange={setQuery}
+        className={input()}
+      />
+      {found.length > 0 && (
+        <ul
+          aria-label='見つかった曲'
+          className={css({
+            overflowY: 'auto',
+            minH: '[0]',
+            '@media (max-width: 1100px)': { maxH: '[9rem]' },
+          })}
+        >
+          {found.map((track) => (
+            <li
+              key={track.id}
+              className={css({
+                display: 'grid',
+                gridTemplateColumns: '[auto minmax(0, 1fr) auto]',
+                alignItems: 'center',
+                gap: '3',
+                py: '2',
+              })}
+            >
+              <Cover track={track} className={css({ w: 'thumbPc' })} />
+              <TwoLines title={track.title} artist={track.artist} />
+              <button
+                type='button'
+                value={track.id}
+                aria-label={`${track.title} を追加`}
+                onClick={addRow}
+                className={cx(
+                  iconButton(),
+                  css({ borderWidth: '1px', borderColor: 'line' }),
+                )}
+              >
+                <Icon name='add' size='inline' />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {query.trim() !== '' && found.length === 0 && (
+        <p className={cx(sub, css({ textStyle: 'caption' }))}>見つかりません</p>
+      )}
+      <p className={cx(sub, css({ textStyle: 'caption' }))}>
+        曲の一覧で右クリックして「プレイリストに追加」からも足せます。
+      </p>
+    </aside>
   );
 }
 

@@ -413,6 +413,18 @@ test('the playlist header shows four covers and its sync switch changes only tha
       await setTheme('ライト');
       await open('Header fixture');
       await screenshot('d-05a-mono-1440x900', { width: 1440, height: 900 });
+      const find = page
+        .getByRole('complementary', { name: '曲を追加' })
+        .getByRole('searchbox');
+      await find.fill('Song 1');
+      await screenshot('d-05b-mono-1440x900', { width: 1440, height: 900 });
+      await setTheme('ダーク');
+      await open('Header fixture');
+      await find.fill('Song 1');
+      await screenshot('d-05b-dark-1440x900', { width: 1440, height: 900 });
+      await resize(800, 640);
+      await screenshot('d-05b-dark-800x640', { width: 800, height: 640 });
+      await resize(1440, 900);
       await setTheme('端末に合わせる');
     }
   } finally {
