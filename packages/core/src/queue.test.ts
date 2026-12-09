@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 
 import {
+  clearQueue,
   moveSong,
   nextIndex,
   playNext,
@@ -51,4 +52,21 @@ test('an edit that asks for nothing possible changes nothing', () => {
   expect(moveSong(order, -1, 1)).toBe(order);
   expect(setShuffled(order, false)).toBe(order);
   expect(at(moveSong(order, 0, 4))).toBe('c');
+});
+
+test('clear leaves only the current song, also in the order shuffle off goes back to', () => {
+  const shuffled = startOrder(five, 2, true, random);
+  const cleared = clearQueue(moveSong(shuffled, 0, 3));
+  expect(cleared).toEqual({ list: ['c'], index: 0, unshuffled: ['c'] });
+  expect(setShuffled(cleared, false)).toEqual({
+    list: ['c'],
+    index: 0,
+    unshuffled: null,
+  });
+  expect(clearQueue(startOrder(five, 4, false))).toEqual({
+    list: ['e'],
+    index: 0,
+    unshuffled: null,
+  });
+  expect(clearQueue(cleared)).toBe(cleared);
 });

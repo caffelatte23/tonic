@@ -124,3 +124,15 @@ export function setShuffled<T>(
       }
     : startOrder(list, index, true, random);
 }
+
+/** Only the current song is left, also in the list's own order. The same object if nothing would go. */
+export function clearQueue<T>(order: Order<T>): Order<T> {
+  const { list, index, unshuffled } = order;
+  if (list.length <= 1) return order;
+  const current = list[index]!;
+  return {
+    list: [current],
+    index: 0,
+    unshuffled: unshuffled && [current],
+  };
+}

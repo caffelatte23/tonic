@@ -528,6 +528,51 @@ test('play next puts a song after the current one; with no queue it plays', asyn
   expect(on.heard()).toBe('Song 9');
 });
 
+test('clear leaves only the current song; undo brings back its order and the order before shuffle', async () => {
+  const { player, heard, queued, heardNext, list, settle } = await playing(
+    songs(8),
+    2,
+    [],
+    (before) => before.setShuffle(true),
+  );
+  player.move(5, 1);
+  const order = queued();
+  const state = () => {
+    const now = player.state();
+    if (now.status === 'idle') throw new Error('idle');
+    return now;
+  };
+  const before = state().order;
+  list().tick(20_000);
+  settle();
+
+  player.clear();
+  expect(queued()).toEqual([3]);
+  expect(state().cleared).toBe(before);
+  expect(list().positionMs()).toBe(20_000);
+  player.setRepeat('all');
+  expect(state().cleared).toBe(before);
+
+  player.undo();
+  expect(state().order).toEqual(before);
+  expect(state().cleared).toBeNull();
+  expect(heard()).toBe('Song 3');
+  expect(list().positionMs()).toBe(20_000);
+  expect(heardNext(2)).toEqual(titles(order[1]!, order[2]!));
+  player.setShuffle(false);
+  expect(queued()).toEqual(songs(8).map(({ id }) => +id));
+});
+
+test('anything else that changes the queue after clear ends undo', async () => {
+  const { player } = await playing(songs(5), 0);
+  player.clear();
+  player.playNext(song(9));
+  const state = player.state();
+  expect(state.status === 'active' && state.cleared).toBeNull();
+  player.undo();
+  expect(state.status === 'active' && state.order.list.length).toBe(2);
+});
+
 test('a tap on a song of the queue plays it and leaves the order alone', async () => {
   const { player, heard, queued, heardNext, settle } = await playing(
     songs(30),
