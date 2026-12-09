@@ -1,3 +1,4 @@
+import { themes, type ThemePreference } from '@tonic/tokens';
 import { useCallback, useEffect, useState } from 'react';
 
 import { css } from '../../styled-system/css';
@@ -7,15 +8,21 @@ import { ImportBanner } from './ImportBanner.tsx';
 import { AddFolder } from './Library.tsx';
 
 import type { LibraryView, PairedDevice } from '../preload/bridge.ts';
-import type { ThemePreference } from '@tonic/tokens';
 
-const themeOptions: [ThemePreference, string][] = [
-  ['system', '端末に合わせる'],
-  ['dark', 'ダーク'],
-  ['mono', 'ライト'],
+// each picture is two halves: the left and right colors of what that choice looks like
+const half = (background: string) => ({ background });
+const themeOptions: [ThemePreference, string, ReturnType<typeof half>[]][] = [
+  [
+    'system',
+    'Windowsの設定に合わせる',
+    [half(themes.dark.bg), half(themes.mono.bg)],
+  ],
+  ['dark', 'ダーク', [half(themes.dark.bg), half(themes.dark.surface)]],
+  ['mono', '白黒', [half(themes.mono.bg), half(themes.mono.surface)]],
 ];
 
 const heading = css({ textStyle: 'section', mb: '3' });
+const section = css({ mb: '8' });
 
 export function Settings({
   theme,
@@ -30,74 +37,132 @@ export function Settings({
 }) {
   return (
     <div className={css({ overflowY: 'auto', minH: '[0]' })}>
-      <h1 className={css({ textStyle: 'title', mb: '6' })}>設定</h1>
-      <ImportBanner />
-      <section className={css({ mb: '8' })}>
-        <h2 className={heading}>音楽フォルダ</h2>
-        {library.roots.map((root) => (
-          <p
-            key={root}
-            className={css({ textStyle: 'data', color: 'textSub', mb: '1' })}
+      <div className={css({ maxW: 'settingsPc' })}>
+        <h1 className={css({ textStyle: 'title', mb: '8' })}>設定</h1>
+        <ImportBanner />
+        <section className={section}>
+          <div
+            className={css({
+              display: 'flex',
+              alignItems: 'start',
+              justifyContent: 'space-between',
+              gap: '4',
+              mb: '3',
+            })}
           >
-            {root}
+            <h2 className={css({ textStyle: 'section' })}>音楽フォルダ</h2>
+            <AddFolder onAdded={onAdded} />
+          </div>
+          <p className={css({ color: 'textSub', mb: '3' })}>
+            指定したフォルダを監視し、曲が増えたり変わったりしたら自動で取り込みます。
           </p>
-        ))}
-        <div className={css({ mt: '3' })}>
-          <AddFolder onAdded={onAdded} />
-        </div>
-      </section>
-      <Phones />
-      <section>
-        <h2 id='theme-heading' className={heading}>
-          テーマ
-        </h2>
-        <Radio.Group
-          aria-labelledby='theme-heading'
-          value={theme}
-          onValueChange={onTheme}
-          className={css({
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '3',
-          })}
-        >
-          {themeOptions.map(([value, label]) => (
-            <label
-              key={value}
+          {library.roots.length > 0 && (
+            <ul
               className={css({
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '3',
-                cursor: 'pointer',
+                borderWidth: '1px',
+                borderColor: 'line',
+                rounded: 'control',
               })}
             >
-              <Radio.Root
-                value={value}
+              {library.roots.map((root) => (
+                <li
+                  key={root}
+                  className={css({
+                    textStyle: 'data',
+                    px: '4',
+                    py: '4',
+                    overflowWrap: 'anywhere',
+                    '& + &': { borderTopWidth: '1px', borderColor: 'line' },
+                  })}
+                >
+                  {root}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section className={section}>
+          <h2 id='theme-heading' className={heading}>
+            テーマ
+          </h2>
+          <Radio.Group
+            aria-labelledby='theme-heading'
+            value={theme}
+            onValueChange={onTheme}
+            className={css({
+              display: 'grid',
+              gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+              gap: '3',
+            })}
+          >
+            {themeOptions.map(([value, label, [left, right]]) => (
+              <label
+                key={value}
                 className={css({
-                  display: 'inline-flex',
-                  p: '1',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '3',
+                  p: '3',
                   borderWidth: '1px',
-                  borderColor: 'control',
-                  rounded: 'pill',
+                  borderColor: 'line',
+                  rounded: 'control',
                   cursor: 'pointer',
-                  _checked: { borderColor: 'accent' },
+                  _hover: { bg: 'selected' },
+                  '&:has([data-checked])': { borderColor: 'accent' },
                 })}
               >
-                <Radio.Indicator
-                  keepMounted
+                <span
+                  aria-hidden='true'
                   className={css({
-                    p: '1',
-                    rounded: 'pill',
-                    bg: 'accent',
-                    '[data-unchecked] > &': { visibility: 'hidden' },
+                    display: 'flex',
+                    h: 'themePreviewPc',
+                    borderWidth: '1px',
+                    borderColor: 'line',
+                    rounded: 'control',
+                    overflow: 'hidden',
                   })}
-                />
-              </Radio.Root>
-              {label}
-            </label>
-          ))}
-        </Radio.Group>
-      </section>
+                >
+                  <span className={css({ flex: '1' })} style={left} />
+                  <span className={css({ flex: '1' })} style={right} />
+                </span>
+                <span
+                  className={css({
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '2',
+                  })}
+                >
+                  <Radio.Root
+                    value={value}
+                    className={css({
+                      display: 'inline-flex',
+                      flexShrink: '0',
+                      p: '1',
+                      borderWidth: '1px',
+                      borderColor: 'control',
+                      rounded: 'pill',
+                      cursor: 'pointer',
+                      _checked: { borderColor: 'accent' },
+                    })}
+                  >
+                    <Radio.Indicator
+                      keepMounted
+                      className={css({
+                        p: '1',
+                        rounded: 'pill',
+                        bg: 'accent',
+                        '[data-unchecked] > &': { visibility: 'hidden' },
+                      })}
+                    />
+                  </Radio.Root>
+                  {label}
+                </span>
+              </label>
+            ))}
+          </Radio.Group>
+        </section>
+        <Phones />
+      </div>
     </div>
   );
 }
@@ -112,7 +177,7 @@ function Phones() {
   }, []);
 
   return (
-    <section className={css({ mb: '8' })}>
+    <section className={section}>
       <h2 className={heading}>スマホ</h2>
       {devices.length === 0 && (
         <p className={css({ color: 'textSub' })}>

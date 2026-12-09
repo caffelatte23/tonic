@@ -352,9 +352,9 @@ test('two albums and a playlist that overlaps one count each song once, against 
     await resize([800, 640]);
     await shoot(page, 'd-06b-dark-800x640.png');
     await resize([1440, 900]);
-    await setTheme('ライト');
+    await setTheme('白黒');
     await shoot(page, 'd-06b-mono-1440x900.png');
-    await setTheme('端末に合わせる');
+    await setTheme('Windowsの設定に合わせる');
   }
 
   // the save waits out a short pause: leave the screen and close, then the choice is back
@@ -612,9 +612,9 @@ test('unpairing in 設定 and pairing again leaves the sync choice as it was, an
     await resize(800, 640);
     await shoot(page, 'd-06c-dark-800x640.png');
     await resize(1440, 900);
-    await setTheme('ライト');
+    await setTheme('白黒');
     await shoot(page, 'd-06c-mono-1440x900.png');
-    await setTheme('端末に合わせる');
+    await setTheme('Windowsの設定に合わせる');
   }
 
   const second = await pairPhone(page);
