@@ -24,6 +24,11 @@ export const songs = sqliteTable('songs', {
   year: integer(),
   genre: text(),
   durationMs: integer().notNull(),
+  cover: text({ mode: 'json' }).$type<NonNullable<SyncTrack['cover']>>(),
+  sampleRate: integer(),
+  bitDepth: integer(),
+  playCount: integer(),
+  albumTrackCount: integer(),
   /** The PC the song came from; null on songs saved before this was kept. */
   pcId: text().$type<PcId>(),
 });
@@ -34,6 +39,7 @@ export const playlists = sqliteTable('playlists', {
   name: text().notNull(),
   /** In order, with songs that are not on the phone (yet). */
   trackIds: text({ mode: 'json' }).$type<TrackId[]>().notNull(),
+  smart: integer({ mode: 'boolean' }),
 });
 
 /** Every play and skip on this phone that no PC has confirmed yet. */

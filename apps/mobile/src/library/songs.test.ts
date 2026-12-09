@@ -8,10 +8,17 @@ import {
 import { join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
+import { isCoverId } from '@tonic/core/sync';
 import { Paths } from 'expo-file-system';
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { hasFile, keepOnly } from '@/library/files';
+import {
+  coverIds,
+  hasFile,
+  keepCovers,
+  keepOnly,
+  saveCover,
+} from '@/library/files';
 import {
   allPlaylists,
   allPlays,
@@ -20,6 +27,7 @@ import {
   removeSongs,
   savePlay,
   savePlaylists,
+  saveMetadata,
   saveSong,
   songTotals,
   type StoredPlay,
@@ -28,6 +36,7 @@ import { runSync, type SyncPorts } from '@/sync/run';
 
 import type {
   ContentHash,
+  CoverId,
   DeviceToken,
   Pairing,
   PcId,
@@ -40,7 +49,8 @@ import type {
 } from '@tonic/core/sync';
 
 vi.mock('expo-file-system', async () => {
-  const { existsSync, mkdtempSync, statSync } = await import('node:fs');
+  const { existsSync, mkdtempSync, renameSync, statSync } =
+    await import('node:fs');
   const { tmpdir } = await import('node:os');
   class Directory {
     readonly path: string;
@@ -49,6 +59,9 @@ vi.mock('expo-file-system', async () => {
     }
     get exists() {
       return existsSync(this.path);
+    }
+    create() {
+      mkdirSync(this.path, { recursive: true });
     }
     list() {
       return readdirSync(this.path).map((name) => new File(this, name));
@@ -70,6 +83,12 @@ vi.mock('expo-file-system', async () => {
     }
     delete() {
       rmSync(this.path);
+    }
+    async write(bytes: Uint8Array) {
+      writeFileSync(this.path, bytes);
+    }
+    async move(destination: File) {
+      renameSync(this.path, destination.path);
     }
   }
   return {
@@ -160,8 +179,12 @@ function syncWith(list: TrackList, change: Partial<SyncPorts> = {}) {
       hashPart: unexpectedDownload,
       finishPart: unexpectedDownload,
       keepOnly,
+      coverIds,
+      downloadCover: unexpectedDownload,
+      keepCovers,
       allSongs,
       saveSong,
+      saveMetadata,
       removeSongs,
       savePlaylists,
       allPlays,
@@ -173,6 +196,22 @@ function syncWith(list: TrackList, change: Partial<SyncPorts> = {}) {
   );
 }
 
+const stored = (track: SyncTrack) => ({
+  cover: null,
+  sampleRate: null,
+  bitDepth: null,
+  playCount: null,
+  albumTrackCount: null,
+  ...track,
+  pcId,
+});
+
+function fixtureCover(char: string): CoverId {
+  const id = char.repeat(64);
+  if (!isCoverId(id)) throw new Error('invalid fixture ID');
+  return id;
+}
+
 test('a song reads back as the PC listed it, and a new version replaces the old one', async () => {
   expect(await allSongs()).toEqual([]);
   expect(await songTotals()).toEqual({ count: 0, bytes: 0 });
@@ -181,13 +220,13 @@ test('a song reads back as the PC listed it, and a new version replaces the old 
   await saveSong(song(7, 'a', 3_000_000_000), pcId);
   await saveSong({ ...song(1, 'b', 250), album: null }, pcId);
   expect(await allSongs()).toEqual([
-    { ...song(1, 'b', 250), album: null, pcId },
-    { ...song(7, 'a', 3_000_000_000), pcId },
+    stored({ ...song(1, 'b', 250), album: null }),
+    stored(song(7, 'a', 3_000_000_000)),
   ]);
   expect(await songTotals()).toEqual({ count: 2, bytes: 3_000_000_250 });
   await removeSongs([1 as TrackId]);
   await removeSongs([1 as TrackId]);
-  expect(await allSongs()).toEqual([{ ...song(7, 'a', 3_000_000_000), pcId }]);
+  expect(await allSongs()).toEqual([stored(song(7, 'a', 3_000_000_000))]);
   expect(await songTotals()).toEqual({ count: 1, bytes: 3_000_000_000 });
 });
 
@@ -211,7 +250,7 @@ test('removes 500 songs from SQLite and their files in under ten seconds on the 
   const result = await syncWith({ tracks: [], removed });
   const elapsed = performance.now() - start;
   expect(result).toMatchObject({ status: 'done', total: 0, failed: 0 });
-  expect(await allSongs()).toEqual([{ ...selected, pcId }]);
+  expect(await allSongs()).toEqual([stored(selected)]);
   expect(readdirSync(directory)).toEqual([name(selected)]);
   expect(elapsed).toBeLessThan(10_000);
   console.info(
@@ -228,6 +267,7 @@ describe('playlists', () => {
     id: id as PlaylistId,
     name,
     trackIds: trackIds as TrackId[],
+    smart: null,
   });
   // song 99 is not on the phone
   const before = [
@@ -250,9 +290,7 @@ describe('playlists', () => {
         await syncWith({ tracks: [], removed: [], playlists: after }),
       ).toMatchObject({ status: 'done' });
       expect(await allPlaylists()).toEqual(after);
-      expect(await allSongs()).toEqual(
-        held.map((track) => ({ ...track, pcId })),
-      );
+      expect(await allSongs()).toEqual(held.map(stored));
     }
     await syncWith({ tracks: [], removed: [], playlists: [] });
     expect(await allPlaylists()).toEqual([]);
@@ -446,4 +484,160 @@ describe('plays', () => {
     expect([...back.events.keys()]).toEqual([theirs.id, old.id]);
     expect(await allPlays()).toEqual([]);
   });
+});
+
+test('metadata backfills without audio and survives a snapshot from an old PC', async () => {
+  await removeSongs((await allSongs()).map(({ id }) => id));
+  const before = song(1, 'a', 1);
+  const cover = { id: fixtureCover('a'), color: '#123456' };
+  const after = {
+    ...before,
+    title: 'updated',
+    cover,
+    sampleRate: 48_000,
+    bitDepth: 24,
+    playCount: 7,
+    albumTrackCount: 12,
+  };
+  const playlist = {
+    id: 5 as PlaylistId,
+    name: 'Smart',
+    trackIds: [before.id],
+  };
+  await saveSong(before, pcId);
+  const directory = join(String(Paths.document), 'songs');
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(
+    join(directory, `${before.id}.${before.hash}.${before.format}`),
+    'x',
+  );
+  const audio = vi.fn<SyncPorts['downloadPart']>();
+  const save = vi.fn<typeof saveMetadata>(saveMetadata);
+  const jpeg = Uint8Array.of(255, 216, 255, 217);
+  const download = vi.fn<SyncPorts['downloadCover']>((_, id) =>
+    saveCover(id, jpeg, jpeg.length),
+  );
+  const ports = {
+    downloadPart: audio,
+    downloadCover: download,
+    saveMetadata: save,
+  };
+  const snapshot = {
+    tracks: [after],
+    playlists: [{ ...playlist, smart: true }],
+  };
+  expect(await syncWith(snapshot, ports)).toMatchObject({ done: 0, total: 0 });
+  expect(await syncWith(snapshot, ports)).toMatchObject({ done: 0, total: 0 });
+  expect(
+    await syncWith(
+      { tracks: [{ ...before, title: 'old PC' }], playlists: [playlist] },
+      ports,
+    ),
+  ).toMatchObject({ done: 0, total: 0 });
+  expect(save.mock.calls).toEqual([
+    [[after]],
+    [[{ ...before, title: 'old PC' }]],
+  ]);
+  expect(download.mock.calls.map(([, id]) => id)).toEqual([cover.id]);
+  expect(audio).not.toHaveBeenCalled();
+  expect(await allSongs()).toEqual([stored({ ...after, title: 'old PC' })]);
+  expect(await allPlaylists()).toEqual([{ ...playlist, smart: true }]);
+  expect(coverIds()).toEqual(new Set([cover.id]));
+});
+
+test('retries only missing covers and cleans up after a complete sync', async () => {
+  await removeSongs((await allSongs()).map(({ id }) => id));
+  const shared = fixtureCover('b');
+  const missing = fixtureCover('c');
+  const unused = fixtureCover('d');
+  const jpeg = Uint8Array.of(255, 216, 255, 217);
+  await saveCover(unused, jpeg, jpeg.length);
+  expect(await saveCover(missing, jpeg, jpeg.length + 1)).toBe(false);
+  const ids = [shared, missing, shared];
+  const tracks = ids.map((id, index) => ({
+    ...song(index + 10, 'a', 1),
+    cover: { id, color: '#123456' },
+  }));
+  const directory = join(String(Paths.document), 'songs');
+  mkdirSync(directory, { recursive: true });
+  for (const track of tracks) {
+    await saveSong(track, pcId);
+    writeFileSync(
+      join(directory, `${track.id}.${track.hash}.${track.format}`),
+      'x',
+    );
+  }
+  const download = vi.fn<SyncPorts['downloadCover']>(async (_, id) => {
+    if (id === missing) throw new TypeError('connection lost');
+    return saveCover(id, jpeg, jpeg.length);
+  });
+  expect(await syncWith({ tracks }, { downloadCover: download })).toMatchObject(
+    { done: 0, total: 0, failed: 0 },
+  );
+  expect(download.mock.calls.map(([, id]) => id)).toEqual([shared, missing]);
+  expect(coverIds().has(shared)).toBe(true);
+  expect(coverIds().has(unused)).toBe(true);
+  expect(coverIds().has(missing)).toBe(false);
+  download
+    .mockClear()
+    .mockImplementation((_, id) => saveCover(id, jpeg, jpeg.length));
+  expect(await syncWith({ tracks }, { downloadCover: download })).toMatchObject(
+    { done: 0, total: 0, failed: 0 },
+  );
+  expect(download.mock.calls.map(([, id]) => id)).toEqual([missing]);
+  expect(coverIds()).toEqual(new Set([shared, missing]));
+
+  await syncWith({ tracks: [], removed: [tracks[0]!] });
+  expect(coverIds()).toEqual(new Set([shared, missing]));
+  await syncWith({ tracks: [], removed: [tracks[2]!] });
+  expect(coverIds()).toEqual(new Set([missing]));
+});
+
+test('the additive migration preserves legacy songs, playlists and unsent plays', () => {
+  const db = new DatabaseSync(':memory:');
+  const migration = (name: string) =>
+    db.exec(
+      readFileSync(join(import.meta.dirname, '../../drizzle', name), 'utf8'),
+    );
+  try {
+    for (const name of [
+      '0000_init.sql',
+      '0001_song_source.sql',
+      '0002_playlists.sql',
+      '0003_plays.sql',
+    ])
+      migration(name);
+    db.exec(`
+      insert into songs (id, hash, size, format, title, durationMs, pcId)
+      values (1, 'legacy-hash', 123, 'flac', 'Legacy song', 1000, 'pc');
+      insert into playlists values (2, 'Legacy playlist', '[1]');
+      insert into plays values ('pending', 1, 'play', 12345, 'pc');
+    `);
+    migration('0004_sync_metadata.sql');
+    expect(
+      db.prepare('select id, hash, size, title, pcId, cover from songs').get(),
+    ).toEqual({
+      id: 1,
+      hash: 'legacy-hash',
+      size: 123,
+      title: 'Legacy song',
+      pcId: 'pc',
+      cover: null,
+    });
+    expect(db.prepare('select * from playlists').get()).toEqual({
+      id: 2,
+      name: 'Legacy playlist',
+      trackIds: '[1]',
+      smart: null,
+    });
+    expect(db.prepare('select * from plays').get()).toEqual({
+      id: 'pending',
+      trackId: 1,
+      kind: 'play',
+      at: 12345,
+      pcId: 'pc',
+    });
+  } finally {
+    db.close();
+  }
 });
