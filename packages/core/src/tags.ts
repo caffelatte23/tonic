@@ -12,7 +12,12 @@ export type ParsedMetadata = {
     year?: number;
     genres?: string[];
   };
-  format: { duration?: number; sampleRate?: number; bitsPerSample?: number };
+  format: {
+    duration?: number;
+    sampleRate?: number;
+    bitsPerSample?: number;
+    lossless?: boolean;
+  };
 };
 
 // some MP4 taggers end each text with a NUL, which trim() keeps
@@ -38,7 +43,7 @@ export function toTrackTags(
     genre: text(common.genres?.[0]),
     durationMs: Math.round((format.duration ?? 0) * 1000),
     sampleRate: positive(format.sampleRate),
-    bitDepth: positive(format.bitsPerSample),
+    bitDepth: format.lossless === true ? positive(format.bitsPerSample) : null,
   };
 }
 
