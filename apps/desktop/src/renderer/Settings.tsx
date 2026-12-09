@@ -44,7 +44,7 @@ export function Settings({
           <div
             className={css({
               display: 'flex',
-              alignItems: 'start',
+              alignItems: 'center',
               justifyContent: 'space-between',
               gap: '4',
               mb: '3',
