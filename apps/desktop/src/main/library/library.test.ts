@@ -662,6 +662,12 @@ async function removable(name: string, count = 3, seconds = 1) {
 test('a folder check records its completion and sees removals already queued', async () => {
   const { folder, library } = await removable('check-folders', 1);
   expect(library.view().lastCheckedAt).toBeNull();
+  const offline = `${folder}-offline`;
+  renameSync(folder, offline);
+  await library.checkFolders();
+  expect(library.view().lastCheckedAt).toBeNull();
+  renameSync(offline, folder);
+
   const started = Date.now();
   await library.checkFolders();
   const checked = library.view().lastCheckedAt;

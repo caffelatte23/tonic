@@ -484,7 +484,7 @@ export function openLibrary(
   function checkFolders(importing: boolean) {
     return serialize(async () => {
       if (closed) return;
-      const folders = liveRoots();
+      const folders = liveRoots().filter(({ path }) => isDir(path));
       const errors: unknown[] = [];
       try {
         for (const root of folders) {
