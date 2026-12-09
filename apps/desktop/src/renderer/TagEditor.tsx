@@ -255,7 +255,6 @@ function TextField({
   );
 }
 
-// shortcut: the current cover is not shown, since the list does not carry covers yet; show it once TrackRow has one
 function CoverField({
   cover,
   disabled,

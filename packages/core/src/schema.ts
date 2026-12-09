@@ -12,6 +12,7 @@ import {
 import type {
   AudioFormat,
   ContentHash,
+  CoverId,
   PlayEvent,
   PlaylistId,
   Seq,
@@ -46,6 +47,11 @@ export const tracks = sqliteTable(
     year: integer(),
     genre: text(),
     durationMs: integer().notNull(),
+    sampleRate: integer(),
+    bitDepth: integer(),
+    coverId: text().$type<CoverId>(),
+    coverColor: text(),
+    needsMetadataRead: integer({ mode: 'boolean' }).notNull().default(false),
     /** 0 until the row first becomes syncable (its hash lands). */
     seq: integer()
       .$type<Seq>()

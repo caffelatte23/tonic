@@ -22,6 +22,7 @@ const track = (
   size,
   mtimeMs: 1,
   hash: hash as ContentHash | null,
+  needsMetadataRead: false,
 });
 
 const scanned = ({ relPath, size, mtimeMs }: ScannedFile): ScannedFile => ({
@@ -39,6 +40,7 @@ const read = (
     ...file,
     format: 'flac',
     tags: toTrackTags({ common: {}, format: {} }, file.relPath),
+    cover: null,
     hash: (hashes[file.relPath] ?? null) as ContentHash | null,
   }));
 
@@ -86,7 +88,14 @@ test('a moved file keeps its id when its hash matches', () => {
   const moved = { relPath: 'new/a.flac', size: 500, mtimeMs: 9 };
   const { plan, ops } = reconcile(indexed, [moved], { 'new/a.flac': 'h1' });
   expect(plan.toHash).toEqual(new Set(['new/a.flac']));
-  expect(ops).toEqual([{ type: 'move', id: 7, file: moved }]);
+  expect(ops).toMatchObject([{ type: 'move', id: 7, file: moved }]);
+});
+
+test('a metadata backfill rereads and hashes an unchanged file in place', () => {
+  const file = { ...track(7, 'a.flac', 'h1'), needsMetadataRead: true };
+  const { plan, ops } = reconcile([file], [scanned(file)], { 'a.flac': 'h1' });
+  expect(plan.toHash).toEqual(new Set(['a.flac']));
+  expect(ops).toMatchObject([{ type: 'update', id: 7, file: { hash: 'h1' } }]);
 });
 
 test('only new files the size of a vanished hashed track are hashed on the spot', () => {

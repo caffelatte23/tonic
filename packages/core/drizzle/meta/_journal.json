@@ -29,6 +29,13 @@
       "when": 1796639656484,
       "tag": "0003_reread_zero_length",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796779664633,
+      "tag": "0004_cover_art",
+      "breakpoints": true
     }
   ]
 }

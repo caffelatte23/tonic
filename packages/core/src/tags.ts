@@ -1,4 +1,4 @@
-import type { TrackTags } from './model.ts';
+import type { AudioFormat, TrackTags } from './model.ts';
 
 /** The part of music-metadata's result this reads; its `IAudioMetadata` fits as is. */
 export type ParsedMetadata = {
@@ -12,14 +12,14 @@ export type ParsedMetadata = {
     year?: number;
     genres?: string[];
   };
-  format: { duration?: number };
+  format: { duration?: number; sampleRate?: number; bitsPerSample?: number };
 };
 
 // some MP4 taggers end each text with a NUL, which trim() keeps
 const text = (value: string | undefined) =>
   value?.replaceAll('\0', ' ').trim() || null;
 const positive = (value: number | undefined) =>
-  value && value > 0 ? value : null;
+  value && Number.isFinite(value) && value > 0 ? value : null;
 
 export function toTrackTags(
   { common, format }: ParsedMetadata,
@@ -37,7 +37,20 @@ export function toTrackTags(
     year: positive(common.year),
     genre: text(common.genres?.[0]),
     durationMs: Math.round((format.duration ?? 0) * 1000),
+    sampleRate: positive(format.sampleRate),
+    bitDepth: positive(format.bitsPerSample),
   };
+}
+
+export function audioFormatLabel({
+  format,
+  bitDepth,
+  sampleRate,
+}: Pick<TrackTags, 'bitDepth' | 'sampleRate'> & { format: AudioFormat }) {
+  const name = format.toUpperCase();
+  if (sampleRate === null) return name;
+  const kHz = sampleRate / 1000;
+  return bitDepth === null ? `${name} ${kHz}` : `${name} ${bitDepth}/${kHz}`;
 }
 
 /**

@@ -6,6 +6,12 @@ export type PlaylistId = number & { __brand: 'PlaylistId' };
 export type Seq = number & { __brand: 'Seq' };
 /** sha256 of the whole file, hex. Only used to detect changes and moves, and to verify downloads. */
 export type ContentHash = string & { __brand: 'ContentHash' };
+/** SHA-256 of the original embedded picture, before resizing. */
+export type CoverId = string & { __brand: 'CoverId' };
+export type CoverArt = { id: CoverId; color: string };
+
+export const isCoverId = (value: string): value is CoverId =>
+  value.length === 64 && /^[a-f0-9]+$/.test(value);
 
 export const audioFormats = ['flac', 'mp3', 'm4a', 'opus'] as const;
 export type AudioFormat = (typeof audioFormats)[number];
@@ -19,7 +25,7 @@ export function formatOf(path: string): AudioFormat | null {
     : null;
 }
 
-/** What a song shows, taken from its tags. The phone receives this same shape. */
+/** What a song shows, taken from its tags and audio stream. */
 export type TrackTags = {
   /** The file name without its extension when the tag is missing. */
   title: string;
@@ -31,18 +37,21 @@ export type TrackTags = {
   year: number | null;
   genre: string | null;
   durationMs: number;
+  sampleRate: number | null;
+  bitDepth: number | null;
 };
 
 /** One file found by walking a root: stat only, the contents are not read. `relPath` uses `/`. */
 export type ScannedFile = { relPath: string; size: number; mtimeMs: number };
 
 /**
- * A file whose tags were read. `hash` is null except for files hashed on the spot to detect a move;
- * every other hash is filled in later, one file at a time, in the background.
+ * A file whose tags were read. Only possible moves and metadata backfills are hashed during the scan.
+ * Other hashes are filled in one at a time in the background.
  */
 export type ReadFile = ScannedFile & {
   format: AudioFormat;
   tags: TrackTags;
+  cover: CoverArt | null;
   hash: ContentHash | null;
 };
 
@@ -50,15 +59,16 @@ export type ReadFile = ScannedFile & {
 export type IndexedTrack = ScannedFile & {
   id: TrackId;
   hash: ContentHash | null;
+  needsMetadataRead: boolean;
 };
 
 export type LibraryOp =
   /** seq advances only when the hash is known; otherwise when it lands. */
   | { type: 'add'; file: ReadFile }
-  /** size or mtime changed: new tags now, hash cleared, seq advances when the new hash lands. */
+  /** New metadata for a known path. Seq advances when a different hash lands. */
   | { type: 'update'; id: TrackId; file: ReadFile }
   /** a vanished track and a new file share a hash: keep the id, seq advances. */
-  | { type: 'move'; id: TrackId; file: ScannedFile }
+  | { type: 'move'; id: TrackId; file: ReadFile }
   /** tombstone: the row stays with `removedAt` set, seq advances. */
   | { type: 'remove'; id: TrackId };
 
