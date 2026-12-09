@@ -5,19 +5,24 @@ import { useAppTheme } from '@/theme/app-theme';
 export default function TabsLayout() {
   const { theme } = useAppTheme();
   const { colors } = theme;
-  const tabLabel = {
-    fontFamily: theme.text.label.fontFamily,
-    fontSize: theme.text.label.fontSize,
-  };
+  const fontSize = theme.text.label.fontSize;
   return (
     <NativeTabs
       backgroundColor={colors.bar}
-      indicatorColor={colors.selected}
+      disableIndicator
       rippleColor={colors.selected}
       iconColor={{ default: colors.textSub, selected: colors.text }}
       labelStyle={{
-        default: { ...tabLabel, color: colors.textSub },
-        selected: { ...tabLabel, color: colors.text },
+        default: {
+          fontFamily: theme.text.body.fontFamily,
+          fontSize,
+          color: colors.textSub,
+        },
+        selected: {
+          fontFamily: theme.text.section.fontFamily,
+          fontSize,
+          color: colors.text,
+        },
       }}
     >
       <NativeTabs.Trigger name='(library)'>
