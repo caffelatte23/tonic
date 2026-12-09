@@ -23,6 +23,8 @@ import type {
 export const roots = sqliteTable('roots', {
   id: integer().primaryKey({ autoIncrement: true }),
   path: text().notNull().unique(),
+  /** Set when the user removes the folder; its songs keep their rows so adding it again brings them back. */
+  removedAt: integer(),
 });
 
 export const tracks = sqliteTable(
