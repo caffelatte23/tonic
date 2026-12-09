@@ -21,10 +21,13 @@ export function Cover({
   track,
   style,
   round,
+  glow,
 }: {
   track: Pick<SyncTrack, 'album' | 'cover'>;
   style?: StyleProp<ViewStyle>;
   round?: boolean;
+  /** A shadow in the cover's own color around it. */
+  glow?: boolean;
 }) {
   const { theme } = useAppTheme();
   const { background, foreground, shape } = generatedCover(
@@ -35,16 +38,14 @@ export function Cover({
     .split(' ')
     .map(radiusOf);
   const art = track.cover ? coverFile(track.cover.id) : null;
-  return (
+  const borderRadius = round ? theme.radii.pill : theme.radii.control;
+  const tile = (
     <View
       accessible={false}
       style={[
         styles.tile,
-        {
-          backgroundColor: background,
-          borderRadius: round ? theme.radii.pill : theme.radii.control,
-        },
-        style,
+        { backgroundColor: background, borderRadius },
+        glow ? styles.fill : style,
       ]}
     >
       <View
@@ -67,6 +68,26 @@ export function Cover({
       )}
     </View>
   );
+  if (!glow) return tile;
+  const { y, blur, opacity } = coverDesign.glow;
+  const alpha = Math.round(opacity * 255)
+    .toString(16)
+    .padStart(2, '0');
+  // outside the tile: its overflow: hidden would clip the shadow
+  return (
+    <View
+      style={[
+        {
+          aspectRatio: 1,
+          borderRadius,
+          boxShadow: `0 ${y}px ${blur}px ${track.cover?.color ?? background}${alpha}`,
+        },
+        style,
+      ]}
+    >
+      {tile}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -76,5 +97,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
   },
+  fill: { width: '100%', height: '100%' },
   image: { ...StyleSheet.absoluteFill, width: '100%', height: '100%' },
 });

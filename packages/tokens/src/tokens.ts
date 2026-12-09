@@ -165,6 +165,7 @@ export const sizes = {
   control: 36, // PC buttons, inputs
   touch: 44, // minimum touch target, phone chips
   touchLg: 52, // phone primary / secondary buttons
+  playPhone: 80, // phone now-playing play button
   rowPc: 52,
   rowPhone: 60,
   thumb: 44, // phone song covers, mini player
@@ -186,6 +187,8 @@ export const sizes = {
 
 export const coverDesign = {
   figureSize: '56%',
+  // the phone's now-playing cover casts a shadow in its own color
+  glow: { y: 12, blur: 48, opacity: 0.5 },
   figureRadius: {
     circle: '50%',
     rounded: '7%',

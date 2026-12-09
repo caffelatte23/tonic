@@ -18,7 +18,7 @@ export function PlayButton({
       symbol={playing ? 'pause' : 'play_arrow'}
       label={playing ? '一時停止' : '再生'}
       onPress={player.toggle}
-      size={large ? 'touchLg' : 'touch'}
+      size={large ? 'playPhone' : 'touch'}
       filled={filled}
     />
   );

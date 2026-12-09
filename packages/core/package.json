@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./browse": "./src/browse.ts",
     "./cover": "./src/cover.ts",
+    "./tags": "./src/tags.ts",
     "./listen": "./src/listen.ts",
     "./queue": "./src/queue.ts",
     "./sync": "./src/sync/index.ts",

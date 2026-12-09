@@ -1,17 +1,29 @@
+import { MaterialSymbols_400Regular_Filled } from '@expo-google-fonts/material-symbols/400Regular_Filled';
 import { SymbolView, type AndroidSymbol } from 'expo-symbols';
 import { Pressable, useWindowDimensions, View } from 'react-native';
 
 import { useAppTheme } from '@/theme/app-theme';
+
+// expo-symbols draws the outlined font, where "pause" is two hollow bars; this is its filled twin
+const filledFont = {
+  ios: 'regular',
+  android: {
+    name: 'MaterialSymbols_400Regular_Filled',
+    font: MaterialSymbols_400Regular_Filled,
+  },
+} as const;
 
 /** A Material Symbol. */
 export function Icon({
   symbol,
   size,
   color,
+  filled = false,
 }: {
   symbol: AndroidSymbol;
   size: number;
   color: string;
+  filled?: boolean;
 }) {
   // it is drawn as text, which grows with the phone's font size setting and would be cut off
   const { fontScale } = useWindowDimensions();
@@ -20,6 +32,7 @@ export function Icon({
       name={{ android: symbol }}
       size={size / fontScale}
       tintColor={color}
+      weight={filled ? filledFont : undefined}
       style={{ width: size, height: size }}
     />
   );
@@ -40,7 +53,7 @@ export function IconButton({
   symbol: AndroidSymbol;
   label: string;
   onPress: () => void;
-  size?: 'touch' | 'touchLg';
+  size?: 'touch' | 'touchLg' | 'playPhone';
   filled?: boolean;
   on?: boolean;
 }) {
@@ -69,6 +82,7 @@ export function IconButton({
         symbol={symbol}
         size={size === 'touch' ? space[6] : space[8]}
         color={color}
+        filled={filled}
       />
       {on && (
         <View

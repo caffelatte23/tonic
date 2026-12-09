@@ -165,6 +165,9 @@ importers:
       '@expo-google-fonts/ibm-plex-sans-jp':
         specifier: ^0.4.2
         version: 0.4.2
+      '@expo-google-fonts/material-symbols':
+        specifier: ^0.4.55
+        version: 0.4.55
       '@react-native-community/slider':
         specifier: 5.2.1
         version: 5.2.1
