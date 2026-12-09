@@ -2,8 +2,8 @@ import {
   browser,
   clock,
   discOf,
-  normalize,
   playTime,
+  searchLibrary,
   views,
   type Group,
 } from '@tonic/core/browse';
@@ -18,8 +18,7 @@ export type SongGroup = Group<StoredSong>;
 export type Find = (view: BrowseView, query: string) => SongGroup[];
 
 /**
- * The shared views over the phone's songs, and its playlists as groups, in their own order. A playlist holds the songs
- * that are on the phone, and is found by its name or by one of them.
+ * The shared views over the phone's songs, and its playlists as groups, in their own order.
  */
 export function finder(
   songs: readonly StoredSong[],
@@ -32,33 +31,13 @@ export function finder(
     label: name,
     tracks: trackIds.flatMap((trackId) => byId.get(trackId) ?? []),
   }));
-  return (view, query) => {
-    if (view !== 'playlists') return find(view, query);
-    const q = normalize(query.trim());
-    if (!q) return groups;
-    // every view finds the same songs; the library opens with this one, so it is sorted already
-    const found = new Set(
-      find('artists', query).flatMap(({ tracks }) => tracks),
-    );
-    return groups.filter(
-      ({ label, tracks }) =>
-        normalize(label).includes(q) ||
-        tracks.some((track) => found.has(track)),
-    );
-  };
+  return (view, query) => (view === 'playlists' ? groups : find(view, query));
 }
 
 /** One line of a list. `key` is the group's key, or the song's id. */
 export type Line =
   | { type: 'heading'; key: string; title: string }
-  | {
-      type: 'group';
-      key: string;
-      title: string;
-      sub: string;
-      /** An album's song whose cover shows it: one with a cover, if any has one. */
-      cover?: StoredSong;
-    }
+  | GroupLine
   | {
       type: 'song';
       key: string;
@@ -69,6 +48,16 @@ export type Line =
       sub: string;
       time: string;
     };
+
+type GroupLine = {
+  type: 'group';
+  view: GroupView;
+  key: string;
+  title: string;
+  sub: string;
+  /** An album's song whose cover shows it: one with a cover, if any has one. */
+  cover?: StoredSong;
+};
 
 const joined = (...parts: (string | null | undefined)[]) =>
   parts.filter(Boolean).join(' · ');
@@ -103,8 +92,12 @@ const mixedLines = ({ tracks }: SongGroup) =>
     songLine(track, joined(track.artist ?? track.albumArtist, track.album)),
   );
 
-const albumTile = (group: SongGroup, sub: string | null | undefined): Line => ({
+const albumTile = (
+  group: SongGroup,
+  sub: string | null | undefined,
+): GroupLine => ({
   type: 'group',
+  view: 'albums',
   key: group.key,
   title: group.label,
   sub: sub ?? '',
@@ -146,13 +139,17 @@ export function mostPlayed(
 
 /** A whole view, as the list screen shows it. */
 export function viewLines(find: Find, view: BrowseView): Line[] {
-  const groups = find(view, '');
+  return browseLines(find(view, ''), view);
+}
+
+function browseLines(groups: SongGroup[], view: BrowseView): Line[] {
   if (view === 'songs') return groups.flatMap(mixedLines);
   // a tile under its cover names the artist only
   if (view === 'albums')
     return groups.map((group) => albumTile(group, group.sub));
   return groups.map((group) => ({
     type: 'group',
+    view,
     key: group.key,
     title: group.label,
     sub:
@@ -162,20 +159,18 @@ export function viewLines(find: Find, view: BrowseView): Line[] {
   }));
 }
 
-/** The lines with a match. A group's line still counts all of its songs, because opening it shows them all. */
-export function matching(
-  lines: Line[],
-  find: Find,
-  view: BrowseView,
-  query: string,
-): Line[] {
-  if (!query.trim()) return lines;
-  const found = new Set(
-    find(view, query).flatMap((group) =>
-      view === 'songs' ? group.tracks.map(({ id }) => String(id)) : [group.key],
-    ),
-  );
-  return lines.filter(({ key }) => found.has(key));
+export function searchLines(find: Find, query: string): Line[] {
+  const found = searchLibrary(find, query);
+  const order = ['songs', 'albums', 'artists', 'playlists'] as const;
+  return order.flatMap((view): Line[] => {
+    if (found[view].length === 0) return [];
+    const heading = {
+      type: 'heading',
+      key: view,
+      title: view === 'playlists' ? 'プレイリスト' : views[view].label,
+    } as const;
+    return [heading, ...browseLines(found[view], view)];
+  });
 }
 
 /** What a tap on a song's line plays: the songs of the whole list as it is shown, from that one. */

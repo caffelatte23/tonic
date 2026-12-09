@@ -10,14 +10,17 @@ import {
 } from 'react-native';
 
 import { Cover } from '@/components/cover';
-import { queueFrom, type Line } from '@/library/browse';
+import { queueFrom, type GroupView, type Line } from '@/library/browse';
 import { currentSong } from '@/player/player';
 import { player, usePlayer } from '@/player/use-player';
 import { useAppTheme, useRowHeight } from '@/theme/app-theme';
 
 import type { StoredSong } from '@/library/songs';
 
-const keyOf = ({ type, key }: Line) => `${type}:${key}`;
+const keyOf = (line: Line) =>
+  line.type === 'group'
+    ? `${line.view}:${line.key}`
+    : `${line.type}:${line.key}`;
 
 function playNext(track: StoredSong) {
   if (player.playNext(track))
@@ -28,8 +31,8 @@ function playNext(track: StoredSong) {
 
 /**
  * Songs, groups and headings, edge to edge. A song plays the list from there; a long press puts it next in the queue.
- * Every line is as tall, so a long list is laid out without measuring. The song that plays is in the accent color;
- * `ruled` draws a line above each song, and `covers` puts its cover before it.
+ * Fixed-height rows. The song that plays is in the accent color; `ruled`
+ * draws a line above each song, and `covers` shows song and album covers.
  */
 export function LineList({
   lines,
@@ -37,6 +40,7 @@ export function LineList({
   footer,
   ruled = false,
   covers = false,
+  searchResults = false,
   onOpen,
   ref,
 }: {
@@ -45,8 +49,8 @@ export function LineList({
   footer?: ReactElement;
   ruled?: boolean;
   covers?: boolean;
-  /** Called with a group line's key. */
-  onOpen?: (key: string) => void;
+  searchResults?: boolean;
+  onOpen?: (key: string, view: GroupView) => void;
   ref?: Ref<FlatList<Line>>;
 }) {
   const height = useRowHeight();
@@ -59,16 +63,26 @@ export function LineList({
     const { queue, index } = queueFrom(lines, key);
     void player.play(queue, index);
   };
-  const renderLine = ({ item }: { item: Line }) => (
-    <LineRow
-      line={item}
-      height={height}
-      ruled={ruled}
-      covers={covers}
-      playing={item.type === 'song' && item.key === playingKey}
-      onPress={item.type === 'song' ? onPlay : onOpen}
-    />
-  );
+  const renderLine = ({ item }: { item: Line }) =>
+    item.type === 'heading' ? (
+      <LineHeading title={item.title} height={height} />
+    ) : (
+      <LineRow
+        line={item}
+        height={height}
+        ruled={ruled}
+        cover={
+          covers ? (item.type === 'song' ? item.track : item.cover) : undefined
+        }
+        searchResults={searchResults}
+        playing={item.type === 'song' && item.key === playingKey}
+        onPress={
+          item.type === 'song'
+            ? () => onPlay(item.key)
+            : () => onOpen?.(item.key, item.view)
+        }
+      />
+    );
   return (
     <FlatList
       ref={ref}
@@ -90,20 +104,44 @@ export function LineList({
   );
 }
 
+function LineHeading({ title, height }: { title: string; height: number }) {
+  const { theme } = useAppTheme();
+  return (
+    <View
+      style={{
+        height,
+        justifyContent: 'flex-end',
+        paddingBottom: theme.space[2],
+        paddingHorizontal: theme.layout.phonePaddingX,
+      }}
+    >
+      <Text
+        accessibilityRole='header'
+        numberOfLines={1}
+        style={[theme.text.section, { color: theme.colors.text }]}
+      >
+        {title}
+      </Text>
+    </View>
+  );
+}
+
 const LineRow = memo(function LineRow({
   line,
   height,
   ruled,
-  covers,
+  cover,
+  searchResults,
   playing,
   onPress,
 }: {
-  line: Line;
+  line: Exclude<Line, { type: 'heading' }>;
   height: number;
   ruled: boolean;
-  covers: boolean;
+  cover?: StoredSong;
+  searchResults: boolean;
   playing: boolean;
-  onPress?: (key: string) => void;
+  onPress: () => void;
 }) {
   const { theme } = useAppTheme();
   const { colors, space } = theme;
@@ -114,19 +152,6 @@ const LineRow = memo(function LineRow({
     gap: space[3],
     paddingHorizontal: theme.layout.phonePaddingX,
   } as const;
-
-  if (line.type === 'heading')
-    return (
-      <View style={[row, { alignItems: 'flex-end', paddingBottom: space[2] }]}>
-        <Text
-          accessibilityRole='header'
-          numberOfLines={1}
-          style={[theme.text.section, { flex: 1, color: colors.text }]}
-        >
-          {line.title}
-        </Text>
-      </View>
-    );
 
   const texts = (
     <View style={{ flex: 1 }}>
@@ -160,7 +185,7 @@ const LineRow = memo(function LineRow({
   return (
     <Pressable
       accessibilityRole='button'
-      onPress={() => onPress?.(line.key)}
+      onPress={onPress}
       {...(line.type === 'song' && {
         onLongPress: () => playNext(line.track),
         accessibilityActions: [{ name: 'playNext', label: '次に再生' }],
@@ -180,11 +205,23 @@ const LineRow = memo(function LineRow({
           {line.no}
         </Text>
       )}
-      {covers && line.type === 'song' && (
-        <Cover track={line.track} style={{ width: theme.sizes.thumb }} />
-      )}
+      {cover && <Cover track={cover} style={{ width: theme.sizes.thumb }} />}
       {texts}
-      {line.type === 'song' && <Text style={data}>{line.time}</Text>}
+      {line.type === 'song' && !searchResults && (
+        <Text style={data}>{line.time}</Text>
+      )}
+      {searchResults && (
+        <View
+          style={{
+            position: 'absolute',
+            bottom: 0,
+            left: theme.layout.phonePaddingX,
+            right: theme.layout.phonePaddingX,
+            height: StyleSheet.hairlineWidth,
+            backgroundColor: colors.line,
+          }}
+        />
+      )}
     </Pressable>
   );
 });

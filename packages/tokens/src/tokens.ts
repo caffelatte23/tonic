@@ -224,6 +224,7 @@ export const layout = {
   phonePaddingX: 20,
   phonePaddingTop: 20,
   phoneHeader: 44,
+  searchEmptyTop: 96,
   pcSidebar: 220,
   pcPaddingX: 36,
   pcPaddingY: 32,

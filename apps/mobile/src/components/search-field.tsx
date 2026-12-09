@@ -1,33 +1,59 @@
 import { Pressable, Text, TextInput, View } from 'react-native';
 
+import { Icon } from '@/components/icon-button';
 import { useAppTheme } from '@/theme/app-theme';
 
-/** A search box that reports each keystroke, with a button to clear it. */
+/** Opens search on the library screen, or edits the query on the search screen. */
 export function SearchField({
   label,
   placeholder,
-  value,
-  onChange,
+  ...action
 }: {
   label: string;
   placeholder: string;
-  value: string;
-  onChange: (value: string) => void;
-}) {
+} & (
+  | { onPress: () => void }
+  | { value: string; onChange: (value: string) => void }
+)) {
   const { theme } = useAppTheme();
   const { colors, sizes, space } = theme;
   const { fontFamily, fontSize } = theme.text.bodyLg;
+  const opensSearch = 'onPress' in action;
+  const frame = {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: sizes.touch,
+    paddingLeft: space[3],
+    gap: space[2],
+    borderWidth: 1,
+    borderRadius: opensSearch ? theme.radii.control : theme.radii.pill,
+    borderColor: colors.control,
+    backgroundColor: opensSearch ? colors.field : colors.bg,
+  } as const;
+  if (opensSearch)
+    return (
+      <Pressable
+        accessibilityRole='button'
+        accessibilityLabel={label}
+        onPress={action.onPress}
+        style={frame}
+      >
+        <Text
+          numberOfLines={1}
+          style={[
+            theme.text.bodyLg,
+            { flex: 1, paddingRight: space[3], color: colors.textSub },
+          ]}
+        >
+          {placeholder}
+        </Text>
+      </Pressable>
+    );
+
+  const { value, onChange } = action;
   return (
-    <View
-      style={{
-        flexDirection: 'row',
-        minHeight: sizes.touch,
-        borderWidth: 1,
-        borderRadius: theme.radii.control,
-        borderColor: colors.control,
-        backgroundColor: colors.field,
-      }}
-    >
+    <View style={frame}>
+      <Icon symbol='search' size={theme.icon.inline} color={colors.textSub} />
       <TextInput
         accessibilityLabel={label}
         placeholder={placeholder}
@@ -41,7 +67,7 @@ export function SearchField({
         style={{
           flex: 1,
           minHeight: sizes.touch,
-          paddingHorizontal: space[3],
+          paddingRight: space[3],
           paddingVertical: 0,
           color: colors.text,
           fontFamily,

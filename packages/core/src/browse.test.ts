@@ -1,6 +1,12 @@
 import { expect, test, vi } from 'vitest';
 
-import { browser, compareText, views, type BrowseTrack } from './browse.ts';
+import {
+  browser,
+  compareText,
+  searchLibrary,
+  views,
+  type BrowseTrack,
+} from './browse.ts';
 import { collator } from './smart.ts';
 
 type Song = BrowseTrack & { id: number };
@@ -53,6 +59,43 @@ test('search is a partial match that ignores case and full or half width', () =>
   expect(titles('songs', 'blu')).toHaveLength(6);
   expect(titles('songs', '  ')).toHaveLength(library.length);
   expect(titles('songs', 'nothing')).toEqual([]);
+});
+
+test('library search groups a song match and keeps the full album, artist and playlist', () => {
+  const playlist = {
+    key: '1',
+    label: 'Drive',
+    tracks: [library[0]!, library[6]!],
+  };
+  const empty = { key: '2', label: 'Morning', tracks: [] };
+  const find: Parameters<typeof searchLibrary<Song>>[0] = (view, query) =>
+    view === 'playlists' ? [playlist, empty] : browse(view, query);
+
+  const result = searchLibrary(find, ' ＡＢＣ ');
+  expect(
+    result.songs.flatMap(({ tracks }) => tracks.map(({ title }) => title)),
+  ).toEqual(['abc']);
+  expect(
+    result.albums.map(({ label, sub, tracks }) => [label, sub, tracks.length]),
+  ).toEqual([['Blue', 'ハナレグミ', 5]]);
+  expect(
+    result.artists.map(({ label, tracks }) => [label, tracks.length]),
+  ).toEqual([['ハナレグミ', 5]]);
+  expect(result.playlists).toEqual([playlist]);
+  expect(searchLibrary(find, 'morning')).toEqual({
+    songs: [],
+    albums: [],
+    artists: [],
+    playlists: [empty],
+  });
+  for (const query of ['  ', 'not found']) {
+    expect(searchLibrary(find, query)).toEqual({
+      songs: [],
+      albums: [],
+      artists: [],
+      playlists: [],
+    });
+  }
 });
 
 test('every song lands in exactly one group of each grouped view', () => {
