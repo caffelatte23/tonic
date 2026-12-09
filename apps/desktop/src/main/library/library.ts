@@ -377,15 +377,14 @@ export function openLibrary(
     void fillHashes();
   }
 
-  function importRoot(root: Root) {
-    return serialize(async () => {
-      onImportProgress?.({ folder: root.path, fraction: null });
-      try {
-        await reconcile(root, [''], true);
-      } finally {
-        onImportProgress?.(null);
-      }
-    });
+  /** Call inside serialize. */
+  async function importRoot(root: Root) {
+    onImportProgress?.({ folder: root.path, fraction: null });
+    try {
+      await reconcile(root, [''], true);
+    } finally {
+      onImportProgress?.(null);
+    }
   }
 
   const liveRoots = () =>
@@ -457,14 +456,17 @@ export function openLibrary(
 
   /** Undoes removeRoot: the songs it removed come back under their old ids; the scan that follows catches up. */
   function revive(rootId: number, removedAt: number) {
-    db.transaction(() => {
-      restamp(rootId, removedAt, null);
+    const ids = db.transaction(() => {
       db.update(roots)
         .set({ removedAt: null })
         .where(eq(roots.id, rootId))
         .run();
+      return restamp(rootId, removedAt, null);
     });
+    // a hash refused because the song was removed mid-hash gets another try
+    for (const id of ids) unhashable.delete(id);
     onChange();
+    void fillHashes();
   }
 
   async function watch(root: Root) {
@@ -488,27 +490,34 @@ export function openLibrary(
     /** Adds a folder and scans it. Resolves with an error message, or null once the songs are in. */
     async addRoot(path: string): Promise<string | null> {
       const target = resolve(path);
-      const same = db
-        .select()
-        .from(roots)
-        .all()
-        .find((root) => relative(root.path, target) === '');
-      if (same) {
-        if (same.removedAt !== null) revive(same.id, same.removedAt);
-        await importRoot(same);
-        return null;
-      }
       const inside = (a: string, b: string) => {
         const rel = relative(a, b);
         return !rel.startsWith('..') && !isAbsolute(rel);
       };
-      const overlap = liveRoots().find(
-        (root) => inside(root.path, target) || inside(target, root.path),
-      );
-      if (overlap) return `${overlap.path} と重なるフォルダは追加できません`;
-      const root = db.insert(roots).values({ path: target }).returning().get();
-      await importRoot(root);
-      return null;
+      let error: string | null = null;
+      // queued with the scans, so a removeRoot called just before has already run
+      await serialize(async () => {
+        const same = db
+          .select()
+          .from(roots)
+          .all()
+          .find((root) => relative(root.path, target) === '');
+        // checked before a revive, so a removed folder cannot come back over a live folder inside it
+        const overlap = liveRoots().find(
+          (root) =>
+            root.id !== same?.id &&
+            (inside(root.path, target) || inside(target, root.path)),
+        );
+        if (overlap) {
+          error = `${overlap.path} と重なるフォルダは追加できません`;
+          return;
+        }
+        if (same?.removedAt != null) revive(same.id, same.removedAt);
+        await importRoot(
+          same ?? db.insert(roots).values({ path: target }).returning().get(),
+        );
+      });
+      return error;
     },
 
     removeRoot,
@@ -796,12 +805,15 @@ export function openLibrary(
           id: tracks.id,
           hash: tracks.hash,
           root: roots.path,
+          rootRemovedAt: roots.removedAt,
         })
         .from(tracks)
         .innerJoin(roots, eq(roots.id, tracks.rootId))
         .all()
-        .filter(({ id, root }) => {
+        .filter(({ id, root, rootRemovedAt }) => {
           if (chosen.has(id)) return false;
+          // an unplugged drive is not a removal, but a folder the user removed is, on disk or not
+          if (rootRemovedAt !== null) return true;
           const available = availableRoots.get(root) ?? isDir(root);
           availableRoots.set(root, available);
           return available;

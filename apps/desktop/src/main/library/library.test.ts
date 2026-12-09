@@ -647,3 +647,71 @@ test('removing a folder leaves its files alone; adding it again brings back its 
   expect(entries()).toEqual([]);
   expect(files()).toEqual(before);
 }, 60_000);
+
+/** A library of its own over a new folder of `count` songs, with the folder added and hashed. */
+async function removable(name: string, count = 3, seconds = 1) {
+  const folder = join(work, name);
+  await makeFixtureLibrary(folder, { count, seconds });
+  library = openLibrary(join(work, `${name}.db`), () => {});
+  expect(await library.addRoot(folder)).toBe(null);
+  await library.settled();
+  return { folder, library };
+}
+
+test('a removed folder that is no longer on disk still sends its songs to the phone as removals', async () => {
+  const { folder, library } = await removable('removed-gone');
+  const ids = library.view().tracks.map((track) => track.id);
+  await library.removeRoot(folder);
+  // the drive was unplugged, or the folder moved away, before the phone synced
+  renameSync(folder, `${folder}-gone`);
+  expect(
+    library
+      .syncRemovals(new Set())
+      .map(({ id }) => id)
+      .toSorted(),
+  ).toEqual(ids.toSorted());
+}, 60_000);
+
+test('removing a folder while its songs are hashing, then adding it again, hashes them all', async () => {
+  const folder = join(work, 'removed-hashing');
+  await makeFixtureLibrary(folder, { count: 6, seconds: 5 });
+  const db = join(work, 'removed-hashing.db');
+  library = openLibrary(db, () => {});
+  // addRoot resolves once the songs are listed; their hashes are still on the way
+  expect(await library.addRoot(folder)).toBe(null);
+  await library.removeRoot(folder);
+  await library.settled();
+  expect(await library.addRoot(folder)).toBe(null);
+  await library.settled();
+  const ids = library.view().tracks.map((track) => track.id);
+  expect(ids).toHaveLength(6);
+  expect(library.syncTracks(ids)).toHaveLength(6);
+}, 60_000);
+
+test('a folder whose child was added after it was removed cannot come back over the child', async () => {
+  const { folder, library } = await removable('removed-parent');
+  const child = join(folder, fixtureTrack(0).relPath.split('/')[0]!);
+  await library.removeRoot(folder);
+  expect(await library.addRoot(child)).toBe(null);
+  await library.settled();
+  expect(await library.addRoot(folder)).toMatch(/重なる/);
+  await library.settled();
+  expect(library.view().roots).toEqual([child]);
+  expect(library.view().tracks).toHaveLength(3);
+}, 60_000);
+
+test('adding a folder again while its removal is still queued brings it back', async () => {
+  const { folder, library } = await removable('removed-queued');
+  const ids = library.view().tracks.map((track) => track.id);
+  const removing = library.removeRoot(folder);
+  expect(await library.addRoot(folder)).toBe(null);
+  await removing;
+  await library.settled();
+  expect(library.view().roots).toEqual([folder]);
+  expect(
+    library
+      .view()
+      .tracks.map((track) => track.id)
+      .toSorted(),
+  ).toEqual(ids.toSorted());
+}, 60_000);
