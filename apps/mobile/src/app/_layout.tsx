@@ -51,7 +51,7 @@ export default function RootLayout() {
           <Stack.Screen name='(tabs)' options={{ headerShown: false }} />
           <Stack.Screen
             name='player'
-            options={{ animation: 'slide_from_bottom' }}
+            options={{ animation: 'slide_from_bottom', headerShown: false }}
           />
         </Stack>
       </ThemeProvider>

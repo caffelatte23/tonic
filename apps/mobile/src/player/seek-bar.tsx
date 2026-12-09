@@ -6,7 +6,7 @@ import { Text, View } from 'react-native';
 import { player, usePositionMs } from '@/player/use-player';
 import { useAppTheme } from '@/theme/app-theme';
 
-/** Elapsed and total time, and the bar between them. Give it the song as key: a drag does not carry over to the next. */
+/** Elapsed and remaining time, and the bar above them. Give it the song as key: a drag does not carry over to the next. */
 export function SeekBar({ durationMs }: { durationMs: number }) {
   const { theme } = useAppTheme();
   const { colors } = theme;
@@ -20,6 +20,7 @@ export function SeekBar({ durationMs }: { durationMs: number }) {
     player.seek(seconds * 1000);
   };
   const time = [theme.text.data, { color: colors.textSub }];
+  const shownMs = draggedTo === null ? positionMs : draggedTo * 1000;
   return (
     <View>
       <Slider
@@ -44,10 +45,8 @@ export function SeekBar({ durationMs }: { durationMs: number }) {
         style={{ marginHorizontal: -theme.space[4] }}
       />
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Text style={time}>
-          {clock(draggedTo === null ? positionMs : draggedTo * 1000)}
-        </Text>
-        <Text style={time}>{clock(durationMs)}</Text>
+        <Text style={time}>{clock(shownMs)}</Text>
+        <Text style={time}>-{clock(Math.max(durationMs - shownMs, 0))}</Text>
       </View>
     </View>
   );
