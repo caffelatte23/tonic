@@ -156,6 +156,68 @@ test('an album lists its songs in track-number order', async () => {
   await screenshot('album-opened');
 });
 
+test('artist detail scrolls from its albums to its popular songs in one page', async () => {
+  await app!.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0]!.setContentSize(800, 640),
+  );
+  try {
+    await page.evaluate(async () => {
+      const { tracks } = await window.tonic.library();
+      const song = tracks.find(
+        ({ album, trackNo }) => album === 'Album 1' && trackNo === 1,
+      );
+      if (!song) throw new Error('Missing Album 1 fixture');
+      await window.tonic.play([song.id], 0);
+    });
+    await open('アーティスト');
+    await page
+      .getByRole('list', { name: 'アーティスト' })
+      .getByRole('button', { name: 'Aoi Hoshino', exact: true })
+      .click();
+    const heading = page.getByRole('heading', {
+      name: 'Aoi Hoshino',
+      exact: true,
+    });
+    const detail = heading.locator('xpath=ancestor::section[1]');
+    const albums = detail.getByRole('list', { name: 'アルバム' });
+    const song = detail
+      .getByRole('table', { name: 'よく聴く曲' })
+      .getByRole('cell', { name: 'Song 1', exact: true });
+    await song.waitFor({ state: 'attached' });
+    expect(
+      await albums.evaluate((grid) => grid.scrollHeight <= grid.clientHeight),
+    ).toBe(true);
+    const inPage = () =>
+      detail.evaluate((panel) => {
+        const page = panel.getBoundingClientRect();
+        const row = panel
+          .querySelector('table tbody tr')!
+          .getBoundingClientRect();
+        return row.top >= page.top && row.bottom <= page.bottom;
+      });
+    expect(await inPage()).toBe(false);
+    await albums.getByRole('button').first().hover();
+    await page.mouse.wheel(0, 1600);
+    await expect.poll(inPage).toBe(true);
+    expect(await detail.evaluate((panel) => panel.scrollTop)).toBeGreaterThan(
+      0,
+    );
+    const lastAlbum = albums.getByRole('button').last();
+    await lastAlbum.scrollIntoViewIfNeeded();
+    const offset = await detail.evaluate((panel) => panel.scrollTop);
+    await lastAlbum.click();
+    await page
+      .getByRole('button', { name: 'Aoi Hoshinoに戻る', exact: true })
+      .click();
+    await expectFocus(lastAlbum);
+    expect(await detail.evaluate((panel) => panel.scrollTop)).toBe(offset);
+  } finally {
+    await app!.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.setContentSize(1440, 900),
+    );
+  }
+});
+
 test('typing one character at a time narrows the results', async () => {
   await open('曲');
   if (!(await searchBox().count())) await openSearch();

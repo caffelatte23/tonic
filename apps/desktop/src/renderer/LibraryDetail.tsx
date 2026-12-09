@@ -18,7 +18,7 @@ import type { LibraryView, TrackRow } from '../preload/bridge.ts';
 import type { TrackId } from '@tonic/core';
 import type { Group } from '@tonic/core/browse';
 
-const panel = css({
+const panel = css.raw({
   position: 'absolute',
   inset: '[0]',
   display: 'flex',
@@ -168,7 +168,7 @@ export function AlbumDetail({
   onBack: () => void;
 }) {
   return (
-    <section className={panel}>
+    <section className={css(panel)}>
       <Heading
         group={album}
         album={album}
@@ -210,7 +210,14 @@ export function ArtistDetail({
   );
   return (
     <section
-      className={cx(panel, !visible && css({ visibility: 'hidden' }))}
+      className={cx(
+        css(panel, {
+          display: 'block',
+          overflowY: 'auto',
+          scrollbarGutter: 'stable',
+        }),
+        !visible && css({ visibility: 'hidden' }),
+      )}
       inert={!visible}
     >
       <Heading
@@ -220,22 +227,19 @@ export function ArtistDetail({
         visible={visible}
       />
       <h2 className={css({ textStyle: 'section', mb: '4' })}>アルバム</h2>
-      <CoverGrid items={items} label='アルバム' onOpen={onOpen}>
-        {popular.length > 0 && (
-          <section>
-            <h2 className={css({ textStyle: 'section', mb: '2' })}>
-              よく聴く曲
-            </h2>
-            <SongTable
-              tracks={popular}
-              numbered={false}
-              syncedTracks={syncedTracks}
-              label='よく聴く曲'
-              playlists={playlists}
-            />
-          </section>
-        )}
-      </CoverGrid>
+      <CoverGrid items={items} label='アルバム' onOpen={onOpen} inline />
+      {popular.length > 0 && (
+        <section>
+          <h2 className={css({ textStyle: 'section', mb: '2' })}>よく聴く曲</h2>
+          <SongTable
+            tracks={popular}
+            numbered={false}
+            syncedTracks={syncedTracks}
+            label='よく聴く曲'
+            playlists={playlists}
+          />
+        </section>
+      )}
     </section>
   );
 }
