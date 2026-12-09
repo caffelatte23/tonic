@@ -198,7 +198,22 @@ export function openLibrary(
     return [...new Set(ids)].filter((id) => live.has(id));
   }
 
-  function apply(rootId: number, ops: LibraryOp[], now = Date.now()) {
+  /** A removed song leaves every playlist; each playlist it was in takes one seq. Call inside a transaction. */
+  function leavePlaylists(removed: ReadonlySet<TrackId>) {
+    if (removed.size === 0) return;
+    const affected = db
+      .selectDistinct({ id: playlistTracks.playlistId })
+      .from(playlistTracks)
+      .where(inList(playlistTracks.trackId, [...removed]))
+      .all();
+    for (const { id } of affected)
+      writeEntries(
+        id,
+        entriesOf(id).filter((trackId) => !removed.has(trackId)),
+      );
+  }
+
+  function apply(rootId: number, ops: LibraryOp[]) {
     db.transaction(() => {
       const removed = new Set<TrackId>();
       for (const op of ops) {
@@ -243,25 +258,14 @@ export function openLibrary(
             break;
           case 'remove':
             db.update(tracks)
-              .set({ removedAt: now, seq: nextSeq() })
+              .set({ removedAt: Date.now(), seq: nextSeq() })
               .where(where)
               .run();
             removed.add(op.id);
             break;
         }
       }
-      // a removed song leaves every playlist; each playlist it was in takes one seq
-      if (removed.size === 0) return;
-      const affected = db
-        .selectDistinct({ id: playlistTracks.playlistId })
-        .from(playlistTracks)
-        .where(inList(playlistTracks.trackId, [...removed]))
-        .all();
-      for (const { id } of affected)
-        writeEntries(
-          id,
-          entriesOf(id).filter((trackId) => !removed.has(trackId)),
-        );
+      leavePlaylists(removed);
     });
   }
 
@@ -415,40 +419,52 @@ export function openLibrary(
           .set({ removedAt: now })
           .where(eq(roots.id, root.id))
           .run();
-        const songs = db
-          .select({ id: tracks.id })
-          .from(tracks)
-          .where(and(eq(tracks.rootId, root.id), isNull(tracks.removedAt)))
-          .all();
         // the same tombstone a deleted file gets: the songs leave playlists, and the phone at its next sync
-        apply(
-          root.id,
-          songs.map(({ id }) => ({ type: 'remove', id })),
-          now,
-        );
+        leavePlaylists(new Set(restamp(root.id, null, now)));
       });
       onChange();
     });
   }
 
+  /**
+   * Moves the root's songs whose removedAt is `from` to `to`, each with its own new seq, in one statement:
+   * a row at a time took 1.7 s for 5,000 songs. Returns their ids. Call inside a transaction.
+   */
+  function restamp(rootId: number, from: number | null, to: number | null) {
+    const match = and(
+      eq(tracks.rootId, rootId),
+      from === null ? isNull(tracks.removedAt) : eq(tracks.removedAt, from),
+    );
+    const ids = db
+      .select({ id: tracks.id })
+      .from(tracks)
+      .where(match)
+      .all()
+      .map(({ id }) => id);
+    if (ids.length === 0) return ids;
+    const { seq: last } = db
+      .update(syncState)
+      .set({ seq: sql`${syncState.seq} + ${ids.length}` })
+      .returning({ seq: syncState.seq })
+      .get();
+    db.run(
+      sql`update ${tracks} set "removedAt" = ${to}, "seq" = ${last - ids.length} + r.n
+        from (select "id", row_number() over (order by "id") as n from ${tracks} where ${match}) as r
+        where ${tracks.id} = r."id"`,
+    );
+    return ids;
+  }
+
   /** Undoes removeRoot: the songs it removed come back under their old ids; the scan that follows catches up. */
   function revive(rootId: number, removedAt: number) {
     db.transaction(() => {
-      const songs = db
-        .select({ id: tracks.id })
-        .from(tracks)
-        .where(and(eq(tracks.rootId, rootId), eq(tracks.removedAt, removedAt)))
-        .all();
-      for (const { id } of songs)
-        db.update(tracks)
-          .set({ removedAt: null, seq: nextSeq() })
-          .where(eq(tracks.id, id))
-          .run();
+      restamp(rootId, removedAt, null);
       db.update(roots)
         .set({ removedAt: null })
         .where(eq(roots.id, rootId))
         .run();
     });
+    onChange();
   }
 
   async function watch(root: Root) {

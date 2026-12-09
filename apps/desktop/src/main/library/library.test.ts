@@ -613,8 +613,21 @@ test('removing a folder leaves its files alone; adding it again brings back its 
   const list = library.createPlaylist('both', [a!.id, b!.id]);
   const entries = () =>
     library!.view().playlists.find((p) => p.id === list)!.trackIds;
+  // each change takes its own seq above every earlier one, so the phone pages through all of them
+  const seqs = () => {
+    const db = new Database(join(work, 'removable.db'), { readonly: true });
+    try {
+      return db.prepare('select seq from tracks order by seq').pluck().all();
+    } finally {
+      db.close();
+    }
+  };
+  const seqBefore = Math.max(...(seqs() as number[]));
 
   await library.removeRoot(folder);
+  const removedSeqs = seqs() as number[];
+  expect(new Set(removedSeqs).size).toBe(2);
+  expect(Math.min(...removedSeqs)).toBeGreaterThan(seqBefore);
   expect(library.view()).toMatchObject({ roots: [], tracks: [] });
   expect(entries()).toEqual([]);
   expect(files()).toEqual(before);
