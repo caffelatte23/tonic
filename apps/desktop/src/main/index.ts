@@ -87,6 +87,10 @@ void app.whenReady().then(() => {
         w.webContents.send('library:changed'),
       ),
     covers.remember,
+    (progress) =>
+      BrowserWindow.getAllWindows().forEach((w) =>
+        w.webContents.send('library:import-progress', progress),
+      ),
   );
   app.once('before-quit', (event) => {
     event.preventDefault();

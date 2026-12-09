@@ -21,6 +21,7 @@ export type TrackRow = Pick<
   | 'album'
   | 'trackNo'
   | 'discNo'
+  | 'year'
   | 'genre'
   | 'durationMs'
   | 'sampleRate'
@@ -59,6 +60,12 @@ export type LibraryView = {
   roots: string[];
   tracks: TrackRow[];
   playlists: PlaylistRow[];
+};
+
+export type ImportProgress = {
+  folder: string;
+  /** Null while discovering files, otherwise the fraction read (0–1). */
+  fraction: number | null;
 };
 
 /** The longest playlist name, in characters. */
@@ -198,6 +205,9 @@ export type Bridge = {
   library(): Promise<LibraryView>;
   /** Opens the folder picker and scans the chosen folder. Resolves with an error message, or null. */
   addFolder(): Promise<string | null>;
+  onImportProgress(
+    listener: (progress: ImportProgress | null) => void,
+  ): () => void;
   /** Writes `edit` into each song's file; resolves with the songs left as they were. The list follows through onLibraryChanged. */
   editTags(ids: TrackId[], edit: TagEdit): Promise<TagEditError[]>;
   /** Opens the image picker. Null when cancelled, a message when the image is not a JPEG or PNG. */

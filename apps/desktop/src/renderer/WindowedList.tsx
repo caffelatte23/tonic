@@ -25,6 +25,9 @@ export function WindowedList<T>({
   row,
   label,
   className,
+  onWidth,
+  children,
+  overscanRows = overscan,
 }: {
   as: 'tbody' | 'ul';
   items: readonly T[];
@@ -33,29 +36,35 @@ export function WindowedList<T>({
   row: (item: T, index: number) => ReactNode;
   label?: string;
   className?: string;
+  onWidth?: (width: number) => void;
+  children?: ReactNode;
+  overscanRows?: number;
 }) {
   const [box, setBox] = useState<HTMLElement | null>(null);
-  const [first, setFirst] = useState(0);
+  const [scrollTop, setScrollTop] = useState(0);
   const [height, setHeight] = useState(0);
 
   useEffect(() => {
     if (!box) return;
-    const observer = new ResizeObserver(() => setHeight(box.clientHeight));
+    const observer = new ResizeObserver(() => {
+      setHeight(box.clientHeight);
+      onWidth?.(box.clientWidth);
+    });
     observer.observe(box);
     return () => observer.disconnect();
-  }, [box]);
+  }, [box, onWidth]);
 
-  // keeps the first visible row in state, so a scroll inside one row does not re-render
   const onScroll = useCallback(
     (event: UIEvent<HTMLElement>) =>
-      setFirst(Math.floor(event.currentTarget.scrollTop / rowHeight)),
-    [rowHeight],
+      setScrollTop(event.currentTarget.scrollTop),
+    [],
   );
 
-  const start = Math.max(0, Math.min(first, items.length) - overscan);
+  const first = Math.floor(scrollTop / rowHeight);
+  const start = Math.max(0, Math.min(first, items.length) - overscanRows);
   const end = Math.min(
     items.length,
-    first + Math.ceil(height / rowHeight) + 1 + overscan,
+    first + Math.ceil(height / rowHeight) + 1 + overscanRows,
   );
   // the rows not drawn, as one empty row above and one below; padding would not do, since it sets a
   // floor on the scroller's own height
@@ -82,5 +91,6 @@ export function WindowedList<T>({
     spacer('before', start),
     items.slice(start, end).map((item, i) => row(item, start + i)),
     spacer('after', items.length - end),
+    children,
   );
 }

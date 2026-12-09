@@ -14,7 +14,12 @@ type Props = {
   imageSize?: ImageSize;
 } & (
   | { track: Artwork; round?: boolean }
-  | { tiles: readonly [Artwork, Artwork, Artwork, Artwork] }
+  | {
+      tiles:
+        | readonly [Artwork, Artwork]
+        | readonly [Artwork, Artwork, Artwork, Artwork];
+      round?: boolean;
+    }
 );
 
 const square = css({
@@ -45,7 +50,15 @@ function EmbeddedCover({ id, size }: { id: CoverId; size: ImageSize }) {
   );
 }
 
-function Tile({ track, imageSize }: { track: Artwork; imageSize: ImageSize }) {
+function Tile({
+  track,
+  imageSize,
+  mosaic = false,
+}: {
+  track: Artwork;
+  imageSize: ImageSize;
+  mosaic?: boolean;
+}) {
   const { album } = track;
   const { surface, figure } = useMemo(() => {
     const { background, foreground, shape } = generatedCover(
@@ -64,8 +77,14 @@ function Tile({ track, imageSize }: { track: Artwork; imageSize: ImageSize }) {
   }, [album]);
   const id = track.cover?.id;
   return (
-    <span className={square} style={surface}>
-      <span style={figure} />
+    <span
+      className={cx(
+        square,
+        mosaic && css({ aspectRatio: 'auto', minH: '[0]' }),
+      )}
+      style={surface}
+    >
+      {!mosaic && <span style={figure} />}
       {id && (
         <EmbeddedCover key={`${id}/${imageSize}`} id={id} size={imageSize} />
       )}
@@ -87,16 +106,19 @@ export function Cover(props: Props) {
           flexShrink: 0,
           aspectRatio: '[1]',
         }),
-        !tileGrid && props.round
-          ? css({ rounded: 'pill' })
-          : css({ rounded: 'control' }),
+        props.round ? css({ rounded: 'pill' }) : css({ rounded: 'control' }),
         tileGrid && css({ gridTemplateColumns: '[repeat(2, minmax(0, 1fr))]' }),
         className,
       )}
     >
       {tileGrid ? (
         props.tiles.map((track, index) => (
-          <Tile key={index} track={track} imageSize={imageSize} />
+          <Tile
+            key={index}
+            track={track}
+            imageSize={imageSize}
+            mosaic={props.round}
+          />
         ))
       ) : (
         <Tile track={props.track} imageSize={imageSize} />

@@ -1,7 +1,15 @@
+import { selectedTracks } from '@tonic/core';
 import { browser, views as shared } from '@tonic/core/browse';
 import { expect, test } from 'vitest';
 
-import { views, type BrowseView } from './views.ts';
+import {
+  albumsOf,
+  coverColumns,
+  popularTracks,
+  sortAlbums,
+  views,
+  type BrowseView,
+} from './views.ts';
 
 import type { TrackRow } from '../preload/bridge.ts';
 import type { ContentHash, SyncTrack, TrackId } from '@tonic/core/sync';
@@ -15,6 +23,7 @@ const track = (tags: Partial<TrackRow>): TrackRow => ({
   album: null,
   trackNo: null,
   discNo: null,
+  year: null,
   genre: null,
   durationMs: 1000,
   sampleRate: null,
@@ -44,6 +53,63 @@ const library = [
   track({ title: 'Loose', genre: 'Jazz' }),
 ];
 const browse = browser(views, library);
+
+test('album order uses the newest song, album name or album artist', () => {
+  const tracks = [
+    track({ artist: 'Z', album: 'Beta', trackNo: 1, addedAt: 20 }),
+    track({ artist: 'Z', album: 'Beta', trackNo: 2, addedAt: 40 }),
+    track({ artist: 'B', album: 'Gamma', addedAt: 30 }),
+    track({ artist: 'A', album: 'Alpha', addedAt: 10 }),
+  ];
+  const albums = albumsOf(browser(views, tracks)('albums', ''), new Set());
+  expect(sortAlbums(albums, 'recent').map(({ label }) => label)).toEqual([
+    'Beta',
+    'Gamma',
+    'Alpha',
+  ]);
+  expect(sortAlbums(albums, 'name').map(({ label }) => label)).toEqual([
+    'Alpha',
+    'Beta',
+    'Gamma',
+  ]);
+  expect(sortAlbums(albums, 'artist').map(({ label }) => label)).toEqual([
+    'Alpha',
+    'Gamma',
+    'Beta',
+  ]);
+});
+
+test('cover grid fits columns and gaps within the available width', () => {
+  expect(coverColumns(1148)).toEqual({ columns: 5, tileWidth: 210.4 });
+  expect(coverColumns(647).columns).toBe(2);
+  expect(coverColumns(648)).toEqual({ columns: 3, tileWidth: 200 });
+  expect(coverColumns(150)).toEqual({ columns: 1, tileWidth: 150 });
+});
+
+test('a sync dot requires all the album tracks to be chosen', () => {
+  const [album] = browse('albums', '').filter(
+    ({ sub }) => sub === 'ハナレグミ',
+  );
+  expect(album?.tracks).toHaveLength(2);
+  const chosen = (tracks: TrackId[], albums: string[]) =>
+    selectedTracks(
+      { tracks, albums, playlists: [] },
+      { tracks: library, playlists: [] },
+      0,
+    );
+  expect(
+    albumsOf([album!], chosen([album!.tracks[0]!.id], []))[0]?.synced,
+  ).toBe(false);
+  expect(albumsOf([album!], chosen([], [album!.key]))[0]?.synced).toBe(true);
+});
+
+test('popular songs are the five most played and exclude unplayed songs', () => {
+  const tracks = [0, 1, 5, 3, 4, 6, 2].map((playCount) => track({ playCount }));
+  expect(popularTracks(tracks).map((song) => song.playCount)).toEqual([
+    6, 5, 4, 3, 2,
+  ]);
+  expect(popularTracks(tracks.slice(0, 2))).toEqual(tracks.slice(1, 2));
+});
 
 test('every song lands in exactly one group of each view', () => {
   for (const view of Object.keys(views) as BrowseView[]) {

@@ -1,6 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
-import type { Bridge, PlayerView, QueueView } from './bridge.ts';
+import type {
+  Bridge,
+  ImportProgress,
+  PlayerView,
+  QueueView,
+} from './bridge.ts';
 import type { ThemePreference } from '@tonic/tokens';
 
 // main validated the setting before passing it in additionalArguments
@@ -18,7 +23,7 @@ function latest<T>(channel: string) {
     for (const listener of listeners) listener(value);
   });
   return (listener: (value: T) => void) => {
-    if (last) listener(last);
+    if (last !== undefined) listener(last);
     listeners.add(listener);
     return () => void listeners.delete(listener);
   };
@@ -31,6 +36,7 @@ contextBridge.exposeInMainWorld('tonic', {
   },
   library: () => ipcRenderer.invoke('library:get'),
   addFolder: () => ipcRenderer.invoke('library:add-folder'),
+  onImportProgress: latest<ImportProgress | null>('library:import-progress'),
   editTags: (ids, edit) => ipcRenderer.invoke('library:edit-tags', ids, edit),
   pickCover: () => ipcRenderer.invoke('library:pick-cover'),
   createPlaylist: (name, trackIds) =>
