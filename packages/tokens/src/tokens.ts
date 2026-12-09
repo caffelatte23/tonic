@@ -183,6 +183,7 @@ export const sizes = {
   sliderThumb: 10,
   volumePc: 96,
   albumCoverPc: 200,
+  albumCoverPhone: 232, // phone album detail
   artistCoverPc: 160,
   albumHeroPc: 180,
   syncBadgePc: 18,

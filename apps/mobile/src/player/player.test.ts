@@ -625,6 +625,21 @@ test('an edit never interrupts the song that plays', async () => {
   expect(lists.size).toBe(1);
 });
 
+test('play can turn shuffle on or off with the new queue', async () => {
+  const { player, queued, settle } = await playing(songs(10), 3);
+  await player.play(songs(10), 0, true);
+  settle();
+  let state = player.state();
+  expect(state.status === 'active' && state.shuffle).toBe(true);
+  expect(queued()[0]).toBe(1);
+  expect(queued()).not.toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  await player.play(songs(10), 0, false);
+  settle();
+  state = player.state();
+  expect(state.status === 'active' && state.shuffle).toBe(false);
+  expect(queued()).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+});
+
 test('shuffled songs are each heard once, then the same order waits at its start', async () => {
   const { player, heard, now, heardNext, queued, list, settle } = await playing(
     songs(10),

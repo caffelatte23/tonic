@@ -9,6 +9,7 @@ import {
   groupLines,
   matching,
   openedGroup,
+  pcOnlyCount,
   queueFrom,
   viewLines,
   type BrowseView,
@@ -154,17 +155,35 @@ test("an artist's songs are under album headings, and another artist is named", 
 
 test('an album has track numbers, and disc headings only with more than one disc', () => {
   const album = open('albums', 'Best');
-  expect(groupFacts('albums', album)).toEqual(['Aoi', '2020 · 3 曲 · 9:15']);
+  expect(groupFacts('albums', album)).toEqual(['Aoi · 2020']);
   expect(texts(groupLines('albums', album))).toEqual([
     '# ディスク 1',
-    ['1', 'A', 'Aoi feat. Ken', '3:05'],
-    ['2', 'B', '', '3:05'],
+    ['01', 'A', 'Aoi feat. Ken', '3:05'],
+    ['02', 'B', '', '3:05'],
     '# ディスク 2',
-    ['1', 'D2', '', '3:05'],
+    ['01', 'D2', '', '3:05'],
   ]);
   expect(texts(groupLines('albums', open('albums', 'Album 1')))).toEqual([
-    ['1', 'Early', '', '3:05'],
+    ['01', 'Early', '', '3:05'],
   ]);
+});
+
+test("an album counts the PC's songs that are not on the phone", () => {
+  const album = (...counts: (number | null | undefined)[]) =>
+    pcOnlyCount({
+      key: 'X',
+      label: 'X',
+      tracks: counts.map((albumTrackCount) =>
+        song({ album: 'X', albumTrackCount }),
+      ),
+    });
+  expect(album(9, 9, 9, 9, 9, 9, 9)).toBe(2);
+  expect(album(3, 3, 3)).toBe(0);
+  // songs saved before the count was kept say nothing; the PC may have changed between syncs
+  expect(album(null, undefined)).toBe(0);
+  expect(album(null, 4, 5)).toBe(2);
+  // the phone keeps a song the PC no longer counts
+  expect(album(1, 1)).toBe(0);
 });
 
 test('the songs without an album are one list, with no numbers', () => {
