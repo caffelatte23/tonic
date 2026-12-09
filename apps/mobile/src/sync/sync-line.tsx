@@ -167,8 +167,10 @@ function Preview({
         ListHeaderComponent={
           <View style={{ gap: space[3], paddingBottom: space[3] }}>
             <Text style={[theme.text.bodyLg, { color: colors.text }]}>
-              {plan.add.length} 曲を追加し、{plan.remove.length}{' '}
-              曲を削除します。{'\n'}再生履歴をPCへ送ります。
+              {`${plan.transfer.length} 曲を受け取り（新規 ${plan.add.length} 曲）、${plan.remove.length} 曲を削除します。`}
+              {plan.metadata.length > 0 &&
+                `\n${plan.metadata.length} 曲の情報を更新します。`}
+              {'\n'}再生履歴をPCへ送ります。
             </Text>
             {changed && (
               <Text
