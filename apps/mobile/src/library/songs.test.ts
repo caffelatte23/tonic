@@ -567,13 +567,23 @@ test('retries only missing covers and cleans up after a complete sync', async ()
       'x',
     );
   }
+  let online = true;
   const download = vi.fn<SyncPorts['downloadCover']>(async (_, id) => {
-    if (id === missing) throw new TypeError('connection lost');
+    if (id === missing) {
+      online = false;
+      throw new TypeError('connection lost');
+    }
     return saveCover(id, jpeg, jpeg.length);
   });
-  expect(await syncWith({ tracks }, { downloadCover: download })).toMatchObject(
-    { done: 0, total: 0, failed: 0 },
-  );
+  expect(
+    await syncWith(
+      { tracks },
+      {
+        downloadCover: download,
+        findPc: async () => (online ? pc : null),
+      },
+    ),
+  ).toMatchObject({ status: 'stopped', done: 0, total: 0, failed: 0 });
   expect(download.mock.calls.map(([, id]) => id)).toEqual([shared, missing]);
   expect(coverIds().has(shared)).toBe(true);
   expect(coverIds().has(unused)).toBe(true);
@@ -582,7 +592,7 @@ test('retries only missing covers and cleans up after a complete sync', async ()
     .mockClear()
     .mockImplementation((_, id) => saveCover(id, jpeg, jpeg.length));
   expect(await syncWith({ tracks }, { downloadCover: download })).toMatchObject(
-    { done: 0, total: 0, failed: 0 },
+    { status: 'done', done: 0, total: 0, failed: 0 },
   );
   expect(download.mock.calls.map(([, id]) => id)).toEqual([missing]);
   expect(coverIds()).toEqual(new Set([shared, missing]));

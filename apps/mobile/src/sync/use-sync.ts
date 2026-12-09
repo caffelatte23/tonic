@@ -1,7 +1,7 @@
 import { randomUUID } from 'expo-crypto';
 import { Paths } from 'expo-file-system';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import {
   coverIds,
@@ -32,19 +32,29 @@ import {
   songRequest,
   syncSnapshot,
 } from '@/sync/pc';
-import { runSync, type SyncState } from '@/sync/run';
+import {
+  previewSync,
+  runSync,
+  type PreparedSync,
+  type SyncResult,
+  type SyncState,
+} from '@/sync/run';
+
+import type { Pairing } from '@tonic/core/sync';
 
 export type SyncView =
   | SyncState
-  | { status: 'idle' }
+  | Exclude<SyncResult, { status: 'changed' }>
+  | ({ status: 'ready'; changed?: true } & PreparedSync)
   | { status: 'unpaired' }
   | { status: 'no-permission' }
   | { status: 'failed' };
 
-async function syncNow(show: (view: SyncView) => void): Promise<SyncView> {
-  const pairing = await loadPairing();
-  if (!pairing) return { status: 'unpaired' };
-  if (!(await allowLocalNetwork())) return { status: 'no-permission' };
+function syncNow(
+  pairing: Pairing,
+  confirmed: Extract<SyncView, { status: 'ready' }>,
+  show: (view: SyncView) => void,
+) {
   return runSync(
     {
       findPc: () => findPc(pairing),
@@ -72,42 +82,63 @@ async function syncNow(show: (view: SyncView) => void): Promise<SyncView> {
       removePlays,
     },
     show,
+    confirmed,
   );
 }
 
 const awakeTag = 'sync';
-// outside the hook: one run at a time, whatever the screen does
-let running = false;
 
-/** 「同期」: the run's state. `onEnd` is called after each run, whatever came of it. */
+/** The shared tab state. `onEnd` refreshes the library after each attempt to sync. */
 export function useSync(onEnd: () => void) {
-  const [view, setView] = useState<SyncView>({ status: 'idle' });
+  const [view, setView] = useState<SyncView>({ status: 'looking' });
+  const busy = useRef(false);
 
-  const start = useCallback(async () => {
-    if (running) return;
-    running = true;
-    setView({ status: 'looking' });
-    try {
-      await activateKeepAwakeAsync(awakeTag);
-      setView(await syncNow(setView));
-    } catch (error) {
-      console.warn('[sync] failed', error);
-      setView({ status: 'failed' });
-    } finally {
-      running = false;
-      void deactivateKeepAwake(awakeTag);
-      onEnd();
-    }
-  }, [onEnd]);
+  const check = useCallback(
+    async (confirmed?: Extract<SyncView, { status: 'ready' }>) => {
+      if (busy.current) return;
+      busy.current = true;
+      setView({ status: 'looking' });
+      try {
+        const pairing = await loadPairing();
+        if (!pairing) return setView({ status: 'unpaired' });
+        if (!(await allowLocalNetwork()))
+          return setView({ status: 'no-permission' });
 
-  /** Takes a finished run off the screen; one with songs missing stays until the next run. */
-  const dismiss = useCallback(
-    () =>
-      setView((now) =>
-        now.status === 'done' && now.failed === 0 ? { status: 'idle' } : now,
-      ),
-    [],
+        if (confirmed) {
+          await activateKeepAwakeAsync(awakeTag);
+          const result = await syncNow(pairing, confirmed, setView);
+          setView(
+            result.status === 'changed'
+              ? { ...result, status: 'ready', changed: true }
+              : result,
+          );
+        } else {
+          const pc = await findPc(pairing);
+          if (!pc) return setView({ status: 'no-pc' });
+          const started = performance.now();
+          const plan = await previewSync(pc, {
+            allSongs,
+            syncSnapshot,
+            hasFile,
+          });
+          setView({ status: 'ready', pcId: pc.pcId, plan });
+          console.log(
+            `[sync] preview ${Math.round(performance.now() - started)} ms`,
+          );
+        }
+      } catch (error) {
+        console.warn('[sync] failed', error);
+        setView({ status: 'failed' });
+      } finally {
+        busy.current = false;
+        if (confirmed) {
+          void deactivateKeepAwake(awakeTag);
+          onEnd();
+        }
+      }
+    },
+    [onEnd],
   );
 
-  return { view, start, dismiss };
+  return { view, check };
 }
