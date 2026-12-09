@@ -347,7 +347,7 @@ function Contents({
         <Input.Root
           type='search'
           aria-label='プレイリストとアルバムを検索'
-          placeholder='プレイリスト・アルバム・アーティスト・曲名'
+          placeholder='リスト・アルバム・曲名'
           value={query}
           onValueChange={setQuery}
           className={cx(input(), css({ w: '[18rem]' }))}
