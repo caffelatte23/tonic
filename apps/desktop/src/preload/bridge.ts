@@ -175,6 +175,12 @@ export type PlayerView = {
   error: string | null;
 };
 
+/** Available Windows endpoints and the selection mpv is configured to use. */
+export type AudioOutputView = {
+  selected: string;
+  devices: { name: string; description: string }[];
+};
+
 /** The play queue, sent when it changes. */
 export type QueueView = {
   list: readonly TrackId[];
@@ -244,6 +250,8 @@ export type Bridge = {
   setRepeat(repeat: Repeat): Promise<void>;
   setShuffle(on: boolean): Promise<void>;
   setVolume(value: number): Promise<void>;
+  setAudioDevice(device: string): Promise<void>;
+  onAudioOutput(listener: (output: AudioOutputView) => void): () => void;
   /** Calls `listener` with the latest view now (if any) and on every change; returns the unsubscribe. */
   onPlayer(listener: (view: PlayerView) => void): () => void;
   /** Same, for the queue. */

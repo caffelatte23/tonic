@@ -15,6 +15,7 @@ import {
   type TrackId,
 } from '@tonic/core';
 
+import { audioOutputFor } from './audio-output.ts';
 import {
   currentTrack,
   idle,
@@ -25,7 +26,11 @@ import {
   type QueueState,
 } from './queue.ts';
 
-import type { PlayerView, QueueView } from '../../preload/bridge.ts';
+import type {
+  AudioOutputView,
+  PlayerView,
+  QueueView,
+} from '../../preload/bridge.ts';
 
 const mpvArgs = [
   '--idle=yes',
@@ -173,6 +178,8 @@ async function startMpv(
 type Options = {
   binary: string;
   volume: number;
+  audioDevice?: string;
+  onAudioOutput?(view: AudioOutputView): void;
   pathOf(id: TrackId): string | undefined;
   /** From the tags, so the PC and the phone count a play at the same point. */
   durationOf(id: TrackId): number;
@@ -187,6 +194,8 @@ const noTracks: readonly TrackId[] = [];
 export function createPlayer({
   binary,
   volume,
+  audioDevice = 'auto',
+  onAudioOutput,
   pathOf,
   durationOf,
   onView,
@@ -240,6 +249,21 @@ export function createPlayer({
   let mpv: Mpv | null = null;
   let starting: Promise<Mpv | null> | null = null;
   let quitting = false;
+  const forcedOutput = args.some((arg) => arg.startsWith('--ao='));
+  let audioOutput: AudioOutputView | undefined;
+
+  async function updateAudioOutput(m: Mpv, preferred: string) {
+    const output = audioOutputFor(
+      preferred,
+      await m.command('get_property', 'audio-device-list'),
+    );
+    if (output.selected !== (audioOutput?.selected ?? 'auto'))
+      await m.command('set_property', 'audio-device', output.selected);
+    audioDevice = output.selected;
+    audioOutput = output;
+    onAudioOutput?.(output);
+  }
+
   const view: Omit<PlayerView, 'trackId'> = {
     volume,
     paused: false,
@@ -304,6 +328,10 @@ export function createPlayer({
         }
         return;
       case 'property-change':
+        if (message.name === 'audio-device-list') {
+          void enqueue((m) => updateAudioOutput(m, audioDevice));
+          return;
+        }
         // unavailable while nothing is loaded: the bar keeps the last song's times
         if (message.data === undefined || message.data === null) return;
         if (message.name === 'eof-reached')
@@ -326,6 +354,7 @@ export function createPlayer({
   function gone(which: Mpv) {
     if (mpv !== which) return;
     mpv = null;
+    audioOutput = undefined;
     which.proc.kill();
     which.socket.destroy();
     if (quitting) return;
@@ -356,11 +385,28 @@ export function createPlayer({
         let started: Mpv | undefined;
         started = await startMpv(
           binary,
-          [...args, `--volume=${view.volume}`],
+          [
+            ...args,
+            `--volume=${view.volume}`,
+            // Keep the audio track alive if WASAPI reloads before the hotplug event arrives.
+            ...(!forcedOutput && onAudioOutput
+              ? ['--audio-fallback-to-null=yes']
+              : []),
+          ],
           (message) => started && onMessage(started, message),
           () => started && gone(started),
         );
+        if (!forcedOutput && onAudioOutput)
+          await updateAudioOutput(started, audioDevice).catch(
+            (error: unknown) => console.error('[player] audio output', error),
+          );
         mpv = started;
+        if (!forcedOutput && onAudioOutput)
+          await started
+            .command('observe_property', 5, 'audio-device-list')
+            .catch((error: unknown) =>
+              console.error('[player] audio output', error),
+            );
         [state] = reduce(state, { type: 'close', atMs: view.positionMs });
         view.error = null;
         push();
@@ -482,9 +528,14 @@ export function createPlayer({
         await m.command('set_property', 'volume', view.volume);
       });
     },
+    setAudioDevice(device: string) {
+      if (forcedOutput) return;
+      return enqueue((m) => updateAudioOutput(m, device));
+    },
     resendView() {
       push();
       if (queue) onQueue(queue);
+      if (audioOutput) onAudioOutput?.(audioOutput);
     },
 
     /**

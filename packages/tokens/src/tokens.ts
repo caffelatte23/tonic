@@ -192,6 +192,7 @@ export const sizes = {
   syncDotPc: 6,
   importRailPc: 4,
   settingsPc: 788, // PC settings column
+  audioOutputPc: 420, // PC settings output selector
   themePreviewPc: 64, // PC theme picture height
 } as const;
 
