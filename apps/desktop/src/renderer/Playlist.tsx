@@ -20,6 +20,7 @@ import {
 } from '../preload/bridge.ts';
 import { AlertDialog } from '../ui/alert-dialog.ts';
 import { Input } from '../ui/input.ts';
+import { Icon } from './icons.tsx';
 import { WindowedList } from './WindowedList.tsx';
 
 type Entry = { id: TrackId; index: number };
@@ -424,4 +425,3 @@ export function DeletePlaylist({
     </AlertDialog.Root>
   );
 }
-import { Icon } from './icons.tsx';
