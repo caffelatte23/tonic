@@ -21,6 +21,7 @@ import { input } from '../../styled-system/recipes';
 import { Checkbox } from '../ui/checkbox.ts';
 import { Input } from '../ui/input.ts';
 import { dateTime } from './clock.ts';
+import { Icon } from './icons.tsx';
 import { SyncLog } from './SyncLog.tsx';
 import { WindowedList } from './WindowedList.tsx';
 
@@ -365,7 +366,12 @@ function Playlists({
                   <span
                     aria-hidden
                     title='スマートプレイリスト：条件で曲が決まります'
-                    className={css({ color: 'textSub', mr: '2' })}
+                    className={css({
+                      display: 'inline-block',
+                      verticalAlign: 'middle',
+                      color: 'textSub',
+                      mr: '2',
+                    })}
                   >
                     <Icon name='smart' size='inline' />
                   </span>
@@ -506,4 +512,3 @@ function Albums({
     </section>
   );
 }
-import { Icon } from './icons.tsx';

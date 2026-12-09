@@ -15,6 +15,7 @@ import { css, cx } from '../../styled-system/css';
 import { button, input } from '../../styled-system/recipes';
 import { Input } from '../ui/input.ts';
 import { createMenuController, Menu } from '../ui/menu.ts';
+import { Icon } from './icons.tsx';
 import { menuContent, menuItem } from './popup.ts';
 import { EditTags } from './TagEditor.tsx';
 import { views, type BrowseView } from './views.ts';
@@ -531,4 +532,3 @@ export function Browse({
     </section>
   );
 }
-import { Icon } from './icons.tsx';

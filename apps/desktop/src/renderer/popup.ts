@@ -6,6 +6,8 @@ export const menuContent = css({
   maxW: '[20rem]',
   p: '1',
   bg: 'surface',
+  // a popover does not inherit it: the browser gives it black
+  color: 'text',
   borderWidth: '1px',
   borderColor: 'line',
   rounded: 'control',

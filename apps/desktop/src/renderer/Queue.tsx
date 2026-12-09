@@ -10,6 +10,7 @@ import {
 
 import { css, cx } from '../../styled-system/css';
 import { iconButton } from '../../styled-system/recipes';
+import { Icon } from './icons.tsx';
 import { useQueue } from './useQueue.ts';
 import { WindowedList } from './WindowedList.tsx';
 
@@ -226,4 +227,3 @@ export function QueuePanel({ tracks }: { tracks: TrackRow[] }) {
     </aside>
   );
 }
-import { Icon } from './icons.tsx';

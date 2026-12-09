@@ -27,6 +27,7 @@ import { css, cx } from '../../styled-system/css';
 import { button, iconButton, input } from '../../styled-system/recipes';
 import { Input } from '../ui/input.ts';
 import { Select } from '../ui/select.ts';
+import { Icon } from './icons.tsx';
 import { DeletePlaylist, Name } from './Playlist.tsx';
 import { menuContent, menuItem } from './popup.ts';
 import { WindowedList } from './WindowedList.tsx';
@@ -586,4 +587,3 @@ function NumberField({
     />
   );
 }
-import { Icon } from './icons.tsx';
