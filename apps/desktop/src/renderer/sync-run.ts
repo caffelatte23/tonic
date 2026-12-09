@@ -1,5 +1,7 @@
 import { bytes } from '@tonic/core';
 
+import { dateTime } from './clock.ts';
+
 import type { SyncRun } from '../preload/bridge.ts';
 
 /** A phone reports at least once a second while it syncs; one this long silent has stopped. */
@@ -8,16 +10,19 @@ export const silentMs = 30_000;
 export const isRunning = (run: SyncRun, now: number) =>
   run.state === 'running' && now - run.at < silentMs;
 
-/** How a run is going, or how it went. */
-export function outcome(run: SyncRun, now: number) {
+/** The last sync in words: how far it has got, when it ended, and why it stopped if it did. */
+export function lastSync(run: SyncRun | undefined, now: number) {
+  if (!run) return 'まだ同期していません。';
   const { done, total, failed } = run;
-  const parts = isRunning(run, now)
-    ? [`${done} / ${total} 曲`, bytes(run.bytes)]
-    : run.state !== 'done'
-      ? ['途中で止まりました', `${done} / ${total} 曲`]
-      : total === 0
-        ? ['完了', '変更なし']
-        : ['完了', `${done} 曲`, bytes(run.bytes)];
-  if (failed > 0) parts.push(`失敗 ${failed} 曲`);
-  return parts.join('・');
+  if (isRunning(run, now))
+    return `同期しています。${done} / ${total} 曲・${bytes(run.bytes)}`;
+  const when = dateTime.format(run.at);
+  const missed = failed > 0 ? `${failed} 曲は送れませんでした。` : '';
+  if (run.state === 'done') return `前回は${when}に同期しました。${missed}`;
+  // the phone reports 'stopped' only when the songs do not fit (apps/mobile/src/sync/run.ts); a silent run lost the PC
+  const reason =
+    run.state === 'stopped'
+      ? 'スマホの空きが足りなかったためです。'
+      : 'スマホとの接続が切れたためです。';
+  return `前回の同期は${when}に ${done} / ${total} 曲で止まりました。${reason}${missed}`;
 }
