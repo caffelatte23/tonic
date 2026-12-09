@@ -145,6 +145,22 @@ test('three playlists, songs added and reordered, survive a restart, and play to
   await expect
     .poll(() => titles(page, '朝'))
     .toEqual(['Song 5', 'Song 3', 'Song 1']);
+  // the panel finds only songs not yet in, and + puts one last
+  const panel = page.getByRole('complementary', { name: '曲を追加' });
+  await panel.getByRole('searchbox').fill('Song');
+  await expect
+    .poll(() =>
+      panel
+        .getByRole('button', { name: /を追加$/ })
+        .evaluateAll((buttons) =>
+          buttons.map((b) => b.getAttribute('aria-label')),
+        ),
+    )
+    .toEqual(['Song 2 を追加', 'Song 4 を追加', 'Song 6 を追加']);
+  await panel.getByRole('button', { name: 'Song 4 を追加' }).click();
+  await expect
+    .poll(() => titles(page, '朝'))
+    .toEqual(['Song 5', 'Song 3', 'Song 1', 'Song 4']);
   await shoot(page, 'pr08-playlist.png');
 
   await app!.close();
@@ -166,7 +182,7 @@ test('three playlists, songs added and reordered, survive a restart, and play to
   await nav(page).getByRole('button', { name: '朝', exact: true }).click();
   await expect
     .poll(() => titles(page, '朝'))
-    .toEqual(['Song 5', 'Song 3', 'Song 1']);
+    .toEqual(['Song 5', 'Song 3', 'Song 1', 'Song 4']);
 
   await page
     .getByRole('main')
@@ -180,10 +196,10 @@ test('three playlists, songs added and reordered, survive a restart, and play to
         if (now && order.at(-1) !== now) order.push(now);
         return order.length;
       },
-      { timeout: 15_000, interval: 100 },
+      { timeout: 20_000, interval: 100 },
     )
-    .toBe(3);
-  expect(order).toEqual(['Song 5', 'Song 3', 'Song 1']);
+    .toBe(4);
+  expect(order).toEqual(['Song 5', 'Song 3', 'Song 1', 'Song 4']);
 }, 90_000);
 
 test('rename and delete: the name is saved, Esc keeps the old one, delete asks first', async () => {
