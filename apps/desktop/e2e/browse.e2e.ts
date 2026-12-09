@@ -401,6 +401,34 @@ test('the playlist header shows four covers and its sync switch changes only tha
     await sync.click();
     await expect.poll(stored).toEqual(start);
 
+    // a narrow window keeps four song rows and three results in view
+    const find = page
+      .getByRole('complementary', { name: '曲を追加' })
+      .getByRole('searchbox');
+    const shown = (name: string) =>
+      page
+        .getByRole('list', { name, exact: true })
+        .evaluate((list) => list.clientHeight);
+    await find.fill('Song 1');
+    await resize(800, 640);
+    await expect
+      .poll(() => shown('Header fixture'))
+      .toBeGreaterThanOrEqual(4 * 52);
+    // the third result ends inside the list, not under its scroll
+    await expect
+      .poll(() =>
+        page
+          .getByRole('list', { name: '見つかった曲' })
+          .evaluate(
+            (list) =>
+              list.children[2]!.getBoundingClientRect().bottom <=
+              list.getBoundingClientRect().bottom + 1,
+          ),
+      )
+      .toBe(true);
+    await resize(1440, 900);
+    await find.fill('');
+
     if (screenshotDir) {
       await sync.click();
       await sync.and(page.locator('[aria-checked=true]')).waitFor();
@@ -413,9 +441,6 @@ test('the playlist header shows four covers and its sync switch changes only tha
       await setTheme('ライト');
       await open('Header fixture');
       await screenshot('d-05a-mono-1440x900', { width: 1440, height: 900 });
-      const find = page
-        .getByRole('complementary', { name: '曲を追加' })
-        .getByRole('searchbox');
       await find.fill('Song 1');
       await screenshot('d-05b-mono-1440x900', { width: 1440, height: 900 });
       await setTheme('ダーク');
@@ -424,6 +449,13 @@ test('the playlist header shows four covers and its sync switch changes only tha
       await screenshot('d-05b-dark-1440x900', { width: 1440, height: 900 });
       await resize(800, 640);
       await screenshot('d-05b-dark-800x640', { width: 800, height: 640 });
+      await page
+        .getByRole('complementary', { name: '曲を追加' })
+        .evaluate((panel) => panel.scrollIntoView({ block: 'end' }));
+      await screenshot('d-05b-dark-800x640-panel', {
+        width: 800,
+        height: 640,
+      });
       await resize(1440, 900);
       await setTheme('端末に合わせる');
     }
