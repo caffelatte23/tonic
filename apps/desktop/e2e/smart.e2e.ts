@@ -286,7 +286,7 @@ test('in a 5,075-song library, a rule edit is painted in under 100 ms', async ()
     .waitFor({ state: 'detached' });
   expect(await playlistCount(page)).toBe(made);
 
-  await setTheme(page, 'ライト');
+  await setTheme(page, '白黒');
   await startNew(page, '夜更けに');
   await shoot(page, 'd-05d-mono-1440x900.png');
   // at the smallest window every control is still reachable, and nothing scrolls sideways
