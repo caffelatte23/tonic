@@ -45,6 +45,7 @@ const navButton = cx(
 /** The library as main has it, reloaded whenever songs change; `reload` also catches a new, empty folder. */
 function useLibrary() {
   const [view, setView] = useState<LibraryView>({
+    lastCheckedAt: null,
     roots: [],
     tracks: [],
     playlists: [],

@@ -50,11 +50,11 @@ afterEach(async () => {
 
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
-async function launch(): Promise<Page> {
+async function launch(profile = userData): Promise<Page> {
   app = await _electron.launch({
     executablePath,
     args: packagedApp ? [] : [appDir],
-    env: { ...process.env, TONIC_USER_DATA: userData },
+    env: { ...process.env, TONIC_USER_DATA: profile },
   });
   // the folder dialog is native; answer it from the main process instead
   await app.evaluate(({ dialog }, dir) => {
@@ -82,7 +82,10 @@ function dbCounts() {
 async function screenshot(page: Page, name: string) {
   if (!screenshotDir) return;
   mkdirSync(screenshotDir, { recursive: true });
-  await page.screenshot({ path: join(screenshotDir, `${name}.png`) });
+  await page.screenshot({
+    path: join(screenshotDir, `${name}.png`),
+    scale: 'css',
+  });
 }
 
 test('picking a folder lists every song, and the list follows the folder', async () => {
@@ -193,6 +196,72 @@ test('removing the folder leaves its files as they were; adding it again brings 
   await folder.waitFor();
   expect(dbCounts()).toEqual({ rows: 13, live: 12, unhashed: 0 });
   expect(files()).toEqual(before);
+});
+
+test('checking the watched folder shows the import banner and updates the last checked time', async () => {
+  const page = await launch(join(work, 'check-profile'));
+  await page.getByText('まだ曲がありません').waitFor();
+  await page.getByRole('button', { name: '設定' }).click();
+  await page.getByRole('button', { name: 'フォルダを追加' }).click();
+  const check = page.getByRole('button', { name: '今すぐ確かめる' });
+  await check.click();
+  const time = page.locator('time');
+  await time.waitFor();
+  const before = await time.textContent();
+  await check.click({ trial: true });
+
+  // The screen shows minutes, so cross a minute boundary without waiting for the clock.
+  await app!.evaluate(() => {
+    const now = Date.now;
+    Date.now = () => now() + 60_000;
+  });
+  await page.evaluate(() => {
+    const observer = new MutationObserver((changes) => {
+      const appeared = changes.some(({ addedNodes }) =>
+        [...addedNodes].some((node) =>
+          node.textContent?.includes('新しい曲を取り込んでいます'),
+        ),
+      );
+      if (appeared) {
+        document.body.dataset.importBannerSeen = 'true';
+        observer.disconnect();
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+  const copied = join(music, 'check now.flac');
+  copyFileSync(spare, copied);
+  try {
+    await check.click();
+    await page.locator('[data-import-banner-seen]').waitFor();
+    await expect.poll(() => time.textContent()).not.toBe(before);
+    await page.getByRole('button', { name: '曲', exact: true }).click();
+    await expect.poll(() => songCount(page)).toBe('13 曲');
+    await page.getByRole('button', { name: '設定' }).click();
+  } finally {
+    unlinkSync(copied);
+  }
+
+  for (const [label, theme, width, height] of [
+    ['ダーク', 'dark', 1440, 900],
+    ['白黒', 'mono', 1440, 900],
+    ['ダーク', 'dark', 800, 640],
+  ] as const) {
+    await page.getByText(label, { exact: true }).click();
+    await page.locator(`html[data-theme="${theme}"]`).waitFor();
+    await app!.evaluate(
+      ({ BrowserWindow }, [w, h]) =>
+        BrowserWindow.getAllWindows()[0]!.setContentSize(w, h),
+      [width, height] as const,
+    );
+    await expect
+      .poll(() => page.evaluate(() => [innerWidth, innerHeight]))
+      .toEqual([width, height]);
+    expect(
+      await check.evaluate((el) => el.getBoundingClientRect().right),
+    ).toBeLessThanOrEqual(width);
+    await screenshot(page, `check-folders-${theme}-${width}x${height}`);
+  }
 });
 
 test('a deleted root leaves the library intact and the app idle', async () => {

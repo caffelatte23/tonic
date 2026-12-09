@@ -21,7 +21,7 @@ const json = { 'content-type': 'application/json' };
 /** No songs; server.test.ts covers the routes that send them. */
 const host: SyncHost = {
   library: {
-    view: () => ({ roots: [], tracks: [], playlists: [] }),
+    view: () => ({ lastCheckedAt: null, roots: [], tracks: [], playlists: [] }),
     syncTracks: () => [],
     syncRemovals: () => [],
     pathOf: () => undefined,

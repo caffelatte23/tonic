@@ -126,6 +126,7 @@ export function openLibrary(
   const unhashable = new Set<TrackId>();
   let closed = false;
   let hashRun: Promise<void> | undefined;
+  let lastCheckedAt: number | null = null;
   // scans run one at a time: two scans planned from the same DB state would both add a new file
   let queue = Promise.resolve();
   const serialize = (task: () => Promise<void>) => {
@@ -480,10 +481,33 @@ export function openLibrary(
     if (stop) unwatch.set(root.id, stop);
   }
 
-  // catch up with whatever changed while the app was closed; this also starts the watches
-  for (const root of liveRoots()) {
-    void serialize(() => reconcile(root, ['']));
+  function checkFolders(importing: boolean) {
+    return serialize(async () => {
+      if (closed) return;
+      const folders = liveRoots();
+      const errors: unknown[] = [];
+      try {
+        for (const root of folders) {
+          try {
+            // oxlint-disable-next-line react-doctor/async-await-in-loop -- same disk as the scans above
+            await reconcile(root, [''], importing);
+          } catch (error) {
+            errors.push(error);
+          }
+        }
+        if (errors.length) throw new AggregateError(errors);
+        if (!closed && folders.length) {
+          lastCheckedAt = Date.now();
+          onChange();
+        }
+      } finally {
+        if (importing) onImportProgress?.(null);
+      }
+    });
   }
+
+  // catch up with whatever changed while the app was closed; this also starts the watches
+  void checkFolders(false);
   void fillHashes();
 
   return {
@@ -521,6 +545,7 @@ export function openLibrary(
     },
 
     removeRoot,
+    checkFolders: () => checkFolders(true),
 
     /** Appends plays and skips, all or none. A resent event (same id) is kept once, one for an unknown song not at all. */
     record(events: readonly PlayEvent[]) {
@@ -671,6 +696,7 @@ export function openLibrary(
         (entry) => entry.playlistId,
       );
       return {
+        lastCheckedAt,
         playlists: db
           .select({
             id: playlists.id,

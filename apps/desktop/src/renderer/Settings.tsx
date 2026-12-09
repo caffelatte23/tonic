@@ -2,7 +2,9 @@ import { themes, type ThemePreference } from '@tonic/tokens';
 import { useCallback, useEffect, useState } from 'react';
 
 import { css } from '../../styled-system/css';
+import { button } from '../../styled-system/recipes';
 import { Radio } from '../ui/radio.ts';
+import { dateTime } from './clock.ts';
 import { Confirm } from './Confirm.tsx';
 import { ImportBanner } from './ImportBanner.tsx';
 import { AddFolder } from './Library.tsx';
@@ -72,6 +74,21 @@ export function Settings({
   library: LibraryView;
   onAdded: () => void;
 }) {
+  const [checking, setChecking] = useState(false);
+  const [checkFailed, setCheckFailed] = useState(false);
+  const { lastCheckedAt } = library;
+  const checkFolders = useCallback(async () => {
+    setChecking(true);
+    setCheckFailed(false);
+    try {
+      await window.tonic.checkFolders();
+    } catch {
+      setCheckFailed(true);
+    } finally {
+      setChecking(false);
+    }
+  }, []);
+
   return (
     <div className={css({ overflowY: 'auto', minH: '[0]' })}>
       <div className={css({ maxW: 'settingsPc' })}>
@@ -94,17 +111,54 @@ export function Settings({
             指定したフォルダを監視し、曲が増えたり変わったりしたら自動で取り込みます。
           </p>
           {library.roots.length > 0 && (
-            <ul
-              className={css({
-                borderWidth: '1px',
-                borderColor: 'line',
-                rounded: 'control',
-              })}
-            >
-              {library.roots.map((root) => (
-                <Folder key={root} path={root} />
-              ))}
-            </ul>
+            <>
+              <ul
+                className={css({
+                  borderWidth: '1px',
+                  borderColor: 'line',
+                  rounded: 'control',
+                })}
+              >
+                {library.roots.map((root) => (
+                  <Folder key={root} path={root} />
+                ))}
+              </ul>
+              <div
+                className={css({
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '3',
+                  mt: '3',
+                })}
+              >
+                <output
+                  className={css({ textStyle: 'caption', color: 'textSub' })}
+                >
+                  {lastCheckedAt === null ? (
+                    'まだ音楽フォルダ全体を確かめていません。'
+                  ) : (
+                    <>
+                      最後に確かめたのは
+                      <time dateTime={new Date(lastCheckedAt).toISOString()}>
+                        {dateTime.format(lastCheckedAt)}
+                      </time>
+                      です。
+                    </>
+                  )}
+                  {checkFailed && ' 音楽フォルダを確かめられませんでした。'}
+                </output>
+                <button
+                  type='button'
+                  disabled={checking}
+                  onClick={checkFolders}
+                  className={button()}
+                >
+                  {checking ? '確認中…' : '今すぐ確かめる'}
+                </button>
+              </div>
+            </>
           )}
         </section>
         <section className={section}>

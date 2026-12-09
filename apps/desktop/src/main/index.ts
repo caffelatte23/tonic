@@ -321,6 +321,7 @@ void app.whenReady().then(() => {
     if (typeof path !== 'string') throw new TypeError('path must be a string');
     return library.removeRoot(path);
   });
+  ipcMain.handle('library:check-folders', () => library.checkFolders());
 
   ipcMain.handle(
     'library:pick-cover',
