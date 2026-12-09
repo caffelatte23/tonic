@@ -18,6 +18,16 @@ export type SyncSelection = v.InferOutput<typeof syncSelection>;
 
 export const emptySelection: SyncSelection = { playlists: [], albums: [] };
 
+/** `selection` with the playlist `id` chosen or not; everything else as it was. */
+export const withPlaylist = (
+  selection: SyncSelection,
+  id: PlaylistId,
+  on: boolean,
+): SyncSelection => {
+  const rest = selection.playlists.filter((p) => p !== id);
+  return { ...selection, playlists: on ? [...rest, id] : rest };
+};
+
 /** The part of a playlist the selection reads: a smart one (`rule` set) picks by its rule, a manual one by `trackIds`. */
 export type SelectablePlaylist = {
   id: PlaylistId;

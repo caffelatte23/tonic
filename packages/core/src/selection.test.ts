@@ -8,6 +8,7 @@ import {
   selectedPlaylists,
   selectedTracks,
   totalBytes,
+  withPlaylist,
   type SelectablePlaylist,
   type SyncSelection,
 } from './selection.ts';
@@ -236,5 +237,34 @@ describe('followAlbums', () => {
     ],
   ])('nothing is added for %s', (_, edited, edit) => {
     expect(followAlbums(chosen, edited, edit)).toEqual(chosen);
+  });
+});
+
+describe('withPlaylist', () => {
+  const selection: SyncSelection = {
+    playlists: [1, 2] as PlaylistId[],
+    albums: ['a'],
+    tracks: [7] as TrackId[],
+  };
+
+  test('turning one on adds only it', () => {
+    expect(withPlaylist(selection, 3 as PlaylistId, true)).toEqual({
+      ...selection,
+      playlists: [1, 2, 3],
+    });
+  });
+
+  test('turning one off takes out only it', () => {
+    expect(withPlaylist(selection, 1 as PlaylistId, false)).toEqual({
+      ...selection,
+      playlists: [2],
+    });
+  });
+
+  test('a repeat changes nothing', () => {
+    expect(withPlaylist(selection, 2 as PlaylistId, true).playlists).toEqual([
+      1, 2,
+    ]);
+    expect(withPlaylist(selection, 3 as PlaylistId, false)).toEqual(selection);
   });
 });
