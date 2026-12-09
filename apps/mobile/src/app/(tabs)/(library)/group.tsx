@@ -1,33 +1,51 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Cover } from '@/components/cover';
 import { IconButton } from '@/components/icon-button';
 import {
+  artistAlbums,
   groupFacts,
+  groupHref,
   groupLines,
+  mostPlayed,
   openedGroup,
   pcOnlyCount,
   queueFrom,
+  type Line,
 } from '@/library/browse';
+import { Tile } from '@/library/cover-grid';
 import { LineList } from '@/library/line-list';
+import { allPlays, type StoredPlay, type StoredSong } from '@/library/songs';
 import { useLibrary } from '@/library/use-library';
 import { player } from '@/player/use-player';
-import { useAppTheme } from '@/theme/app-theme';
-
-import type { StoredSong } from '@/library/songs';
+import { useAppTheme, useTileWidth } from '@/theme/app-theme';
 
 /** Turns shuffle on and plays the songs from a random one. */
 const playShuffled = (queue: StoredSong[]) =>
   void player.play(queue, Math.floor(Math.random() * queue.length), true);
 
-/** One artist, album or playlist, named by `groupHref`. An album shows its cover and plays in order or shuffled. */
+const openAlbum = (key: string) => router.push(groupHref('albums', key));
+
+/**
+ * One artist, album or playlist, named by `groupHref`. An album shows its cover, an artist its albums and most played
+ * songs, and both play in order or shuffled.
+ */
 export default function GroupScreen() {
   const { theme } = useAppTheme();
   const { colors, space, layout, sizes } = theme;
+  const tileWidth = useTileWidth();
   const { view, key } = useLocalSearchParams();
   const { songs } = useLibrary();
+  // read again on each visit, as songs may have played since
+  const [plays, setPlays] = useState<StoredPlay[]>([]);
+  useFocusEffect(
+    useCallback(() => {
+      if (view === 'artists') void allPlays().then(setPlays);
+    }, [view]),
+  );
   if (songs.status === 'loading') return null;
 
   const opened =
@@ -46,9 +64,17 @@ export default function GroupScreen() {
     );
 
   const { group } = opened;
-  const lines = groupLines(opened.view, group);
+  const artist = opened.view === 'artists';
   const album = opened.view === 'albums' && group.key !== '';
-  const { queue } = queueFrom(lines, '');
+  const all = groupLines(opened.view, group);
+  const { queue } = queueFrom(all, '');
+  const played = artist ? mostPlayed(group, plays) : [];
+  const lines: Line[] = artist
+    ? played.length > 0
+      ? [{ type: 'heading', key: 'played', title: 'よく聴く曲' }, ...played]
+      : []
+    : all;
+  const section = [theme.text.section, { color: colors.text }];
   const titles = (
     <View style={{ flex: 1, gap: space[1] }}>
       <Text
@@ -64,36 +90,62 @@ export default function GroupScreen() {
       ))}
     </View>
   );
+  const controls = (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space[3] }}>
+      {titles}
+      <IconButton
+        symbol='shuffle'
+        label='シャッフル再生'
+        outlined
+        onPress={() => playShuffled(queue)}
+      />
+      <IconButton
+        symbol='play_arrow'
+        label='再生'
+        size='touchLg'
+        filled
+        onPress={() => void player.play(queue, 0, false)}
+      />
+    </View>
+  );
+  const padded = {
+    gap: space[6],
+    paddingHorizontal: layout.phonePaddingX,
+    paddingBottom: space[3],
+  };
   const header = album ? (
-    <View
-      style={{
-        gap: space[6],
-        paddingHorizontal: layout.phonePaddingX,
-        paddingBottom: space[3],
-      }}
-    >
+    <View style={padded}>
       <Cover
         track={group.tracks.find(({ cover }) => cover) ?? group.tracks[0]!}
         glow
         style={{ width: sizes.albumCoverPhone, alignSelf: 'center' }}
       />
-      <View
-        style={{ flexDirection: 'row', alignItems: 'center', gap: space[3] }}
-      >
-        {titles}
-        <IconButton
-          symbol='shuffle'
-          label='シャッフル再生'
-          outlined
-          onPress={() => playShuffled(queue)}
-        />
-        <IconButton
-          symbol='play_arrow'
-          label='再生'
-          size='touchLg'
-          filled
-          onPress={() => void player.play(queue, 0, false)}
-        />
+      {controls}
+    </View>
+  ) : artist ? (
+    <View style={padded}>
+      {controls}
+      <View style={{ gap: space[3] }}>
+        <Text accessibilityRole='header' style={section}>
+          アルバム
+        </Text>
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            columnGap: space[4],
+            rowGap: space[6],
+          }}
+        >
+          {artistAlbums(group).map((line) => (
+            <Tile
+              key={line.key}
+              line={line}
+              width={tileWidth}
+              onOpen={openAlbum}
+            />
+          ))}
+        </View>
       </View>
     </View>
   ) : (
@@ -123,6 +175,12 @@ export default function GroupScreen() {
       </Text>
     ) : undefined;
   return (
-    <LineList lines={lines} header={header} footer={footer} ruled={album} />
+    <LineList
+      lines={lines}
+      header={header}
+      footer={footer}
+      ruled={album || artist}
+      covers={artist}
+    />
   );
 }

@@ -8,7 +8,7 @@ import {
   type Group,
 } from '@tonic/core/browse';
 
-import type { StoredSong } from '@/library/songs';
+import type { StoredPlay, StoredSong } from '@/library/songs';
 import type { SyncPlaylist } from '@tonic/core/sync';
 
 export type BrowseView = keyof typeof views | 'playlists';
@@ -103,19 +103,54 @@ const mixedLines = ({ tracks }: SongGroup) =>
     songLine(track, joined(track.artist ?? track.albumArtist, track.album)),
   );
 
+const albumTile = (group: SongGroup, sub: string | null | undefined): Line => ({
+  type: 'group',
+  key: group.key,
+  title: group.label,
+  sub: sub ?? '',
+  cover: group.tracks.find(({ cover }) => cover) ?? group.tracks[0],
+});
+
+/** An artist's albums as tiles; the screen already names the artist, so a tile has only its title. */
+export const artistAlbums = (artist: SongGroup): Line[] =>
+  browser(views, artist.tracks)('albums', '').map((album) =>
+    albumTile(album, null),
+  );
+
+/**
+ * An artist's most played songs, at most `limit`, each with its album. A song counts the plays the PC knew at the last
+ * sync and the ones on this phone that no PC has confirmed yet; a sync sends those before the songs come, so the PC's
+ * count already holds every confirmed one.
+ */
+export function mostPlayed(
+  artist: SongGroup,
+  plays: readonly StoredPlay[],
+  limit = 5,
+): Line[] {
+  const pending = new Map<number, number>();
+  for (const { trackId, kind } of plays)
+    if (kind === 'play') pending.set(trackId, (pending.get(trackId) ?? 0) + 1);
+  return (
+    artist.tracks
+      .map((track) => ({
+        track,
+        count: (track.playCount ?? 0) + (pending.get(track.id) ?? 0),
+      }))
+      .filter(({ count }) => count > 0)
+      // a tie keeps the artist's order, as sort is stable
+      .sort((a, b) => b.count - a.count)
+      .slice(0, limit)
+      .map(({ track }) => songLine(track, track.album))
+  );
+}
+
 /** A whole view, as the list screen shows it. */
 export function viewLines(find: Find, view: BrowseView): Line[] {
   const groups = find(view, '');
   if (view === 'songs') return groups.flatMap(mixedLines);
+  // a tile under its cover names the artist only
   if (view === 'albums')
-    // a tile under its cover names the artist only
-    return groups.map((group) => ({
-      type: 'group',
-      key: group.key,
-      title: group.label,
-      sub: group.sub ?? '',
-      cover: group.tracks.find(({ cover }) => cover) ?? group.tracks[0],
-    }));
+    return groups.map((group) => albumTile(group, group.sub));
   return groups.map((group) => ({
     type: 'group',
     key: group.key,

@@ -1,8 +1,8 @@
 import { memo, type Ref } from 'react';
-import { FlatList, Pressable, Text, useWindowDimensions } from 'react-native';
+import { FlatList, Pressable, Text } from 'react-native';
 
 import { Cover } from '@/components/cover';
-import { useAppTheme } from '@/theme/app-theme';
+import { useAppTheme, useTileWidth } from '@/theme/app-theme';
 
 import type { Line } from '@/library/browse';
 
@@ -19,9 +19,8 @@ export function CoverGrid({
 }) {
   const { theme } = useAppTheme();
   const { space, layout } = theme;
-  const { width } = useWindowDimensions();
   const gap = space[4];
-  const tile = (width - layout.phonePaddingX * 2 - gap) / 2;
+  const tile = useTileWidth();
   const renderTile = ({ item }: { item: Line }) => (
     <Tile line={item} width={tile} onOpen={onOpen} />
   );
@@ -44,7 +43,7 @@ export function CoverGrid({
   );
 }
 
-const Tile = memo(function Tile({
+export const Tile = memo(function Tile({
   line,
   width,
   onOpen,
