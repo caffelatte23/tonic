@@ -13,15 +13,15 @@ import {
 } from 'react';
 
 import { css, cx } from '../../styled-system/css';
-import { button, iconButton, input } from '../../styled-system/recipes';
+import { iconButton, input } from '../../styled-system/recipes';
 import {
   maxPlaylistName,
   type PlaylistRow,
   type TrackRow,
 } from '../preload/bridge.ts';
-import { AlertDialog } from '../ui/alert-dialog.ts';
 import { Input } from '../ui/input.ts';
 import { Switch } from '../ui/switch.ts';
+import { Confirm } from './Confirm.tsx';
 import { Cover } from './Cover.tsx';
 import { Icon } from './icons.tsx';
 import { added, moved, removed } from './playlistEdit.ts';
@@ -721,56 +721,12 @@ export function DeletePlaylist({
     onDeleted();
   }, [playlist.id, onDeleted]);
   return (
-    <AlertDialog.Root>
-      <AlertDialog.Trigger className={button({ kind: 'ghost' })}>
-        削除
-      </AlertDialog.Trigger>
-      <AlertDialog.Backdrop
-        className={css({ position: 'fixed', inset: '[0]', bg: 'bg/70' })}
-      />
-      <AlertDialog.Content
-        className={css({
-          position: 'fixed',
-          inset: '[0]',
-          w: '[26rem]',
-          h: 'fit-content',
-          maxW: '[calc(100vw - 4rem)]',
-          m: 'auto',
-          p: '6',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: '4',
-          bg: 'surface',
-          color: 'text',
-          borderWidth: '1px',
-          borderColor: 'line',
-          rounded: 'hero',
-        })}
-      >
-        <AlertDialog.Title className={css({ textStyle: 'sheetTitle' })}>
-          「{playlist.name}」を削除しますか？
-        </AlertDialog.Title>
-        <AlertDialog.Description className={sub}>
-          曲そのものは残ります。スマホに同期した曲も消えません。
-        </AlertDialog.Description>
-        <div
-          className={css({
-            display: 'flex',
-            justifyContent: 'flex-end',
-            gap: '2',
-          })}
-        >
-          <AlertDialog.Close className={button({ kind: 'ghost' })}>
-            キャンセル
-          </AlertDialog.Close>
-          <AlertDialog.Close
-            action={remove}
-            className={button({ kind: 'danger' })}
-          >
-            削除
-          </AlertDialog.Close>
-        </div>
-      </AlertDialog.Content>
-    </AlertDialog.Root>
+    <Confirm
+      trigger='削除'
+      title={`「${playlist.name}」を削除しますか？`}
+      description='曲そのものは残ります。スマホに同期した曲も消えません。'
+      action='削除'
+      onConfirm={remove}
+    />
   );
 }
