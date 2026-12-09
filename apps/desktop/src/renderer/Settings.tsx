@@ -24,6 +24,43 @@ const themeOptions: [ThemePreference, string, ReturnType<typeof half>[]][] = [
 const heading = css({ textStyle: 'section', mb: '3' });
 const section = css({ mb: '8' });
 
+function Folder({ path }: { path: string }) {
+  const remove = useCallback(
+    () => void window.tonic.removeFolder(path),
+    [path],
+  );
+  return (
+    <li
+      className={css({
+        display: 'flex',
+        alignItems: 'center',
+        gap: '4',
+        px: '4',
+        py: '2',
+        '& + &': { borderTopWidth: '1px', borderColor: 'line' },
+      })}
+    >
+      <span
+        className={css({
+          textStyle: 'data',
+          flex: '1',
+          minW: '[0]',
+          overflowWrap: 'anywhere',
+        })}
+      >
+        {path}
+      </span>
+      <Confirm
+        trigger='外す'
+        title='フォルダを外しますか？'
+        description={`「${path}」の曲をライブラリから外します。曲はプレイリストからも消え、次の同期でスマホからも消えます。フォルダのファイルはそのまま残ります。`}
+        action='外す'
+        onConfirm={remove}
+      />
+    </li>
+  );
+}
+
 export function Settings({
   theme,
   onTheme,
@@ -65,18 +102,7 @@ export function Settings({
               })}
             >
               {library.roots.map((root) => (
-                <li
-                  key={root}
-                  className={css({
-                    textStyle: 'data',
-                    px: '4',
-                    py: '4',
-                    overflowWrap: 'anywhere',
-                    '& + &': { borderTopWidth: '1px', borderColor: 'line' },
-                  })}
-                >
-                  {root}
-                </li>
+                <Folder key={root} path={root} />
               ))}
             </ul>
           )}

@@ -317,6 +317,11 @@ void app.whenReady().then(() => {
     return picked.canceled || !path ? null : library.addRoot(path);
   });
 
+  ipcMain.handle('library:remove-folder', (_event, path: unknown) => {
+    if (typeof path !== 'string') throw new TypeError('path must be a string');
+    return library.removeRoot(path);
+  });
+
   ipcMain.handle(
     'library:pick-cover',
     async (): Promise<Cover | string | null> => {

@@ -2,6 +2,8 @@ import {
   copyFileSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   renameSync,
   rmSync,
   unlinkSync,
@@ -142,6 +144,55 @@ test('a restart lists the same songs once', async () => {
   // 12 songs plus the tombstone of the deleted one
   expect(dbCounts()).toEqual({ rows: 13, live: 12, unhashed: 0 });
   await screenshot(page, 'library-after-restart');
+});
+
+test('removing the folder leaves its files as they were; adding it again brings the songs back', async () => {
+  const files = () =>
+    readdirSync(music, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => {
+        const path = join(entry.parentPath, entry.name);
+        return [path, readFileSync(path).toString('base64')];
+      })
+      .toSorted(([a], [b]) => a!.localeCompare(b!));
+  const sizes = [
+    [1440, 900],
+    [800, 640],
+  ] as const;
+  const resize = (width: number, height: number) =>
+    app!.evaluate(
+      ({ BrowserWindow }, [w, h]) =>
+        BrowserWindow.getAllWindows()[0]!.setContentSize(w, h),
+      [width, height] as const,
+    );
+  const page = await launch();
+  await expect.poll(() => songCount(page)).toBe('12 曲');
+  const before = files();
+  expect(before).toHaveLength(12);
+  await page.getByRole('button', { name: '設定' }).click();
+  const folder = page.getByRole('listitem').filter({ hasText: music });
+  await folder.waitFor();
+  for (const [width, height] of sizes) {
+    await resize(width, height);
+    await screenshot(page, `remove-folder-list-${width}x${height}`);
+  }
+  await folder.getByRole('button', { name: '外す' }).click();
+  const dialog = page.getByRole('alertdialog');
+  await dialog.getByText('プレイリストからも消え').waitFor();
+  await dialog.getByText('スマホからも消えます').waitFor();
+  for (const [width, height] of sizes) {
+    await resize(width, height);
+    await screenshot(page, `remove-folder-confirm-${width}x${height}`);
+  }
+  await dialog.getByRole('button', { name: '外す' }).click();
+  await folder.waitFor({ state: 'detached' });
+  expect(dbCounts()).toEqual({ rows: 13, live: 0, unhashed: 0 });
+  expect(files()).toEqual(before);
+
+  expect(await page.evaluate(() => window.tonic.addFolder())).toBeNull();
+  await folder.waitFor();
+  expect(dbCounts()).toEqual({ rows: 13, live: 12, unhashed: 0 });
+  expect(files()).toEqual(before);
 });
 
 test('a deleted root leaves the library intact and the app idle', async () => {
