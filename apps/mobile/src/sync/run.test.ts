@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import {
   planSync,
+  previewSync,
   runSync,
   type SyncPorts,
   type SyncResult,
@@ -73,12 +74,14 @@ function phone(
       sent = {},
       freeBytes = 1e9,
       removed,
+      confirmed,
     }: {
       stopAt?: number;
       how?: 'die' | 'cut';
       sent?: Record<number, string | null>;
       freeBytes?: number;
       removed?: SyncRemoval[];
+      confirmed?: Parameters<typeof runSync>[2];
     } = {},
   ) {
     let moment = 0;
@@ -188,7 +191,7 @@ function phone(
     };
 
     const result: SyncResult | 'died' | 'failed' = await Promise.race([
-      runSync(ports, (state) => states.push(state)).catch(
+      runSync(ports, (state) => states.push(state), confirmed).catch(
         () => 'failed' as const,
       ),
       died,
@@ -235,7 +238,7 @@ const after = contents(phone([...wanted, song(9, 'nine')]));
 test('the preview matches the songs added and removed by sync', async () => {
   const xperia = phone(before);
   const [kept, deleted, deselected] = before;
-  const newSongs = wanted.slice(2);
+  const newSongs = [...wanted.slice(2), song(5, 'five')];
   const tracks = [kept!, ...newSongs];
   const removed = [
     { id: deleted!.id, hash: deleted!.hash, reason: 'removed-on-pc' },
@@ -248,14 +251,22 @@ test('the preview matches the songs added and removed by sync', async () => {
     [deselected!.id, 'deselected'],
   ]);
   expect(contents(xperia)).toEqual(contents(phone(before)));
-  expect((await xperia.sync(tracks, { removed })).result).toMatchObject({
+  expect(
+    (
+      await xperia.sync(tracks, {
+        removed,
+        confirmed: { pcId: pairing.pcId, plan },
+      })
+    ).result,
+  ).toMatchObject({
     status: 'done',
     done: newSongs.length,
+    removed: 2,
   });
   expect(contents(xperia)).toEqual(contents(phone(tracks)));
 });
 
-test('sync recomputes what to remove when the PC selection changes after preview', async () => {
+test('sync shows the new removal before touching the library when the PC selection changes', async () => {
   const [first, second] = wanted;
   const xperia = phone([first!, second!]);
   const plan = xperia.preview({
@@ -264,10 +275,67 @@ test('sync recomputes what to remove when the PC selection changes after preview
   });
   expect(plan.remove.map(({ song }) => song.id)).toEqual([first!.id]);
 
-  await xperia.sync([first!], {
-    removed: [{ id: second!.id, hash: second!.hash, reason: 'deselected' }],
+  const removed = [
+    { id: second!.id, hash: second!.hash, reason: 'deselected' },
+  ] satisfies SyncRemoval[];
+  const { result } = await xperia.sync([first!], {
+    removed,
+    confirmed: { pcId: pairing.pcId, plan },
+  });
+  expect(result).toMatchObject({
+    status: 'changed',
+    plan: { remove: [{ song: { id: second!.id } }] },
+  });
+  expect(contents(xperia)).toEqual(contents(phone([first!, second!])));
+  if (typeof result === 'string' || result.status !== 'changed')
+    throw new Error('expected a new preview');
+  expect(
+    (await xperia.sync([first!], { removed, confirmed: result })).result,
+  ).toMatchObject({
+    status: 'done',
+    done: 0,
+    removed: 1,
   });
   expect(contents(xperia)).toEqual(contents(phone([first!])));
+});
+
+test('prepares a 5,064-song PC snapshot', async () => {
+  const tracks = Array.from({ length: 5064 }, (_, index) =>
+    song(index + 1, `Song ${index + 1}`),
+  );
+  const stored = [
+    ...tracks.slice(3),
+    ...before
+      .slice(1)
+      .map((track, index) => ({ ...track, id: (5065 + index) as TrackId })),
+  ].map((track) => ({ ...track, pcId: pairing.pcId }));
+  const removed = stored
+    .slice(-2)
+    .map(({ id, hash }) => ({ id, hash, reason: 'deselected' }));
+  const json = JSON.stringify({ tracks, removed });
+  const files = new Set(stored.map(nameOf));
+  const started = performance.now();
+  const plan = await previewSync(pairing, {
+    allSongs: async () => stored,
+    syncSnapshot: async () => parseTrackList(JSON.parse(json))!,
+    hasFile: (track) => files.has(nameOf(track)),
+  });
+  const elapsed = performance.now() - started;
+  expect(plan.add.map(({ id }) => id)).toEqual(
+    tracks.slice(0, 3).map(({ id }) => id),
+  );
+  expect(
+    plan.remove.map(({ song, reason }) => ({
+      id: song.id,
+      hash: song.hash,
+      reason,
+    })),
+  ).toEqual(removed);
+  expect(plan.transfer).toHaveLength(3);
+  expect(plan.metadata).toHaveLength(0);
+  if (process.env.TONIC_MEASURE_PREVIEW) {
+    console.log(`[preview] 5,064 songs: ${elapsed.toFixed(1)} ms`);
+  }
 });
 
 test('an old PC can add songs and only explicitly remove songs, with no reason', async () => {
@@ -301,6 +369,8 @@ test('brings the new and changed songs only, and drops the old version', async (
     failed: 0,
     bytes,
     totalBytes: bytes,
+    removed: 0,
+    updated: 0,
   });
   expect(contents(xperia)).toEqual(after);
   expect(states[0]).toEqual({ status: 'looking' });

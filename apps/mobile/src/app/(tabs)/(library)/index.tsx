@@ -1,5 +1,5 @@
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { router } from 'expo-router';
+import { useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { Button } from '@/components/button';
@@ -16,39 +16,25 @@ import { CoverGrid } from '@/library/cover-grid';
 import { LineList } from '@/library/line-list';
 import { useLibrary } from '@/library/use-library';
 import { ViewSwitch } from '@/library/view-switch';
-import { SyncLine } from '@/sync/sync-line';
 import { useAppTheme } from '@/theme/app-theme';
 
 export default function LibraryScreen() {
-  const { songs, sync } = useLibrary();
-  const { view, start, dismiss } = sync;
-  // a good result is gone when the user comes back
-  useFocusEffect(useCallback(() => dismiss, [dismiss]));
+  const { songs } = useLibrary();
   const syncButton = (
-    <Button
-      compact
-      label='同期'
-      disabled={view.status === 'looking' || view.status === 'running'}
-      onPress={() => void start()}
-    />
+    <Button compact label='同期' onPress={() => router.navigate('/sync')} />
   );
   return (
     <Screen title='ライブラリ' action={syncButton}>
-      <SyncLine view={view} />
       {songs.status === 'failed' && (
         <Note text='曲の一覧を読み込めませんでした。アプリを開き直してください。' />
       )}
       {songs.status === 'ready' &&
-        (songs.count === 0 ? (
-          <Empty />
-        ) : (
-          <Browse find={songs.find} onAction={dismiss} />
-        ))}
+        (songs.count === 0 ? <Empty /> : <Browse find={songs.find} />)}
     </Screen>
   );
 }
 
-function Browse({ find, onAction }: { find: Find; onAction: () => void }) {
+function Browse({ find }: { find: Find }) {
   const { theme } = useAppTheme();
   const { space, layout } = theme;
   const [view, setView] = useState<BrowseView>('albums');
@@ -58,18 +44,9 @@ function Browse({ find, onAction }: { find: Find; onAction: () => void }) {
       <SearchField
         label='ライブラリを検索'
         placeholder='ライブラリを検索'
-        onPress={() => {
-          onAction();
-          router.push('/search');
-        }}
+        onPress={() => router.push('/search')}
       />
-      <ViewSwitch
-        view={view}
-        onChange={(next) => {
-          onAction();
-          setView(next);
-        }}
-      />
+      <ViewSwitch view={view} onChange={setView} />
       {lines.length === 0 ? (
         <Note text='スマホにはまだプレイリストがありません。PCの Tonic の「同期」でプレイリストを選んでから、右上の「同期」を押してください。' />
       ) : (

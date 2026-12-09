@@ -62,19 +62,34 @@ type Counts = {
   totalBytes: number;
 };
 
+export type SyncPlan = ReturnType<typeof planSync>;
+export type PreparedSync = { pcId: PcId; plan: SyncPlan };
+
 export type SyncResult =
-  | ({ status: 'done' | 'stopped' } & Counts)
+  | ({ status: 'done'; removed: number; updated: number } & Counts)
+  | ({ status: 'stopped' } & Counts)
+  | ({ status: 'changed' } & PreparedSync)
   | { status: 'no-pc' }
   | { status: 'no-room'; needBytes: number; freeBytes: number };
 export type SyncState =
   | { status: 'looking' }
-  | ({ status: 'running' } & Counts)
-  | SyncResult;
+  | ({ status: 'running'; title?: string } & Counts);
 
 const playsPerRequest = 500;
 
 const sizeOf = (tracks: SyncTrack[]) =>
   tracks.reduce((total, { size }) => total + size, 0);
+
+export async function previewSync(
+  pc: Pairing,
+  ports: Pick<SyncPorts, 'allSongs' | 'syncSnapshot' | 'hasFile'>,
+): Promise<SyncPlan> {
+  const [stored, snapshot] = await Promise.all([
+    ports.allSongs(),
+    ports.syncSnapshot(pc),
+  ]);
+  return planSync(pc, stored, snapshot, ports.hasFile);
+}
 
 /**
  * Brings the phone to what is chosen on the PC. It works only from what the PC lists and what is on the phone now,
@@ -84,6 +99,7 @@ const sizeOf = (tracks: SyncTrack[]) =>
 export async function runSync(
   ports: SyncPorts,
   onProgress: (state: SyncState) => void,
+  confirmed?: PreparedSync,
 ): Promise<SyncResult> {
   onProgress({ status: 'looking' });
   let pc = await ports.findPc();
@@ -94,16 +110,16 @@ export async function runSync(
   const stored = await ports.allSongs();
   const snapshotStarted = performance.now();
   // oxlint-disable-next-line react-doctor/server-sequential-independent-await -- read the selection after the local DB is ready
-  const {
-    tracks: wanted,
-    removed = [],
-    playlists,
-  } = await ports.syncSnapshot(pc);
-  const {
-    transfer: songs,
-    metadata: changed,
-    remove,
-  } = planSync(pc, stored, { tracks: wanted, removed }, ports.hasFile);
+  const snapshot = await ports.syncSnapshot(pc);
+  const { tracks: wanted, removed = [], playlists } = snapshot;
+  const plan = planSync(pc, stored, snapshot, ports.hasFile);
+  if (
+    confirmed &&
+    (confirmed.pcId !== pc.pcId || !samePreview(confirmed.plan, plan))
+  )
+    return { status: 'changed', pcId: pc.pcId, plan };
+
+  const { transfer: songs, metadata: changed, remove } = plan;
   let held = stored;
   if (removed.length) {
     const ids = new Set(remove.map(({ song }) => song.id));
@@ -146,8 +162,8 @@ export async function runSync(
     } catch {}
   };
   let reportedAt = -Infinity;
-  const progress = () => {
-    onProgress({ status: 'running', ...counts });
+  const progress = (title?: string) => {
+    onProgress({ status: 'running', title, ...counts });
     if (Date.now() - reportedAt < 1000) return;
     reportedAt = Date.now();
     void report('running');
@@ -166,11 +182,12 @@ export async function runSync(
   progress();
   for (const track of songs) {
     const before = counts.bytes;
+    progress(track.title);
     try {
       // oxlint-disable-next-line react-doctor/async-await-in-loop -- one song at a time
       await bring(ports, pc, track, (bytes) => {
         counts.bytes = before + bytes;
-        progress();
+        progress(track.title);
       });
       counts.done++;
     } catch (error) {
@@ -185,9 +202,38 @@ export async function runSync(
   const current =
     songs.length || changed.length ? await ports.allSongs() : held;
   if (songs.length || !removed.length) ports.keepOnly(current);
-  await syncCovers(ports, pc, wanted, current, counts.failed === 0);
+  const coversFinished = await syncCovers(
+    ports,
+    pc,
+    wanted,
+    current,
+    counts.failed === 0,
+  );
+  if (!coversFinished && !(await ports.findPc()))
+    return { status: 'stopped', ...counts };
   await end('done');
-  return { status: 'done', ...counts };
+  return {
+    status: 'done',
+    ...counts,
+    removed: remove.length,
+    updated: changed.length,
+  };
+}
+
+function samePreview(before: SyncPlan, after: SyncPlan) {
+  if (
+    before.add.length !== after.add.length ||
+    before.remove.length !== after.remove.length
+  )
+    return false;
+  const added = new Set(before.add.map(({ id }) => id));
+  const removed = new Map(
+    before.remove.map(({ song, reason }) => [song.id, reason]),
+  );
+  return (
+    after.add.every(({ id }) => added.has(id)) &&
+    after.remove.every(({ song, reason }) => removed.get(song.id) === reason)
+  );
 }
 
 function metadataChanged(saved: StoredSong, { cover, ...track }: SyncTrack) {
@@ -230,8 +276,10 @@ async function syncCovers(
       );
       ports.keepCovers(referenced);
     }
+    return true;
   } catch (error) {
     console.warn('[sync] covers incomplete', error);
+    return false;
   }
 }
 
