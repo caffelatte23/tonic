@@ -199,7 +199,17 @@ test('removing the folder leaves its files as they were; adding it again brings 
 });
 
 test('checking the watched folder shows the import banner and updates the last checked time', async () => {
-  const page = await launch(join(work, 'check-profile'));
+  const page = await launch(mkdtempSync(join(work, 'check-profile-')));
+  // Simulate a missed filesystem notification while keeping the physical file and scan real.
+  await app!.evaluate(({ app }, folder) => {
+    const require = process
+      .getBuiltinModule('node:module')
+      .createRequire(`${app.getAppPath()}/package.json`);
+    const watcher: typeof import('@parcel/watcher') = require('@parcel/watcher');
+    const subscribe = watcher.subscribe;
+    watcher.subscribe = (path, listener, options) =>
+      subscribe(path, path === folder ? () => {} : listener, options);
+  }, music);
   await page.getByText('まだ曲がありません').waitFor();
   await page.getByRole('button', { name: '設定' }).click();
   await page.getByRole('button', { name: 'フォルダを追加' }).click();
@@ -208,7 +218,6 @@ test('checking the watched folder shows the import banner and updates the last c
   const time = page.locator('time');
   await time.waitFor();
   const before = await time.textContent();
-  await check.click({ trial: true });
 
   // The screen shows minutes, so cross a minute boundary without waiting for the clock.
   await app!.evaluate(() => {
@@ -233,8 +242,8 @@ test('checking the watched folder shows the import banner and updates the last c
   copyFileSync(spare, copied);
   try {
     await check.click();
-    await page.locator('[data-import-banner-seen]').waitFor();
     await expect.poll(() => time.textContent()).not.toBe(before);
+    expect(await page.locator('[data-import-banner-seen]').count()).toBe(1);
     await page.getByRole('button', { name: '曲', exact: true }).click();
     await expect.poll(() => songCount(page)).toBe('13 曲');
     await page.getByRole('button', { name: '設定' }).click();
