@@ -18,7 +18,12 @@ describe('toTrackTags', () => {
             year: 2019,
             genres: ['Jazz', 'Pop'],
           },
-          format: { duration: 201.4567, sampleRate: 96000, bitsPerSample: 24 },
+          format: {
+            duration: 201.4567,
+            sampleRate: 96000,
+            bitsPerSample: 24,
+            lossless: true,
+          },
         },
         'Ann/Songs/03 Blue.flac',
       ),
@@ -34,6 +39,17 @@ describe('toTrackTags', () => {
       durationMs: 201_457,
       sampleRate: 96000,
       bitDepth: 24,
+    });
+  });
+
+  test.each([
+    { codec: 'AAC', lossless: false, bitDepth: null },
+    { codec: 'ALAC', lossless: true, bitDepth: 16 },
+  ])('stores $codec bit depth as $bitDepth', ({ lossless, bitDepth }) => {
+    const format = { lossless, bitsPerSample: 16, sampleRate: 44100 };
+    expect(toTrackTags({ common: {}, format }, 'song.m4a')).toMatchObject({
+      bitDepth,
+      sampleRate: 44100,
     });
   });
 
