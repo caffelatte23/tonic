@@ -159,11 +159,13 @@ function Heading({
 export function AlbumDetail({
   album,
   playlists,
+  syncedTracks,
   backLabel,
   onBack,
 }: {
   album: Album;
   playlists: LibraryView['playlists'];
+  syncedTracks: ReadonlySet<TrackId>;
   backLabel: string;
   onBack: () => void;
 }) {
@@ -178,9 +180,10 @@ export function AlbumDetail({
       />
       <SongTable
         tracks={album.tracks}
-        numbered
+        kind='album'
         label={album.label}
         playlists={playlists}
+        syncedTracks={syncedTracks}
       />
     </section>
   );
@@ -233,7 +236,7 @@ export function ArtistDetail({
           <h2 className={css({ textStyle: 'section', mb: '2' })}>よく聴く曲</h2>
           <SongTable
             tracks={popular}
-            numbered={false}
+            kind='popular'
             syncedTracks={syncedTracks}
             label='よく聴く曲'
             playlists={playlists}

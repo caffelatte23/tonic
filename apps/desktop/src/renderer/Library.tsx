@@ -175,6 +175,7 @@ export function Browse({
           groups={groups}
           items={items}
           playlists={library.playlists}
+          syncedTracks={chosen}
           onOpen={openCover}
           resetKey={`${query}\u0000${order}`}
         />
@@ -195,6 +196,7 @@ export function Browse({
           key={album.key}
           album={album}
           playlists={library.playlists}
+          syncedTracks={chosen}
           backLabel={artist?.label ?? label}
           onBack={goBack}
         />
@@ -208,6 +210,7 @@ function BrowseResults({
   groups,
   items,
   playlists,
+  syncedTracks,
   onOpen,
   resetKey,
 }: {
@@ -215,6 +218,7 @@ function BrowseResults({
   groups: Group<TrackRow>[];
   items: GridItems;
   playlists: LibraryView['playlists'];
+  syncedTracks: ReturnType<typeof selectedTracks>;
   onOpen: OpenCover;
   resetKey: string;
 }) {
@@ -243,9 +247,10 @@ function BrowseResults({
       ) : songs ? (
         <SongTable
           tracks={groups[0]?.tracks ?? noTracks}
-          numbered={false}
+          kind='songs'
           label={label}
           playlists={playlists}
+          syncedTracks={syncedTracks}
         />
       ) : (
         <CoverGrid
@@ -423,7 +428,6 @@ function useBrowseResults(
 ) {
   const [selection, setSelection] = useState<SyncSelection>(emptySelection);
   useEffect(() => {
-    if (view === 'songs') return;
     let current = true;
     void window.tonic.syncSelection().then((saved) => {
       if (current) setSelection(saved);
@@ -431,7 +435,7 @@ function useBrowseResults(
     return () => {
       current = false;
     };
-  }, [view, library]);
+  }, [library]);
   const chosen = useMemo(
     // oxlint-disable-next-line react/purity -- evaluate smart playlists at this library reload
     () => selectedTracks(selection, library, Date.now()),

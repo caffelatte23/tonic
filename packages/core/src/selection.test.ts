@@ -72,6 +72,10 @@ const pick = (playlistIds: number[], albums: string[]) =>
   ].toSorted((a, b) => a - b);
 
 describe('selectedTracks', () => {
+  test('a manual playlist picks only its songs', () => {
+    expect(pick([1], [])).toEqual([3, 6]);
+  });
+
   test('a song in both an album and a playlist counts once', () => {
     expect(pick([1], [albumA])).toEqual([1, 2, 3, 6]);
   });

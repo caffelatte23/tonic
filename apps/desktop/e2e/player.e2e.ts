@@ -105,7 +105,7 @@ const mpvVolume = (pid: number) =>
 test('the volume slider updates mpv and survives a restart', async () => {
   let page = await launch();
   let volume = bar(page).getByRole('slider', { name: '音量' });
-  await page.getByRole('cell', { name: 'Song 1' }).dblclick();
+  await page.getByRole('cell', { name: 'Song 1', exact: true }).dblclick();
   await volume.press('PageDown');
   await expect.poll(() => volume.inputValue()).toBe('90');
   const pid = await app!.evaluate(() => process.pid);
@@ -140,7 +140,7 @@ const keepsAwake = () =>
 test('double-clicking a song plays it, the album rolls on, and quitting leaves no mpv', async () => {
   const before = mpvPids();
   const page = await launch();
-  await page.getByRole('cell', { name: 'Song 1' }).dblclick();
+  await page.getByRole('cell', { name: 'Song 1', exact: true }).dblclick();
   await expect.poll(() => bar(page).getByText('Song 1').count()).toBe(1);
   await expect
     .poll(() => elapsedMs(page), { timeout: 5000 })
@@ -203,7 +203,7 @@ test('force-quitting Electron leaves no mpv', async () => {
 test('after mpv dies, a resume from sleep starts it again and the song plays on from where it was', async () => {
   const before = mpvPids();
   const page = await launch();
-  await page.getByRole('cell', { name: 'Song 3' }).dblclick();
+  await page.getByRole('cell', { name: 'Song 3', exact: true }).dblclick();
   await expect
     .poll(() => elapsedMs(page), { timeout: 5000 })
     .toBeGreaterThan(0);
@@ -247,7 +247,9 @@ test('double-click to playback start (perf)', async () => {
   const runs: number[] = [];
   for (let i = 0; i < 9; i++) {
     const seen = started.length;
-    await page.getByRole('cell', { name: `Song ${(i % 3) + 1}` }).dblclick();
+    await page
+      .getByRole('cell', { name: `Song ${(i % 3) + 1}`, exact: true })
+      .dblclick();
     await expect.poll(() => started.length, { timeout: 5000 }).toBe(seen + 1);
     const clicked = await page.evaluate(
       () => (window as unknown as { dblclickAt: number }).dblclickAt,
@@ -268,7 +270,7 @@ test('the last song stops at its end, and plays again after the close delay let 
   const page = await launch().finally(
     () => delete process.env.TONIC_CLOSE_DELAY_MS,
   );
-  await page.getByRole('cell', { name: 'Song 3' }).dblclick();
+  await page.getByRole('cell', { name: 'Song 3', exact: true }).dblclick();
   await expect
     .poll(() => page.getByRole('button', { name: '一時停止' }).count())
     .toBe(1);

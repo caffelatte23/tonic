@@ -166,11 +166,8 @@ test('the media keys move to the next song and pause, with the app in the backgr
     .toBe(1);
 }, 60_000);
 
-test('a song heard past half counts once in the list; next before that is a skip and counts nothing', async () => {
+test('a song heard past half counts once; next before that is a skip and counts nothing', async () => {
   const page = await launch();
-  const count = (title: string) =>
-    songRow(page, title).locator('td').nth(4).textContent();
-
   await songRow(page, 'Song 3').dblclick();
   await expect
     .poll(() => bar(page).getByRole('button', { name: '一時停止' }).count())
@@ -178,9 +175,10 @@ test('a song heard past half counts once in the list; next before that is a skip
   await bar(page).getByRole('button', { name: '次の曲' }).click();
   await expect.poll(() => playing(page)).toBe('Song 4');
 
-  await expect.poll(() => count('Song 4'), { timeout: 5000 }).toBe('1');
+  await expect
+    .poll(() => events().filter((e) => e.title === 'Song 4'), { timeout: 5000 })
+    .toMatchObject([{ kind: 'play' }]);
   await bar(page).getByRole('button', { name: '一時停止' }).click();
-  expect(await count('Song 3')).toBe('');
   const recorded = events();
   expect(recorded.filter((e) => e.title === 'Song 3')).toMatchObject([
     { kind: 'skip' },
@@ -188,10 +186,6 @@ test('a song heard past half counts once in the list; next before that is a skip
   expect(recorded.filter((e) => e.title === 'Song 4')).toMatchObject([
     { kind: 'play' },
   ]);
-  // and the day it was last played
-  expect(
-    await songRow(page, 'Song 4').locator('td').nth(5).textContent(),
-  ).toMatch(/^\d{4}\/\d{2}\/\d{2}$/);
   if (screenshotDir) {
     mkdirSync(screenshotDir, { recursive: true });
     await page.screenshot({ path: join(screenshotDir, 'pr06-song-list.png') });

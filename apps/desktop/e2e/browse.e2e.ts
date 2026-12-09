@@ -185,6 +185,11 @@ test('artist detail scrolls from its albums to its popular songs in one page', a
       .getByRole('cell', { name: 'Song 1', exact: true });
     await song.waitFor({ state: 'attached' });
     expect(
+      await song
+        .locator('xpath=ancestor::tbody')
+        .evaluate((body) => body.scrollHeight === body.clientHeight),
+    ).toBe(true);
+    expect(
       await albums.evaluate((grid) => grid.scrollHeight <= grid.clientHeight),
     ).toBe(true);
     const inPage = () =>
@@ -214,6 +219,62 @@ test('artist detail scrolls from its albums to its popular songs in one page', a
     await app!.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0]!.setContentSize(1440, 900),
     );
+  }
+});
+
+test('songs show sync membership and share selection between checkbox and row', async () => {
+  await open('アルバム');
+  await page.evaluate(async () => {
+    const { tracks } = await window.tonic.library();
+    const song = tracks.find(({ title }) => title === 'Song 1');
+    if (!song) throw new Error('Missing Song 1 fixture');
+    const playlist = await window.tonic.createPlaylist('Sync fixture', [
+      song.id,
+    ]);
+    await window.tonic.setSyncSelection({ playlists: [playlist], albums: [] });
+  });
+  await open('曲');
+  try {
+    const table = page.getByRole('table', { name: '曲' });
+    expect(await table.getByRole('columnheader').allTextContents()).toEqual([
+      '',
+      'タイトル',
+      'アーティスト',
+      'アルバム',
+      '長さ',
+      'スマホ',
+    ]);
+    const row = (title: string) =>
+      table
+        .getByRole('row')
+        .filter({ has: page.getByRole('cell', { name: title, exact: true }) });
+    const checkbox = row('Song 1').getByRole('checkbox');
+    await row('Song 1').getByText('スマホへの同期対象').waitFor();
+    expect(await row('Song 2').getByText('スマホへの同期対象').count()).toBe(0);
+    await checkbox.press('Space');
+    expect(await row('Song 1').getAttribute('aria-selected')).toBe('true');
+    await row('Song 2')
+      .getByRole('cell', { name: 'Song 2', exact: true })
+      .click({ modifiers: ['Shift'] });
+    expect(
+      await row('Song 2').getByRole('checkbox').getAttribute('aria-checked'),
+    ).toBe('true');
+    await page.getByRole('button', { name: 'タグを編集' }).waitFor();
+    await row('Song 2').press('Control+a');
+    expect(
+      await page.getByText(`${await count('曲')} 曲を選択中`).count(),
+    ).toBe(1);
+    await checkbox.click();
+    expect(await row('Song 1').getAttribute('aria-selected')).toBe('false');
+    expect(await row('Song 2').getAttribute('aria-selected')).toBe('true');
+  } finally {
+    await page.evaluate(async () => {
+      await window.tonic.setSyncSelection({ playlists: [], albums: [] });
+      const { playlists } = await window.tonic.library();
+      const fixture = playlists.find(({ name }) => name === 'Sync fixture');
+      if (fixture) await window.tonic.deletePlaylist(fixture.id);
+    });
+    await open('アルバム');
   }
 });
 

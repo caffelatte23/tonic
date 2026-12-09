@@ -11,6 +11,7 @@ import {
 } from 'react';
 
 import { css, cx } from '../../styled-system/css';
+import { Checkbox } from '../ui/checkbox.ts';
 import { createMenuController, Menu } from '../ui/menu.ts';
 import { Cover } from './Cover.tsx';
 import { SyncDot } from './CoverGrid.tsx';
@@ -24,56 +25,91 @@ import type { PlaylistRow, TrackRow } from '../preload/bridge.ts';
 
 const sub = css({ color: 'textSub' });
 const data = css({ textStyle: 'data', color: 'textSub' });
+const duration = css({ textAlign: 'right' });
+const phone = css({ textAlign: 'center' });
+const block = css({ display: 'block' });
 
 // rows are grids, so a virtual <tbody> can scroll on its own and still line up with the header
 const songRow = css.raw({
   display: 'grid',
   gridTemplateColumns:
-    '[minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 4rem 3rem 6rem]',
+    '[token(sizes.sliderControl) minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.1fr) token(sizes.rowPc) token(sizes.touch)]',
   alignItems: 'center',
-  gap: '4',
+  gap: '3',
   px: '3',
   textAlign: 'left',
   borderBottomWidth: '1px',
   borderColor: 'line',
 });
-const columns = {
-  plain: css(songRow),
-  numbered: css(songRow, {
-    gridTemplateColumns:
-      '[token(sizes.controlSm) minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) token(sizes.touch) token(sizes.controlSm) token(sizes.volumePc)]',
-    gap: '2',
-  }),
-  popular: css(songRow, {
-    gridTemplateColumns:
-      '[minmax(0, 1.2fr) minmax(0, 1fr) token(sizes.rowPc) token(sizes.touch)]',
-    px: '[0]',
-  }),
-};
+const songColumns = css(songRow);
+const popularColumns = css(songRow, {
+  gridTemplateColumns:
+    '[minmax(0, 1.2fr) minmax(0, 1fr) token(sizes.rowPc) token(sizes.touch)]',
+  px: '[0]',
+});
 // the header reserves the body's scrollbar width, so the columns line up
 const gutter = css({ overflowY: 'hidden', scrollbarGutter: 'stable' });
 
-const day = new Intl.DateTimeFormat('ja-JP', {
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
+const checkbox = css({
+  display: 'inline-grid',
+  placeItems: 'center',
+  w: 'syncBadgePc',
+  h: 'syncBadgePc',
+  borderWidth: '1px',
+  borderColor: 'control',
+  rounded: 'thumb',
+  cursor: 'pointer',
+  _checked: { bg: 'accent', borderColor: 'accent', color: 'onAccent' },
 });
+
+const stopRowClick = (event: MouseEvent) => event.stopPropagation();
+
+function SongCheckbox({
+  track,
+  index,
+  checked,
+  toggleSong,
+}: {
+  track: TrackRow;
+  index: number;
+  checked: boolean;
+  toggleSong: (id: TrackId, index: number) => void;
+}) {
+  const { id, title } = track;
+  const toggle = useCallback(
+    () => toggleSong(id, index),
+    [toggleSong, id, index],
+  );
+  return (
+    <Checkbox.Root
+      aria-label={`${title}を選択`}
+      checked={checked}
+      onCheckedChange={toggle}
+      onClick={stopRowClick}
+      onDoubleClick={stopRowClick}
+      className={cx(checkbox, focusRing)}
+    >
+      <Checkbox.Indicator aria-hidden>
+        <Icon name='check' size='inline' />
+      </Checkbox.Indicator>
+    </Checkbox.Root>
+  );
+}
 
 export function SongTable({
   tracks,
-  numbered,
+  kind,
   label,
   playlists,
   syncedTracks,
 }: {
   tracks: TrackRow[];
-  numbered: boolean;
+  kind: 'songs' | 'album' | 'popular';
   label: string;
   playlists: PlaylistRow[];
-  syncedTracks?: ReadonlySet<TrackId>;
+  syncedTracks: ReadonlySet<TrackId>;
 }) {
-  const grid =
-    columns[syncedTracks ? 'popular' : numbered ? 'numbered' : 'plain'];
+  const grid = kind === 'popular' ? popularColumns : songColumns;
   const [playing, setPlaying] = useState<TrackId | null>(null);
   useEffect(
     () => window.tonic.onPlayer((player) => setPlaying(player.trackId)),
@@ -81,6 +117,14 @@ export function SongTable({
   );
   const [selected, setSelected] = useState<ReadonlySet<TrackId>>(new Set());
   const [anchor, setAnchor] = useState(0);
+  const toggleSong = useCallback((id: TrackId, index: number) => {
+    setAnchor(index);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }, []);
   const playRow = useCallback(
     (event: MouseEvent<HTMLElement>) =>
       void window.tonic.play(
@@ -91,7 +135,7 @@ export function SongTable({
   );
   const onKey = useCallback(
     (event: KeyboardEvent<HTMLElement>) => {
-      if (event.key === 'Enter')
+      if (event.key === 'Enter' && event.target === event.currentTarget)
         void window.tonic.play(
           tracks.map((track) => track.id),
           Number(event.currentTarget.dataset.index),
@@ -112,15 +156,11 @@ export function SongTable({
         setSelected(new Set(tracks.slice(from, to + 1).map((t) => t.id)));
         return;
       }
+      if (event.ctrlKey || event.metaKey) return toggleSong(id, index);
       setAnchor(index);
-      if (!event.ctrlKey && !event.metaKey) return setSelected(new Set([id]));
-      setSelected((prev) => {
-        const next = new Set(prev);
-        if (!next.delete(id)) next.add(id);
-        return next;
-      });
+      setSelected(new Set([id]));
     },
-    [tracks, anchor],
+    [tracks, anchor, toggleSong],
   );
   const chosen = useMemo(
     () => tracks.filter((track) => selected.has(track.id)),
@@ -186,44 +226,39 @@ export function SongTable({
           }),
         )}
       >
-        {numbered && <td className={data}>{track.trackNo}</td>}
-        {syncedTracks ? (
-          <td
-            className={css({
-              display: 'flex',
-              alignItems: 'center',
-              gap: '3',
-              fontWeight: 'semibold',
-            })}
-          >
-            <Cover track={track} className={css({ w: 'thumbPc' })} />
-            <span className={ellipsis}>{track.title}</span>
+        {kind === 'album' && <td className={data}>{track.trackNo}</td>}
+        {kind === 'songs' && (
+          <td>
+            <SongCheckbox
+              track={track}
+              index={index}
+              checked={selected.has(track.id)}
+              toggleSong={toggleSong}
+            />
           </td>
-        ) : (
-          <>
-            <td className={ellipsis}>{track.title}</td>
-            <td className={cx(ellipsis, sub)}>{track.artist}</td>
-          </>
+        )}
+        <td
+          className={css({
+            display: 'flex',
+            alignItems: 'center',
+            gap: '3',
+            fontWeight: 'semibold',
+          })}
+        >
+          <Cover track={track} className={css({ w: 'thumbPc' })} />
+          <span className={ellipsis}>{track.title}</span>
+        </td>
+        {kind !== 'popular' && (
+          <td className={cx(ellipsis, sub)}>{track.artist}</td>
         )}
         <td className={cx(ellipsis, sub)}>{track.album}</td>
-        <td className={data}>{clock(track.durationMs)}</td>
-        {syncedTracks ? (
-          <td className={css({ w: 'touch', textAlign: 'center' })}>
-            {syncedTracks.has(track.id) && <SyncDot />}
-          </td>
-        ) : (
-          <>
-            <td className={data}>{track.playCount || ''}</td>
-            <td className={data}>
-              {track.lastPlayedAt !== null && day.format(track.lastPlayedAt)}
-            </td>
-          </>
-        )}
+        <td className={cx(data, duration)}>{clock(track.durationMs)}</td>
+        <td className={phone}>{syncedTracks.has(track.id) && <SyncDot />}</td>
       </tr>
     ),
     [
       grid,
-      numbered,
+      kind,
       playing,
       selected,
       selectRow,
@@ -231,12 +266,13 @@ export function SongTable({
       onKey,
       openMenu,
       syncedTracks,
+      toggleSong,
     ],
   );
 
   return (
     <>
-      {(!syncedTracks || chosen.length > 0) && (
+      {(kind !== 'popular' || chosen.length > 0) && (
         <div
           className={css({
             display: 'flex',
@@ -256,49 +292,35 @@ export function SongTable({
       )}
       <table
         aria-label={label}
-        className={css({
-          display: 'grid',
-          gridTemplateRows: '[auto minmax(0, 1fr)]',
-          flex: '1',
-          minH: '[0]',
-        })}
+        className={
+          kind === 'popular'
+            ? block
+            : css({
+                display: 'grid',
+                gridTemplateRows: '[auto minmax(0, 1fr)]',
+                flex: '1',
+                minH: '[0]',
+              })
+        }
       >
-        <thead
-          className={cx(!syncedTracks && gutter, css({ display: 'block' }))}
-        >
+        <thead className={cx(block, kind !== 'popular' && gutter)}>
           <tr
             className={cx(
               grid,
               css({ py: '2', color: 'textSub', textStyle: 'label' }),
-              numbered &&
-                css({
-                  '& > th': {
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  },
-                }),
             )}
           >
-            {numbered && <th aria-label='曲番号'>#</th>}
+            {kind === 'album' && <th aria-label='曲番号'>#</th>}
+            {kind === 'songs' && <th aria-label='選択' />}
             <th>タイトル</th>
-            {!syncedTracks && <th>アーティスト</th>}
+            {kind !== 'popular' && <th>アーティスト</th>}
             <th>アルバム</th>
-            <th>{syncedTracks ? '長さ' : '時間'}</th>
-            {syncedTracks ? (
-              <th className={css({ w: 'touch', textAlign: 'center' })}>
-                スマホ
-              </th>
-            ) : (
-              <>
-                <th aria-label='再生回数'>回数</th>
-                <th>最終再生</th>
-              </>
-            )}
+            <th className={duration}>長さ</th>
+            <th className={phone}>スマホ</th>
           </tr>
         </thead>
-        {syncedTracks ? (
-          <tbody>{tracks.map(row)}</tbody>
+        {kind === 'popular' ? (
+          <tbody className={block}>{tracks.map(row)}</tbody>
         ) : (
           <WindowedList
             as='tbody'
