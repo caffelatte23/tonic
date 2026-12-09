@@ -6,6 +6,7 @@ import type {
   PlayReport,
   SyncPlaylist,
   SyncProgress,
+  SyncRemovalReason,
   SyncTrack,
   TrackId,
   TrackList,
@@ -98,9 +99,19 @@ export async function runSync(
     removed = [],
     playlists,
   } = await ports.syncSnapshot(pc);
-  const held = removed.length
-    ? await applyRemovals(ports, pc, stored, wanted, removed)
-    : stored;
+  const {
+    transfer: songs,
+    metadata: changed,
+    remove,
+  } = planSync(pc, stored, { tracks: wanted, removed }, ports.hasFile);
+  let held = stored;
+  if (removed.length) {
+    const ids = new Set(remove.map(({ song }) => song.id));
+    // Drop rows first so a crash can only leave unreferenced files.
+    if (ids.size) await ports.removeSongs([...ids]);
+    held = stored.filter(({ id }) => !ids.has(id));
+    ports.keepOnly([...held, ...wanted]);
+  }
   if (playlists) {
     const started = performance.now();
     await ports.savePlaylists(playlists);
@@ -112,21 +123,6 @@ export async function runSync(
     console.log(
       `[sync] ${playlists.length} playlists, ${count} songs saved ${Math.round(performance.now() - started)} ms`,
     );
-  }
-  const byId = new Map(held.map((song) => [song.id, song]));
-  const songs: SyncTrack[] = [];
-  const changed: SyncTrack[] = [];
-  for (const track of wanted) {
-    const saved = byId.get(track.id);
-    // A metadata update is safe only while the row still points to the same, complete file.
-    if (
-      saved?.hash !== track.hash ||
-      saved.format !== track.format ||
-      saved.size !== track.size ||
-      !ports.hasFile(saved)
-    )
-      songs.push(track);
-    else if (metadataChanged(saved, track)) changed.push(track);
   }
   if (changed.length) await ports.saveMetadata(changed);
   console.log(
@@ -275,29 +271,41 @@ async function reportPlays(ports: SyncPorts, pc: Pairing) {
   }
 }
 
-async function applyRemovals(
-  ports: SyncPorts,
+/** Computes a preview without writes. A run computes it again from a fresh PC snapshot. */
+export function planSync(
   pc: Pairing,
-  stored: StoredSong[],
-  wanted: SyncTrack[],
-  removed: NonNullable<TrackList['removed']>,
+  stored: readonly StoredSong[],
+  { tracks: wanted, removed = [] }: TrackList,
+  hasFile: SyncPorts['hasFile'],
 ) {
-  const selected = new Set(wanted.map(({ id }) => id));
-  const removals = new Map(removed.map(({ id, hash }) => [id, hash]));
-  const ids = new Set<TrackId>();
-  for (const song of stored) {
-    if (selected.has(song.id) || !removals.has(song.id)) continue;
+  const byId = new Map(stored.map((song) => [song.id, song]));
+  const selected = new Set<TrackId>();
+  const add: SyncTrack[] = [];
+  const transfer: SyncTrack[] = [];
+  const metadata: SyncTrack[] = [];
+  for (const track of wanted) {
+    selected.add(track.id);
+    const saved = byId.get(track.id);
+    if (!saved) add.push(track);
+    // A metadata update is safe only while the row still points to the same, complete file.
     if (
-      isFrom(pc, song.pcId) &&
-      (song.pcId !== null || removals.get(song.id) === song.hash)
+      saved?.hash !== track.hash ||
+      saved.format !== track.format ||
+      saved.size !== track.size ||
+      !hasFile(saved)
     )
-      ids.add(song.id);
+      transfer.push(track);
+    else if (metadataChanged(saved, track)) metadata.push(track);
   }
-  // Drop rows first so a crash can only leave unreferenced files.
-  if (ids.size) await ports.removeSongs([...ids]);
-  const remaining = stored.filter(({ id }) => !ids.has(id));
-  ports.keepOnly([...remaining, ...wanted]);
-  return remaining;
+  const removals = new Map(removed.map((entry) => [entry.id, entry]));
+  const remove: { song: StoredSong; reason: SyncRemovalReason | null }[] = [];
+  for (const song of stored) {
+    const entry = removals.get(song.id);
+    if (!entry || selected.has(song.id) || !isFrom(pc, song.pcId)) continue;
+    if (song.pcId === null && entry.hash !== song.hash) continue;
+    remove.push({ song, reason: entry.reason ?? null });
+  }
+  return { add, remove, transfer, metadata };
 }
 
 /** The row comes last: it says that the whole, checked file is in place. */

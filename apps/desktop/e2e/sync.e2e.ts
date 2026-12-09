@@ -414,7 +414,9 @@ test('unchecking an album sends removals, and checking it again withdraws them',
     .poll(async () => (await phone.snapshot()).removed?.length)
     .toBe(30);
   expect((await phone.snapshot()).removed).toEqual(
-    expect.arrayContaining(songs.map(({ id, hash }) => ({ id, hash }))),
+    expect.arrayContaining(
+      songs.map(({ id, hash }) => ({ id, hash, reason: 'deselected' })),
+    ),
   );
   await first.click();
   await expect.poll(async () => (await phone.tracks()).length).toBe(10);
