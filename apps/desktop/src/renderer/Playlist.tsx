@@ -285,8 +285,8 @@ export function Playlist({
           // a narrow window puts the panel under the songs
           '@media (max-width: 1100px)': {
             gridTemplateColumns: '[minmax(0, 1fr)]',
-            // the songs keep room for a few rows; a short window scrolls the whole area instead
-            gridTemplateRows: '[minmax(12rem, 1fr) auto]',
+            // the songs keep room for four rows and the hint; a short window scrolls the whole area instead
+            gridTemplateRows: '[minmax(20rem, 1fr) auto]',
             gap: '4',
             overflowY: 'auto',
           },
@@ -388,6 +388,8 @@ function AddSongs({
         gap: '3',
         minH: '[0]',
         maxH: 'full',
+        // under the songs the row sizes to the panel, so a cap would collapse the results
+        '@media (max-width: 1100px)': { maxH: 'none' },
         p: '5',
         borderWidth: '1px',
         borderColor: 'line',
@@ -397,22 +399,51 @@ function AddSongs({
       <h2 id='add-songs' className={css({ textStyle: 'section' })}>
         曲を追加
       </h2>
-      <Input.Root
-        ref={search}
-        type='search'
-        aria-label='追加する曲を検索'
-        placeholder='曲名・アーティスト・アルバム'
-        value={query}
-        onValueChange={setQuery}
-        className={input()}
-      />
+      <Input.Group
+        className={css({
+          position: 'relative',
+          color: 'textSub',
+          '& input::-webkit-search-cancel-button': { display: 'none' },
+        })}
+      >
+        <Icon
+          name='search'
+          size='inline'
+          className={css({
+            position: 'absolute',
+            top: '[50%]',
+            left: '3',
+            transform: 'translateY(-50%)',
+            pointerEvents: 'none',
+          })}
+        />
+        <Input.Root
+          ref={search}
+          type='search'
+          aria-label='追加する曲を検索'
+          placeholder='曲名・アーティスト・アルバム'
+          value={query}
+          onValueChange={setQuery}
+          className={cx(input(), css({ pl: '9', pr: '9' }))}
+        />
+        <Input.Clear
+          aria-label='検索を消す'
+          className={cx(
+            iconButton(),
+            css({ position: 'absolute', top: '[0]', right: '[0]' }),
+          )}
+        >
+          <Icon name='close' size='inline' />
+        </Input.Clear>
+      </Input.Group>
       {found.length > 0 && (
         <ul
           aria-label='見つかった曲'
           className={css({
             overflowY: 'auto',
             minH: '[0]',
-            '@media (max-width: 1100px)': { maxH: '[7rem]' },
+            // three results stay in view under the songs
+            '@media (max-width: 1100px)': { maxH: '[13rem]' },
           })}
         >
           {found.map((track) => (
