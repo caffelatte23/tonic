@@ -243,6 +243,7 @@ test('plays are counted per song with the latest time; skips, resent plays and p
   let changes = 0;
   library = openLibrary(dbFile, () => changes++);
   await library.settled();
+  changes = 0;
   const [a, b, ...rest] = library.view().tracks;
   const event = (
     id: string,
@@ -657,6 +658,24 @@ async function removable(name: string, count = 3, seconds = 1) {
   await library.settled();
   return { folder, library };
 }
+
+test('a folder check records its completion and sees removals already queued', async () => {
+  const { folder, library } = await removable('check-folders', 1);
+  expect(library.view().lastCheckedAt).toBeNull();
+  const started = Date.now();
+  await library.checkFolders();
+  const checked = library.view().lastCheckedAt;
+  expect(checked).toBeGreaterThanOrEqual(started);
+
+  const removing = library.removeRoot(folder);
+  await library.checkFolders();
+  await removing;
+  expect(library.view()).toMatchObject({
+    roots: [],
+    tracks: [],
+    lastCheckedAt: checked,
+  });
+});
 
 test('a removed folder that is no longer on disk still sends its songs to the phone as removals', async () => {
   const { folder, library } = await removable('removed-gone');

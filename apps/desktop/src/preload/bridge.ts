@@ -57,6 +57,7 @@ export type PlaylistRow = {
 
 /** `playlists` in the order they were made. */
 export type LibraryView = {
+  lastCheckedAt: number | null;
   roots: string[];
   tracks: TrackRow[];
   playlists: PlaylistRow[];
@@ -207,6 +208,7 @@ export type Bridge = {
   addFolder(): Promise<string | null>;
   /** Removes a folder in `LibraryView.roots` and its songs from the library; the files stay on disk. */
   removeFolder(path: string): Promise<void>;
+  checkFolders(): Promise<void>;
   onImportProgress(
     listener: (progress: ImportProgress | null) => void,
   ): () => void;

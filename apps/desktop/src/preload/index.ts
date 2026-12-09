@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('tonic', {
   library: () => ipcRenderer.invoke('library:get'),
   addFolder: () => ipcRenderer.invoke('library:add-folder'),
   removeFolder: (path) => ipcRenderer.invoke('library:remove-folder', path),
+  checkFolders: () => ipcRenderer.invoke('library:check-folders'),
   onImportProgress: latest<ImportProgress | null>('library:import-progress'),
   editTags: (ids, edit) => ipcRenderer.invoke('library:edit-tags', ids, edit),
   pickCover: () => ipcRenderer.invoke('library:pick-cover'),
