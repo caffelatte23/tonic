@@ -128,6 +128,30 @@ export const views: Record<
 /** What search compares: NFKC folds full and half width ("ＡＢＣ", "ﾊﾅﾚ"), then lower case. */
 export const normalize = (text: string) => text.normalize('NFKC').toLowerCase();
 
+type SearchView = keyof typeof views | 'playlists';
+
+/** Finds matching songs once, then keeps the full groups they belong to, in browse order. */
+export function searchLibrary<T>(
+  find: (view: SearchView, query: string) => Group<T>[],
+  query: string,
+): Record<SearchView, Group<T>[]> {
+  const q = normalize(query.trim());
+  if (!q) return { songs: [], albums: [], artists: [], playlists: [] };
+
+  const songs = find('songs', query);
+  const matches = new Set(songs.flatMap(({ tracks }) => tracks));
+  const containsMatch = ({ tracks }: Group<T>) =>
+    tracks.some((track) => matches.has(track));
+  return {
+    songs,
+    albums: find('albums', '').filter(containsMatch),
+    artists: find('artists', '').filter(containsMatch),
+    playlists: find('playlists', '').filter(
+      (group) => normalize(group.label).includes(q) || containsMatch(group),
+    ),
+  };
+}
+
 /**
  * Indexes a library load once; the returned function then answers each keystroke with one substring test
  * per song. Songs that match the query, grouped by the view. The flat song list is one group with key ''.

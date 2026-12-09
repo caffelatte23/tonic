@@ -12,6 +12,7 @@ export default function LibraryLayout() {
       <View style={{ flex: 1 }}>
         <Stack screenOptions={headerOptions(colors)}>
           <Stack.Screen name='index' options={{ headerShown: false }} />
+          <Stack.Screen name='search' options={{ headerShown: false }} />
           <Stack.Screen name='group' />
         </Stack>
         <PlayerBar />

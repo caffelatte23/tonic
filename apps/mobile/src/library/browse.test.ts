@@ -8,11 +8,11 @@ import {
   groupFacts,
   groupHref,
   groupLines,
-  matching,
   mostPlayed,
   openedGroup,
   pcOnlyCount,
   queueFrom,
+  searchLines,
   viewLines,
   type BrowseView,
   type GroupView,
@@ -69,8 +69,19 @@ const texts = (lines: Line[]) =>
     if (line.type === 'group') return [line.title, line.sub];
     return [line.no, line.title, line.sub, line.time];
   });
+function sectionLines(view: BrowseView, query: string) {
+  const lines = searchLines(find, query);
+  const start = lines.findIndex(
+    (line) => line.type === 'heading' && line.key === view,
+  );
+  if (start === -1) return [];
+  const end = lines.findIndex(
+    (line, index) => index > start && line.type === 'heading',
+  );
+  return lines.slice(start + 1, end === -1 ? undefined : end);
+}
 const searched = (view: BrowseView, query: string) =>
-  texts(matching(viewLines(find, view), find, view, query));
+  texts(query ? sectionLines(view, query) : viewLines(find, view));
 
 test('each view says what its lines are', () => {
   expect(searched('artists', '')).toEqual([
@@ -203,12 +214,12 @@ test('a tap on a song plays the list it is in, in the order shown, from that son
     const { queue, index } = queueFrom(lines, line.key);
     return [queue.map((track) => track.title).join(' '), queue[index]?.title];
   };
-  const shown = matching(viewLines(find, 'songs'), find, 'songs', '');
+  const shown = viewLines(find, 'songs');
   expect(tap(shown, 'Early')).toEqual([
     'A B D2 Early Nameless Single',
     'Early',
   ]);
-  const searching = matching(viewLines(find, 'songs'), find, 'songs', 'best');
+  const searching = searchLines(find, 'best');
   expect(tap(searching, 'B')).toEqual(['A B D2', 'B']);
 
   const artist = groupLines('artists', open('artists', 'Aoi'));
@@ -284,12 +295,7 @@ test('any tag text opens its own artist and album', () => {
 });
 
 test('a playlist opens whole, also from a search, and not once a sync took it', () => {
-  const [line] = matching(
-    viewLines(find, 'playlists'),
-    find,
-    'playlists',
-    'single',
-  );
+  const [line] = sectionLines('playlists', 'single');
   const params = arrive(groupHref('playlists', line!.key));
   expect(openedGroup(find, params)).toEqual({
     view: 'playlists',
