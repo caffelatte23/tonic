@@ -44,12 +44,21 @@ function toEdit(
 const label = css({ textStyle: 'label', color: 'textSub' });
 const stack = css({ display: 'flex', flexDirection: 'column', gap: '1' });
 
-export function EditTags({ tracks }: { tracks: TrackRow[] }) {
+export function EditTags({
+  tracks,
+  primary,
+}: {
+  tracks: TrackRow[];
+  primary?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Trigger disabled={tracks.length === 0} className={button()}>
+      <Dialog.Trigger
+        disabled={tracks.length === 0}
+        className={button({ kind: primary ? 'primary' : undefined })}
+      >
         タグを編集
       </Dialog.Trigger>
       <Dialog.Backdrop

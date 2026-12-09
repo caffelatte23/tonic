@@ -71,13 +71,28 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   await page.getByRole('button', { name: 'フォルダを追加' }).click();
   await expect.poll(() => page.locator('tbody tr').count()).toBe(13);
 
-  for (const i of firstAlbum)
+  const dialog = page.getByRole('dialog', { name: 'タグを編集' });
+  const edit = page.getByRole('button', { name: 'タグを編集' });
+  for (const i of firstAlbum.slice(0, 3))
+    await page.getByRole('checkbox', { name: `Song ${i + 1}を選択` }).click();
+  for (const album of ['Three selected songs', 'Album 1']) {
+    await edit.click();
+    await dialog.getByText(/^3 曲 ·/).waitFor();
+    await dialog.getByLabel('アルバム').fill(album);
+    await dialog.getByRole('button', { name: '保存' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    for (const i of firstAlbum.slice(0, 3)) {
+      const metadata = await parseFile(join(music, fixtureTrack(i).relPath));
+      expect(metadata.common.album).toBe(album);
+    }
+  }
+
+  for (const i of firstAlbum.slice(3))
     await page
       .getByRole('cell', { name: `Song ${i + 1}`, exact: true })
       .click({ modifiers: ['Control'] });
   await expect(page.getByText('10 曲を選択中').count()).resolves.toBe(1);
 
-  const dialog = page.getByRole('dialog', { name: 'タグを編集' });
   await page.getByRole('button', { name: 'タグを編集' }).click();
   expect(await dialog.getByLabel('アルバム').inputValue()).toBe('Album 1');
   expect(await dialog.getByLabel('タイトル').isDisabled()).toBe(true);

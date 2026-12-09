@@ -11,6 +11,7 @@ import {
 } from 'react';
 
 import { css, cx } from '../../styled-system/css';
+import { button } from '../../styled-system/recipes';
 import { Checkbox } from '../ui/checkbox.ts';
 import { createMenuController, Menu } from '../ui/menu.ts';
 import { Cover } from './Cover.tsx';
@@ -18,6 +19,7 @@ import { SyncDot } from './CoverGrid.tsx';
 import { Icon } from './icons.tsx';
 import { ellipsis, focusRing } from './libraryStyles.ts';
 import { menuContent, menuItem } from './popup.ts';
+import { selectSongs, type SongSelection } from './songSelection.ts';
 import { EditTags } from './TagEditor.tsx';
 import { WindowedList } from './WindowedList.tsx';
 
@@ -73,16 +75,12 @@ function SongCheckbox({
   track: TrackRow;
   index: number;
   checked: boolean;
-  toggleSong: (id: TrackId, index: number) => void;
+  toggleSong: (index: number) => void;
 }) {
-  const { id, title } = track;
-  const toggle = useCallback(
-    () => toggleSong(id, index),
-    [toggleSong, id, index],
-  );
+  const toggle = useCallback(() => toggleSong(index), [toggleSong, index]);
   return (
     <Checkbox.Root
-      aria-label={`${title}を選択`}
+      aria-label={`${track.title}を選択`}
       checked={checked}
       onCheckedChange={toggle}
       onClick={stopRowClick}
@@ -93,6 +91,84 @@ function SongCheckbox({
         <Icon name='check' size='inline' />
       </Checkbox.Indicator>
     </Checkbox.Root>
+  );
+}
+
+function PlaylistItems({ playlists }: { playlists: PlaylistRow[] }) {
+  return (
+    <>
+      {playlists
+        .filter((playlist) => !playlist.smart)
+        .map((playlist) => (
+          <Menu.Item
+            key={playlist.id}
+            value={`playlist:${playlist.id}`}
+            className={menuItem}
+          >
+            {playlist.name}
+          </Menu.Item>
+        ))}
+      <Menu.Item value='new-playlist' className={menuItem}>
+        <Icon name='add' size='inline' /> 新しいプレイリスト
+      </Menu.Item>
+    </>
+  );
+}
+
+function SelectionBar({
+  tracks,
+  total,
+  playlists,
+  onAdd,
+}: {
+  tracks: TrackRow[];
+  total: number;
+  playlists: PlaylistRow[];
+  onAdd: (value: string) => void;
+}) {
+  const hasSelection = tracks.length > 0;
+  return (
+    <div
+      className={cx(
+        // Keep the first-click target in place when a double-click reveals the bar.
+        css({
+          display: 'flex',
+          alignItems: 'center',
+          h: 'rowPc',
+          flexShrink: 0,
+          gap: '3',
+          mb: '2',
+        }),
+        hasSelection && css({ px: '3', bg: 'surface', rounded: 'thumb' }),
+      )}
+    >
+      <output
+        className={cx(
+          sub,
+          ellipsis,
+          css({ textStyle: 'label', marginInlineEnd: 'auto' }),
+        )}
+      >
+        {hasSelection && (
+          <>
+            <span>{tracks.length} 曲を選択中</span>
+            {' · '}
+          </>
+        )}
+        <span>{total} 曲</span>
+      </output>
+      {hasSelection && (
+        <div className={css({ display: 'flex', gap: '3', flexShrink: 0 })}>
+          <EditTags tracks={tracks} primary />
+          <Menu.Root onAction={onAdd}>
+            <Menu.Trigger className={button()}>プレイリストに追加</Menu.Trigger>
+            <Menu.Content className={menuContent}>
+              <PlaylistItems playlists={playlists} />
+            </Menu.Content>
+          </Menu.Root>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -115,16 +191,19 @@ export function SongTable({
     () => window.tonic.onPlayer((player) => setPlaying(player.trackId)),
     [],
   );
-  const [selected, setSelected] = useState<ReadonlySet<TrackId>>(new Set());
-  const [anchor, setAnchor] = useState(0);
-  const toggleSong = useCallback((id: TrackId, index: number) => {
-    setAnchor(index);
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
-  }, []);
+  const [selection, setSelection] = useState<SongSelection>(() => ({
+    ids: new Set(),
+    anchor: 0,
+  }));
+  const selected = selection.ids;
+  const toggleSong = useCallback(
+    (index: number) => {
+      setSelection((previous) =>
+        selectSongs(tracks, previous, 'toggle', index),
+      );
+    },
+    [tracks],
+  );
   const playRow = useCallback(
     (event: MouseEvent<HTMLElement>) =>
       void window.tonic.play(
@@ -142,7 +221,7 @@ export function SongTable({
         );
       if (event.key === 'a' && (event.ctrlKey || event.metaKey)) {
         event.preventDefault();
-        setSelected(new Set(tracks.map((track) => track.id)));
+        setSelection((previous) => selectSongs(tracks, previous, 'all', 0));
       }
     },
     [tracks],
@@ -150,17 +229,14 @@ export function SongTable({
   const selectRow = useCallback(
     (event: MouseEvent<HTMLElement>) => {
       const index = Number(event.currentTarget.dataset.index);
-      const { id } = tracks[index]!;
-      if (event.shiftKey) {
-        const [from, to] = [Math.min(anchor, index), Math.max(anchor, index)];
-        setSelected(new Set(tracks.slice(from, to + 1).map((t) => t.id)));
-        return;
-      }
-      if (event.ctrlKey || event.metaKey) return toggleSong(id, index);
-      setAnchor(index);
-      setSelected(new Set([id]));
+      const mode = event.shiftKey
+        ? 'range'
+        : event.ctrlKey || event.metaKey
+          ? 'toggle'
+          : 'single';
+      setSelection((previous) => selectSongs(tracks, previous, mode, index));
     },
-    [tracks, anchor, toggleSong],
+    [tracks],
   );
   const chosen = useMemo(
     () => tracks.filter((track) => selected.has(track.id)),
@@ -180,15 +256,8 @@ export function SongTable({
     },
     [menu, tracks],
   );
-  const runMenu = useCallback(
-    (value: string) => {
-      const id = menuFor.current;
-      if (id === null) return;
-      if (value === 'play-next') return void window.tonic.playNext([id]);
-      // the selected songs when the right-clicked one is among them, else that one alone
-      const songs = selected.has(id)
-        ? tracks.filter((track) => selected.has(track.id)).map((t) => t.id)
-        : [id];
+  const addToPlaylist = useCallback(
+    (value: string, songs: TrackId[]) => {
       if (value === 'new-playlist')
         return void window.tonic.createPlaylist('新しいプレイリスト', songs);
       const playlist = playlists.find((p) => value === `playlist:${p.id}`);
@@ -198,7 +267,25 @@ export function SongTable({
           ...songs,
         ]);
     },
-    [playlists, selected, tracks],
+    [playlists],
+  );
+  const addChosen = useCallback(
+    (value: string) =>
+      addToPlaylist(
+        value,
+        chosen.map((track) => track.id),
+      ),
+    [addToPlaylist, chosen],
+  );
+  const runMenu = useCallback(
+    (value: string) => {
+      const id = menuFor.current;
+      if (id === null) return;
+      if (value === 'play-next') return void window.tonic.playNext([id]);
+      if (selected.has(id)) addChosen(value);
+      else addToPlaylist(value, [id]);
+    },
+    [addChosen, addToPlaylist, selected],
   );
 
   const row = useCallback(
@@ -272,7 +359,15 @@ export function SongTable({
 
   return (
     <>
-      {(kind !== 'popular' || chosen.length > 0) && (
+      {kind === 'songs' && (
+        <SelectionBar
+          tracks={chosen}
+          total={tracks.length}
+          playlists={playlists}
+          onAdd={addChosen}
+        />
+      )}
+      {(kind === 'album' || (kind === 'popular' && chosen.length > 0)) && (
         <div
           className={css({
             display: 'flex',
@@ -350,20 +445,7 @@ export function SongTable({
                 プレイリストに追加
               </Menu.SubTrigger>
               <Menu.SubContent className={menuContent}>
-                {playlists
-                  .filter((playlist) => !playlist.smart)
-                  .map((playlist) => (
-                    <Menu.Item
-                      key={playlist.id}
-                      value={`playlist:${playlist.id}`}
-                      className={menuItem}
-                    >
-                      {playlist.name}
-                    </Menu.Item>
-                  ))}
-                <Menu.Item value='new-playlist' className={menuItem}>
-                  <Icon name='add' size='inline' /> 新しいプレイリスト
-                </Menu.Item>
+                <PlaylistItems playlists={playlists} />
               </Menu.SubContent>
             </Menu.Sub>
           </Menu.Content>

@@ -226,22 +226,24 @@ function BrowseResults({
   const songs = view === 'songs';
   return (
     <>
-      <output
-        className={
-          songs
-            ? css({ color: 'textSub', textStyle: 'label', mb: '4' })
-            : css({ srOnly: true })
-        }
-      >
-        {!songs && (
+      {(!songs || groups.length === 0) && (
+        <output
+          className={
+            songs
+              ? css({ color: 'textSub', textStyle: 'label', mb: '4' })
+              : css({ srOnly: true })
+          }
+        >
+          {!songs && (
+            <span>
+              {groups.length} {label}
+            </span>
+          )}
           <span>
-            {groups.length} {label}
+            {groups.reduce((sum, group) => sum + group.tracks.length, 0)} 曲
           </span>
-        )}
-        <span>
-          {groups.reduce((sum, group) => sum + group.tracks.length, 0)} 曲
-        </span>
-      </output>
+        </output>
+      )}
       {groups.length === 0 ? (
         <p className={css({ color: 'textSub' })}>見つかりませんでした</p>
       ) : songs ? (
