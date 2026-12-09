@@ -351,7 +351,7 @@ test('the songs selection bar edits tags and adds the same three songs to a play
       await resize(800, 640);
       await screenshot('d-04b-dark-800x640', { width: 800, height: 640 });
       await resize(1440, 900);
-      await setTheme('ライト');
+      await setTheme('白黒');
       await selectThree();
       await screenshot('d-04b-mono-1440x900', { width: 1440, height: 900 });
     }
@@ -359,7 +359,7 @@ test('the songs selection bar edits tags and adds the same three songs to a play
     await page.evaluate((id) => window.tonic.deletePlaylist(id), playlist);
     if (screenshotDir) {
       await resize(1440, 900);
-      await setTheme('端末に合わせる');
+      await setTheme('Windowsの設定に合わせる');
     }
     await open('アルバム');
   }
@@ -438,7 +438,7 @@ test('the playlist header shows four covers and its sync switch changes only tha
       await resize(800, 640);
       await screenshot('d-05a-dark-800x640', { width: 800, height: 640 });
       await resize(1440, 900);
-      await setTheme('ライト');
+      await setTheme('白黒');
       await open('Header fixture');
       await screenshot('d-05a-mono-1440x900', { width: 1440, height: 900 });
       await find.fill('Song 1');
@@ -457,7 +457,7 @@ test('the playlist header shows four covers and its sync switch changes only tha
         height: 640,
       });
       await resize(1440, 900);
-      await setTheme('端末に合わせる');
+      await setTheme('Windowsの設定に合わせる');
     }
   } finally {
     await page.evaluate(
@@ -754,3 +754,33 @@ test.skipIf(!process.env.TONIC_BROWSE_LIBRARY)(
   },
   120_000,
 );
+
+test('settings: the three theme cards switch the theme, also at 800x640', async () => {
+  const themeNames = ['Windowsの設定に合わせる', 'ダーク', '白黒'];
+  const radio = (name: string) => page.getByRole('radio', { name });
+  try {
+    await page.getByRole('button', { name: '設定' }).click();
+    await page.getByText(music, { exact: true }).waitFor();
+    for (const [i, name] of themeNames.entries()) {
+      await page.getByText(name, { exact: true }).click();
+      await expect.poll(() => radio(name).isChecked()).toBe(true);
+      await screenshot(`d-07a-${i + 1}-1440x900`, { width: 1440, height: 900 });
+    }
+    await resize(800, 640);
+    // every control stays inside the window and still answers a click
+    for (const name of themeNames) {
+      const box = (await radio(name).boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(800);
+      await page.getByText(name, { exact: true }).click();
+      await expect.poll(() => radio(name).isChecked()).toBe(true);
+    }
+    const add = page.getByRole('button', { name: 'フォルダを追加' });
+    const addBox = (await add.boundingBox())!;
+    expect(addBox.x + addBox.width).toBeLessThanOrEqual(800);
+    await screenshot('d-07a-4-800x640', { width: 800, height: 640 });
+  } finally {
+    await resize(1440, 900);
+    await page.getByText('Windowsの設定に合わせる', { exact: true }).click();
+    await open('曲');
+  }
+});

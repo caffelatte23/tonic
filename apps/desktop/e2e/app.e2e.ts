@@ -125,7 +125,7 @@ async function screenshot(page: Page, name: string) {
   await page.screenshot({ path: join(screenshotDir, `${name}.png`) });
 }
 
-test('端末に合わせる follows the system color scheme', async () => {
+test('Windowsの設定に合わせる follows the system color scheme', async () => {
   const page = await launch();
   await page.getByText('まだ曲がありません').waitFor();
   // fonts.check() is true when no face matches at all, so count faces that actually loaded
@@ -148,18 +148,18 @@ test('端末に合わせる follows the system color scheme', async () => {
   await screenshot(page, '2-system-dark');
 });
 
-test('ダーク and ライト paint the token colors', async () => {
+test('ダーク and 白黒 paint the token colors', async () => {
   const page = await launch();
   await openSettings(page);
   await page.getByText('ダーク').click();
   await expect.poll(() => colors(page)).toEqual(tokenColors('dark'));
   await screenshot(page, '3-dark');
-  await page.getByText('ライト').click();
+  await page.getByText('白黒').click();
   await expect.poll(() => colors(page)).toEqual(tokenColors('mono'));
   await screenshot(page, '4-light');
 });
 
-test('ライト survives a restart, window background included', async () => {
+test('白黒 survives a restart, window background included', async () => {
   const page = await launch();
   await expect.poll(() => colors(page)).toEqual(tokenColors('mono'));
   const windowBg = await app!.evaluate(({ BrowserWindow }) =>
@@ -167,15 +167,15 @@ test('ライト survives a restart, window background included', async () => {
   );
   expect(windowBg.toUpperCase()).toBe(themes.mono.bg.toUpperCase());
   await openSettings(page);
-  expect(await isChecked(page, 'ライト')).toBe(true);
+  expect(await isChecked(page, '白黒')).toBe(true);
   await screenshot(page, '5-light-after-restart');
 });
 
-test('a corrupt settings.json falls back to 端末に合わせる', async () => {
+test('a corrupt settings.json falls back to Windowsの設定に合わせる', async () => {
   writeFileSync(join(userData, 'settings.json'), '{"theme":');
   const page = await launch();
   await openSettings(page);
-  expect(await isChecked(page, '端末に合わせる')).toBe(true);
+  expect(await isChecked(page, 'Windowsの設定に合わせる')).toBe(true);
   await screenshot(page, '6-corrupt-fallback');
 });
 

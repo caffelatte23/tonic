@@ -186,6 +186,8 @@ export const sizes = {
   syncBadgePc: 18,
   syncDotPc: 6,
   importRailPc: 4,
+  settingsPc: 788, // PC settings column
+  themePreviewPc: 64, // PC theme picture height
 } as const;
 
 export const coverDesign = {
