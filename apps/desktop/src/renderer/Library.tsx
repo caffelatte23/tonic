@@ -16,7 +16,7 @@ import { ImportBanner } from './ImportBanner.tsx';
 import { AlbumDetail, ArtistDetail } from './LibraryDetail.tsx';
 import { focusRing } from './libraryStyles.ts';
 import { menuContent, menuItem } from './popup.ts';
-import { SongTable } from './SongTable.tsx';
+import { SongTable, type OpenTags } from './SongTable.tsx';
 import {
   albumOrders,
   albumsOf,
@@ -84,10 +84,12 @@ export function Browse({
   view,
   library,
   onAdded,
+  onEditTags,
 }: {
   view: BrowseView;
   library: LibraryView;
   onAdded: () => void;
+  onEditTags: OpenTags;
 }) {
   const [query, setQuery] = useState('');
   const [order, setOrder] = useState<AlbumOrder>('recent');
@@ -177,6 +179,7 @@ export function Browse({
           playlists={library.playlists}
           syncedTracks={chosen}
           onOpen={openCover}
+          onEditTags={onEditTags}
           resetKey={`${query}\u0000${order}`}
         />
       </section>
@@ -187,6 +190,7 @@ export function Browse({
           syncedTracks={chosen}
           playlists={library.playlists}
           onOpen={openArtistAlbum}
+          onEditTags={onEditTags}
           onBack={goBack}
           visible={!album}
         />
@@ -198,6 +202,7 @@ export function Browse({
           playlists={library.playlists}
           syncedTracks={chosen}
           backLabel={artist?.label ?? label}
+          onEditTags={onEditTags}
           onBack={goBack}
         />
       )}
@@ -213,6 +218,7 @@ function BrowseResults({
   syncedTracks,
   onOpen,
   resetKey,
+  onEditTags,
 }: {
   view: BrowseView;
   groups: Group<TrackRow>[];
@@ -221,6 +227,7 @@ function BrowseResults({
   syncedTracks: ReturnType<typeof selectedTracks>;
   onOpen: OpenCover;
   resetKey: string;
+  onEditTags: OpenTags;
 }) {
   const { label } = views[view];
   const songs = view === 'songs';
@@ -253,6 +260,7 @@ function BrowseResults({
           label={label}
           playlists={playlists}
           syncedTracks={syncedTracks}
+          onEditTags={onEditTags}
         />
       ) : (
         <CoverGrid

@@ -316,10 +316,10 @@ test('the songs selection bar edits tags and adds the same three songs to a play
   await selectThree();
   expect((await firstRow.boundingBox())?.y).toBe(initialY);
   const titles = await selectedTitles();
-  const dialog = page.getByRole('dialog', { name: 'タグを編集' });
+  const editor = page.getByRole('form', { name: 'タグを編集' });
   await edit.click();
-  await dialog.getByText(/^3 曲 ·/).waitFor();
-  await dialog.getByRole('button', { name: 'キャンセル' }).click();
+  await editor.getByText(/^3 曲 ·/).waitFor();
+  await editor.getByRole('button', { name: 'キャンセル' }).click();
 
   const playlist = await page.evaluate(() =>
     window.tonic.createPlaylist('Selection fixture', []),

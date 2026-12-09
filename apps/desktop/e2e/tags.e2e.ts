@@ -71,16 +71,25 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   await page.getByRole('button', { name: 'フォルダを追加' }).click();
   await expect.poll(() => page.locator('tbody tr').count()).toBe(13);
 
-  const dialog = page.getByRole('dialog', { name: 'タグを編集' });
+  const editor = page.getByRole('form', { name: 'タグを編集' });
   const edit = page.getByRole('button', { name: 'タグを編集' });
-  for (const i of firstAlbum.slice(0, 3))
-    await page.getByRole('checkbox', { name: `Song ${i + 1}を選択` }).click();
+  const selectThree = async () => {
+    for (const i of firstAlbum.slice(0, 3))
+      await page.getByRole('checkbox', { name: `Song ${i + 1}を選択` }).click();
+  };
+  const resize = (width: number, height: number) =>
+    app!.evaluate(
+      ({ BrowserWindow }, size) =>
+        BrowserWindow.getAllWindows()[0]!.setContentSize(...size),
+      [width, height] as const,
+    );
+  await selectThree();
   for (const album of ['Three selected songs', 'Album 1']) {
     await edit.click();
-    await dialog.getByText(/^3 曲 ·/).waitFor();
-    await dialog.getByLabel('アルバム').fill(album);
-    await dialog.getByRole('button', { name: '保存' }).click();
-    await dialog.waitFor({ state: 'hidden' });
+    await editor.getByText(/^3 曲 ·/).waitFor();
+    await editor.getByLabel('アルバム').fill(album);
+    await editor.getByRole('button', { name: '保存' }).click();
+    await editor.waitFor({ state: 'hidden' });
     for (const i of firstAlbum.slice(0, 3)) {
       const metadata = await parseFile(join(music, fixtureTrack(i).relPath));
       expect(metadata.common.album).toBe(album);
@@ -94,32 +103,30 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   await expect(page.getByText('10 曲を選択中').count()).resolves.toBe(1);
 
   await page.getByRole('button', { name: 'タグを編集' }).click();
-  expect(await dialog.getByLabel('アルバム').inputValue()).toBe('Album 1');
-  expect(await dialog.getByLabel('タイトル').isDisabled()).toBe(true);
-  expect(await dialog.getByLabel('タイトル').getAttribute('placeholder')).toBe(
+  expect(await editor.getByLabel('アルバム').inputValue()).toBe('Album 1');
+  expect(await editor.getByLabel('タイトル').isDisabled()).toBe(true);
+  expect(await editor.getByLabel('タイトル').getAttribute('placeholder')).toBe(
     '複数の値',
   );
   await page.keyboard.press('Escape');
-  await dialog.waitFor({ state: 'hidden' });
+  await editor.waitFor({ state: 'hidden' });
 
   const runs: number[] = [];
   let album = '';
   for (let run = 1; run <= 5; run++) {
     album = `E2E Album ${run}`;
     await page.getByRole('button', { name: 'タグを編集' }).click();
-    await dialog.getByLabel('アルバム').fill(album);
+    await editor.getByLabel('アルバム').fill(album);
     if (run === 1) {
-      await dialog.getByRole('button', { name: '画像を選ぶ…' }).click();
-      await dialog
+      await editor.getByRole('button', { name: '画像を選ぶ…' }).click();
+      await editor
         .getByText('ジャケットは JPEG か PNG の画像にしてください')
         .waitFor();
     }
-    await dialog.getByRole('button', { name: '画像を選ぶ…' }).click();
-    await dialog.getByRole('img', { name: '新しいジャケット' }).waitFor();
-    if (run === 1 && screenshotDir)
-      await page.screenshot({ path: join(screenshotDir, 'pr07-dialog.png') });
+    await editor.getByRole('button', { name: '画像を選ぶ…' }).click();
+    await editor.getByRole('img', { name: '新しいジャケット' }).waitFor();
     const started = performance.now();
-    await dialog.getByRole('button', { name: '保存' }).click();
+    await editor.getByRole('button', { name: '保存' }).click();
     await expect
       .poll(
         () => page.getByRole('cell', { name: album, exact: true }).count(),
@@ -127,7 +134,7 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
       )
       .toBe(10);
     runs.push(performance.now() - started);
-    await dialog.waitFor({ state: 'hidden' });
+    await editor.waitFor({ state: 'hidden' });
   }
   const median = runs.toSorted((a, b) => a - b)[2]!;
   console.log(
@@ -144,6 +151,56 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
     expect(meta.common.picture![0]!.format).toBe('image/png');
     expect(Buffer.from(meta.common.picture![0]!.data).equals(image)).toBe(true);
   }
+
+  for (const [theme, name] of [
+    ['ダーク', 'dark'],
+    ['白黒', 'mono'],
+  ] as const) {
+    await page.getByRole('button', { name: '設定' }).click();
+    await page.getByText(theme, { exact: true }).click();
+    await page
+      .getByRole('navigation')
+      .getByRole('button', { name: '曲', exact: true })
+      .click();
+    await resize(1440, 900);
+    await selectThree();
+    await edit.click();
+    const artwork = editor.locator('img[src^="tonic-cover:"]');
+    await expect
+      .poll(() => artwork.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBeGreaterThan(0);
+    const title = editor.getByLabel('タイトル');
+    const artist = editor.getByLabel('アーティスト');
+    const cover = (await artwork.boundingBox())!;
+    const leftInput = (await title.boundingBox())!;
+    const rightInput = (await artist.boundingBox())!;
+    expect(cover.width).toBe(240);
+    expect(leftInput.x).toBeGreaterThan(cover.x + cover.width);
+    expect(rightInput.x).toBeGreaterThan(leftInput.x + leftInput.width);
+    if (screenshotDir)
+      await page.screenshot({
+        path: join(screenshotDir, `d-08a-${name}-1440x900.png`),
+        scale: 'css',
+      });
+    await resize(800, 640);
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(800);
+    const stackedTitle = (await title.boundingBox())!;
+    const stackedArtist = (await artist.boundingBox())!;
+    expect(stackedTitle.y).toBeGreaterThan(cover.y + cover.height);
+    expect(stackedTitle.width).toBeGreaterThan(200);
+    expect(stackedArtist.x + stackedArtist.width).toBeLessThan(800);
+    if (screenshotDir && name === 'dark')
+      await page.screenshot({
+        path: join(screenshotDir, 'd-08a-dark-800x640.png'),
+        scale: 'css',
+      });
+    await editor.getByRole('button', { name: 'キャンセル' }).click();
+    await editor.waitFor({ state: 'hidden' });
+    await expect
+      .poll(() => edit.evaluate((button) => button === document.activeElement))
+      .toBe(true);
+  }
+  await resize(1440, 900);
 
   await page
     .getByRole('navigation')
@@ -175,13 +232,13 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   const saveArtist = async (song: string, artist: string) => {
     await page.getByRole('cell', { name: song, exact: true }).click();
     await page.getByRole('button', { name: 'タグを編集' }).click();
-    await dialog.getByLabel('アーティスト').fill(artist);
-    await dialog.getByRole('button', { name: '保存' }).click();
+    await editor.getByLabel('アーティスト').fill(artist);
+    await editor.getByRole('button', { name: '保存' }).click();
   };
 
   const last = join(music, fixtureTrack(9).relPath);
   await saveArtist('Song 10', 'After The End');
-  await dialog.waitFor({ state: 'hidden', timeout: 5000 });
+  await editor.waitFor({ state: 'hidden', timeout: 5000 });
   expect((await parseFile(last)).common.artist).toBe('After The End');
   expect(await bar.getByText('Song 10').count()).toBe(1);
   await play.click();
@@ -198,21 +255,21 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   await expect.poll(elapsedMs, { timeout: 5000 }).toBeGreaterThan(0);
   await saveArtist('Song 13', 'Never Written');
   await expect
-    .poll(() => dialog.getByRole('alert').textContent(), { timeout: 5000 })
+    .poll(() => editor.getByRole('alert').textContent(), { timeout: 5000 })
     .toMatch(/Song 13：.*使用中/);
   console.log(
-    `[e2e] playing file: ${await dialog.getByRole('alert').textContent()}`,
+    `[e2e] playing file: ${await editor.getByRole('alert').textContent()}`,
   );
   expect(readFileSync(longPath).equals(before)).toBe(true);
   expect(await pauseButton()).toBe(1);
   await page.keyboard.press('Escape');
-  await dialog.waitFor({ state: 'hidden' });
+  await editor.waitFor({ state: 'hidden' });
 
   await pause.click();
   await expect.poll(playButton).toBe(1);
   const at = await elapsedMs();
   await saveArtist('Song 13', 'Paused Edit');
-  await dialog.waitFor({ state: 'hidden', timeout: 5000 });
+  await editor.waitFor({ state: 'hidden', timeout: 5000 });
   expect((await parseFile(longPath)).common.artist).toBe('Paused Edit');
   expect(await bar.getByText('Song 13').count()).toBe(1);
   expect(await elapsedMs()).toBeGreaterThanOrEqual(at);

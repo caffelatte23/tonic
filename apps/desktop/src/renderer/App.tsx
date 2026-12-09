@@ -11,10 +11,12 @@ import { QueuePanel } from './Queue.tsx';
 import { Settings } from './Settings.tsx';
 import { SmartPlaylist } from './SmartPlaylist.tsx';
 import { Sync } from './Sync.tsx';
+import { EditTags } from './TagEditor.tsx';
 import { applyTheme } from './theme.ts';
 import { views, type BrowseView } from './views.ts';
 
-import type { LibraryView } from '../preload/bridge.ts';
+import type { LibraryView, TrackRow } from '../preload/bridge.ts';
+import type { OpenTags } from './SongTable.tsx';
 import type { PlaylistId } from '@tonic/core';
 import type { ThemePreference } from '@tonic/tokens';
 
@@ -80,8 +82,73 @@ function PlaylistScreen({
   );
 }
 
+function LibraryScreen({
+  view,
+  library,
+  onAdded,
+  tagTracks,
+  openTags,
+  closeTags,
+}: {
+  view: BrowseView;
+  library: LibraryView;
+  onAdded: () => void;
+  tagTracks: TrackRow[] | undefined;
+  openTags: OpenTags;
+  closeTags: () => void;
+}) {
+  return (
+    <>
+      <div
+        hidden={tagTracks !== undefined}
+        className={css({
+          display: 'contents',
+          '&[hidden]': { display: 'none' },
+        })}
+      >
+        <Browse
+          view={view}
+          library={library}
+          onAdded={onAdded}
+          onEditTags={openTags}
+        />
+      </div>
+      {tagTracks && (
+        <EditTags
+          tracks={tagTracks}
+          from={views[view].label}
+          onDone={closeTags}
+        />
+      )}
+    </>
+  );
+}
+
+function useTagEditor() {
+  const [tagEdit, setTagEdit] = useState<{
+    tracks: TrackRow[];
+    trigger: HTMLButtonElement;
+  } | null>(null);
+  const openTags = useCallback(
+    (tracks: TrackRow[], trigger: HTMLButtonElement) => {
+      setTagEdit({ tracks, trigger });
+    },
+    [],
+  );
+  const closeTags = useCallback(() => {
+    setTagEdit((current) => (current === tagEdit ? null : current));
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body)
+        tagEdit?.trigger.focus({ preventScroll: true });
+    });
+  }, [tagEdit]);
+  const leaveTags = useCallback(() => setTagEdit(null), []);
+  return { tagTracks: tagEdit?.tracks, openTags, closeTags, leaveTags };
+}
+
 export function App() {
   const [screen, setScreen] = useState<Screen>('songs');
+  const { tagTracks, openTags, closeTags, leaveTags } = useTagEditor();
   const [theme, setTheme] = useState(window.tonic.initialTheme);
   const [library, reload] = useLibrary();
   const [queueOpen, setQueueOpen] = useState(false);
@@ -106,12 +173,19 @@ export function App() {
     return () => query.removeEventListener('change', follow);
   }, [theme]);
 
-  const openScreen = useCallback((event: MouseEvent<HTMLButtonElement>) => {
-    setScreen(event.currentTarget.value as Screen);
-  }, []);
+  const openScreen = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      leaveTags();
+      setScreen(event.currentTarget.value as Screen);
+    },
+    [leaveTags],
+  );
   const openPlaylist = useCallback(
-    (id: PlaylistId) => setScreen(`playlist:${id}`),
-    [],
+    (id: PlaylistId) => {
+      leaveTags();
+      setScreen(`playlist:${id}`);
+    },
+    [leaveTags],
   );
   const showSongs = useCallback(() => setScreen('songs'), []);
 
@@ -297,11 +371,14 @@ export function App() {
               onDeleted={showSongs}
             />
           ) : (
-            <Browse
+            <LibraryScreen
               key={screen}
               view={screen as BrowseView}
               library={library}
               onAdded={reload}
+              tagTracks={tagTracks}
+              openTags={openTags}
+              closeTags={closeTags}
             />
           )}
         </main>
