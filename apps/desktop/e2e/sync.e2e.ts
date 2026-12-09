@@ -320,11 +320,21 @@ test('two albums and a playlist that overlaps one count each song once, against 
   expect(await progress({ ...run, state: 'done' })).toBe(204);
   await nextSync.getByText(/^前回は.+に同期しました。$/).waitFor();
   await fits.waitFor();
+  const resize = (size: readonly [number, number]) =>
+    app!.evaluate(({ BrowserWindow }, [width, height]) => {
+      BrowserWindow.getAllWindows()[0]!.setContentSize(width, height);
+    }, size);
+  // a narrow, short window still has room for at least four rows (52 px each) of the list
+  await resize([800, 640]);
+  await expect
+    .poll(() =>
+      page.getByRole('list', { name: '同期する内容' }).evaluate((list) => {
+        const box = list.getBoundingClientRect();
+        return Math.min(box.bottom, innerHeight) - box.top;
+      }),
+    )
+    .toBeGreaterThanOrEqual(4 * 52);
   if (screenshotDir) {
-    const resize = (size: readonly [number, number]) =>
-      app!.evaluate(({ BrowserWindow }, [width, height]) => {
-        BrowserWindow.getAllWindows()[0]!.setContentSize(width, height);
-      }, size);
     const setTheme = async (theme: string) => {
       await nav(page).getByRole('button', { name: '設定' }).click();
       await page.getByText(theme, { exact: true }).click();
