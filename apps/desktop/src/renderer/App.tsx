@@ -64,6 +64,16 @@ export function App() {
   const [library, reload] = useLibrary();
   const [queueOpen, setQueueOpen] = useState(false);
   const toggleQueue = useCallback(() => setQueueOpen((open) => !open), []);
+  // a phone does not stay connected, so the nav says only whether one is paired
+  const [paired, setPaired] = useState(false);
+  useEffect(() => {
+    const reload = () =>
+      void window.tonic
+        .pairedDevices()
+        .then((devices) => setPaired(devices.length > 0));
+    reload();
+    return window.tonic.onPaired(reload);
+  }, []);
 
   useEffect(() => {
     applyTheme(theme);
@@ -214,12 +224,24 @@ export function App() {
             <button
               type='button'
               aria-current={screen === 'sync' ? 'page' : undefined}
+              aria-label='スマホ'
+              aria-describedby='phone-state'
               value='sync'
               onClick={openScreen}
               className={cx(navButton, css({ color: 'text' }))}
             >
               <Icon name='phone' size='inline' />
               スマホ
+              <span
+                id='phone-state'
+                className={css({
+                  ml: 'auto',
+                  color: 'textSub',
+                  textStyle: 'caption',
+                })}
+              >
+                {paired ? 'ペアリング済み' : '未接続'}
+              </span>
             </button>
             <button
               type='button'

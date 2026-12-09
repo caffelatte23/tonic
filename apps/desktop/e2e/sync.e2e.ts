@@ -88,7 +88,7 @@ const openSync = (page: Page) =>
   nav(page).getByRole('button', { name: 'スマホ', exact: true }).click();
 const album = (page: Page, name: string) =>
   page
-    .getByRole('list', { name: 'アルバム' })
+    .getByRole('list', { name: '同期する内容' })
     .getByRole('checkbox', { name: new RegExp(`^${name}(?![0-9])`) });
 const status = (page: Page) => page.getByRole('main').locator('output');
 
@@ -148,7 +148,7 @@ const stats = (ms: number[]): Stats => {
 const show = ({ median, max }: Stats) =>
   `p50 ${median.toFixed(1)} ms, max ${max.toFixed(1)} ms`;
 
-test('in a 10,000-song library with 500 albums and three smart playlists chosen, a check is painted in under 200 ms', async () => {
+test('in a 5,075-song library with 507 albums and three smart playlists chosen, a check is painted in under 100 ms', async () => {
   const dir = join(work, 'perf');
   const file = join(dir, 'library.db');
   mkdirSync(dir);
@@ -166,12 +166,12 @@ test('in a 10,000-song library with 500 albums and three smart playlists chosen,
   );
   const genres = ['Jazz', 'Pop', 'ロック', 'Ambient', 'Classical'];
   db.transaction(() => {
-    for (let id = 1; id <= 10_000; id++) {
-      const albumNo = id % 500;
+    for (let id = 1; id <= 5_075; id++) {
+      const albumNo = id % 507;
       track.run(
         `a/${id}.flac`,
         30_000_000 + id,
-        `Song ${(id * 7919) % 10_000}`,
+        `Song ${(id * 7919) % 5_075}`,
         `Artist ${albumNo % 300}`,
         `Album ${albumNo}`,
         genres[id % 5]!,
@@ -220,9 +220,11 @@ test('in a 10,000-song library with 500 albums and three smart playlists chosen,
   // task after that frame, when its paint is done
   const check = () =>
     page.evaluate(async () => {
-      const box = document.querySelector<HTMLElement>(
-        'ul[aria-label="アルバム"] [role=checkbox]',
-      )!;
+      const box = [
+        ...document.querySelectorAll('ul[aria-label="同期する内容"] label'),
+      ]
+        .find((row) => row.textContent!.startsWith('Album 0アルバム'))!
+        .querySelector<HTMLElement>('[role=checkbox]')!;
       const output = document.querySelector('main output')!;
       const before = output.textContent;
       const started = performance.now();
@@ -253,9 +255,9 @@ test('in a 10,000-song library with 500 albums and three smart playlists chosen,
   expect(shown.size).toBe(2);
   await shoot(page, 'pr11-sync-10k.png');
   console.log(
-    `[perf] sync check to painted, 10,000 songs, 500 albums, 3 smart playlists, 20 runs: ${show(stats(painted))}; count changed ${show(stats(counted))}`,
+    `[perf] sync check to painted, 5,075 songs, 507 albums, 3 smart playlists, 20 runs: ${show(stats(painted))}; count changed ${show(stats(counted))}`,
   );
-  expect(stats(painted).max).toBeLessThan(200);
+  expect(stats(painted).max).toBeLessThan(100);
 }, 120_000);
 
 test('two albums and a playlist that overlaps one count each song once, against the phone free space, and stay chosen after a restart', async () => {
@@ -298,32 +300,41 @@ test('two albums and a playlist that overlaps one count each song once, against 
 
   const free = sum * 4;
   expect(await report(free)).toBe(204);
-  await page.getByText(/^e2e phone の空き /).waitFor();
-  await expect
-    .poll(() => status(page).textContent())
-    .toMatch(/（入る量の 25%）$/);
-  const meter = page.getByRole('meter', {
-    name: 'e2e phone に入る量に対する選んだ曲',
-  });
-  expect(await meter.evaluate((m: HTMLMeterElement) => m.value / m.max)).toBe(
-    sum / free,
-  );
+  const fits = page.getByText('選んだ内容は、スマホの空きに収まります。');
+  await fits.waitFor();
   await shoot(page, 'pr11-sync-fits.png');
 
   expect(await report(sum - 1_000_000)).toBe(204);
-  await expect
-    .poll(() => status(page).textContent())
-    .toMatch(/多く、入りきりません）$/);
+  await page
+    .getByText('選んだ内容には、スマホの空きが 1.0 MB 足りません。')
+    .waitFor();
   await shoot(page, 'pr11-sync-over.png');
   // the same free space, with 2 MB of the songs on the phone already
   expect(await report(sum - 1_000_000, 2_000_000)).toBe(204);
-  await expect
-    .poll(() => status(page).textContent())
-    .toMatch(/（入る量の \d+%）$/);
+  await fits.waitFor();
   expect(await report(free)).toBe(204);
-  await expect
-    .poll(() => status(page).textContent())
-    .toMatch(/（入る量の 25%）$/);
+  await fits.waitFor();
+  if (screenshotDir) {
+    const resize = (size: readonly [number, number]) =>
+      app!.evaluate(({ BrowserWindow }, [width, height]) => {
+        BrowserWindow.getAllWindows()[0]!.setContentSize(width, height);
+      }, size);
+    const setTheme = async (theme: string) => {
+      await nav(page).getByRole('button', { name: '設定' }).click();
+      await page.getByText(theme, { exact: true }).click();
+      await openSync(page);
+      await fits.waitFor();
+    };
+    await resize([1440, 900]);
+    await setTheme('ダーク');
+    await shoot(page, 'd-06a-dark-1440x900.png');
+    await resize([800, 640]);
+    await shoot(page, 'd-06a-dark-800x640.png');
+    await resize([1440, 900]);
+    await setTheme('ライト');
+    await shoot(page, 'd-06a-mono-1440x900.png');
+    await setTheme('端末に合わせる');
+  }
 
   // the save waits out a short pause: leave the screen and close, then the choice is back
   await nav(page).getByRole('button', { name: '曲', exact: true }).click();
@@ -331,6 +342,8 @@ test('two albums and a playlist that overlaps one count each song once, against 
     .poll(() => existsSync(join(userData, 'sync-selection.json')))
     .toBe(true);
   await app!.close();
+  // opening and leaving the screen without a check must not touch the saved choice
+  const saved = readFileSync(join(userData, 'sync-selection.json'));
   page = await launch(userData);
   await openSync(page);
   await expect
@@ -346,7 +359,7 @@ test('two albums and a playlist that overlaps one count each song once, against 
       .getByRole('checkbox', { name: 'ドライブ' })
       .getAttribute('aria-checked'),
   ).toBe('true');
-  await page.getByText(/^e2e phone の空き /).waitFor();
+  await page.getByText('選んだ内容は、スマホの空きに収まります。').waitFor();
   const playlistId = await page.evaluate(
     async () =>
       (await window.tonic.library()).playlists.find(
@@ -359,6 +372,10 @@ test('two albums and a playlist that overlaps one count each song once, against 
       albumKey({ album: name, albumArtist: 'Aoi Hoshino', artist: null }),
     ),
   });
+  await nav(page).getByRole('button', { name: '曲', exact: true }).click();
+  // a round trip after any write the screen could have sent
+  await page.evaluate(() => window.tonic.syncSelection());
+  expect(readFileSync(join(userData, 'sync-selection.json'))).toEqual(saved);
 }, 90_000);
 
 test('unchecking an album sends removals, and checking it again withdraws them', async () => {
@@ -450,14 +467,12 @@ test('a chosen album stays on the phone when its name is edited', async () => {
   }
 });
 
-test('a phone lists and downloads every chosen song, the screen follows it, and after a tag edit only that song differs', async () => {
+test('a phone lists and downloads every chosen song, and after a tag edit only that song differs', async () => {
   const sha256 = (data: Uint8Array) =>
     createHash('sha256').update(data).digest('hex');
   const page = await launch(join(work, 'phone'));
   await addMusic(page);
   await openSync(page);
-  const log = page.getByRole('region', { name: '同期の記録' });
-  await log.getByText('まだ同期していません').waitFor();
   const phone = await pairPhone(page);
   expect(await phone.tracks()).toEqual([]);
   await album(page, 'Album 1').click();
@@ -486,8 +501,6 @@ test('a phone lists and downloads every chosen song, the screen follows it, and 
     bytes: 0,
   };
   expect(await phone.progress(run)).toBe(204);
-  await log.getByText('0 / 20 曲・0.0 MB').waitFor();
-  const bar = log.getByRole('progressbar', { name: 'e2e phone の同期' });
   const have = new Map<TrackId, (typeof wanted)[number]['hash']>();
   for (const { id, hash, title } of wanted) {
     const file = await phone.file(id);
@@ -496,17 +509,10 @@ test('a phone lists and downloads every chosen song, the screen follows it, and 
     run.done++;
     run.bytes += file.length;
     await phone.progress(run);
-    if (run.done === 12) {
-      await log.getByText(/^12 \/ 20 曲・\d+\.\d MB$/).waitFor();
-      await bar.and(log.locator('[aria-valuenow="12"]')).waitFor();
-      await shoot(page, 'pr12a-sync-running.png');
-    }
   }
   await phone.progress({ ...run, state: 'done' });
-  await log.getByText(/^完了・20 曲・\d+\.\d MB$/).waitFor();
-  expect(await bar.count()).toBe(0);
   expect(await phone.report(44e9, run.bytes)).toBe(204);
-  await page.getByText(/・Tonic の曲 [0-9.]+ MB/).waitFor();
+  await page.getByText('選んだ内容は、スマホの空きに収まります。').waitFor();
   await shoot(page, 'pr12a-sync-done.png');
 
   // edited through the app, so the file, its hash and the list follow
@@ -525,26 +531,4 @@ test('a phone lists and downloads every chosen song, the screen follows it, and 
     [edited.id, '新しい題'],
   ]);
   expect(sha256(await phone.file(edited.id))).toBe(changed[0]!.hash);
-
-  await phone.progress({
-    ...run,
-    run: randomUUID(),
-    state: 'stopped',
-    done: 0,
-    total: 1,
-    bytes: 100_000,
-  });
-  await log.getByText('途中で止まりました・0 / 1 曲').waitFor();
-  await log.getByRole('button', { name: /前の記録（1 件）/ }).click();
-  await log.getByText(/^完了・20 曲・/).waitFor();
-  await shoot(page, 'pr12a-sync-stopped.png');
-  await phone.progress({
-    ...run,
-    run: randomUUID(),
-    state: 'done',
-    done: 0,
-    total: 0,
-    bytes: 0,
-  });
-  await log.getByText('完了・変更なし').waitFor();
 }, 90_000);
