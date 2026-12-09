@@ -1,8 +1,8 @@
+import { isCoverId, type CoverId, type SyncTrack } from '@tonic/core/sync';
 import { Directory, File, Paths } from 'expo-file-system';
 
-import type { SyncTrack } from '@tonic/core/sync';
-
 const folder = new Directory(Paths.document, 'songs');
+const covers = new Directory(Paths.document, 'covers');
 
 type Version = Pick<SyncTrack, 'id' | 'hash' | 'format' | 'size'>;
 const nameOf = ({ id, hash, format }: Version) => `${id}.${hash}.${format}`;
@@ -42,4 +42,42 @@ export function keepOnly(tracks: readonly Version[]) {
   const names = new Set(tracks.map(nameOf));
   for (const entry of folder.list())
     if (entry instanceof File && !names.has(entry.name)) entry.delete();
+}
+
+export const coverFile = (id: CoverId) => new File(covers, `${id}.jpg`);
+
+const coverEntries = () => (covers.exists ? covers.list() : []);
+
+export function coverIds(): Set<CoverId> {
+  const ids = new Set<CoverId>();
+  for (const entry of coverEntries()) {
+    if (!(entry instanceof File) || !entry.name.endsWith('.jpg')) continue;
+    const id = entry.name.slice(0, -4);
+    if (isCoverId(id)) ids.add(id);
+  }
+  return ids;
+}
+
+/** Only verified downloads get a final filename. A cut-off write leaves a .part file. */
+export async function saveCover(id: CoverId, bytes: Uint8Array, size: number) {
+  if (size <= 0 || bytes.byteLength !== size) return false;
+  covers.create({ intermediates: true, idempotent: true });
+  const part = new File(covers, `${id}.part`);
+  await part.write(bytes);
+  if (part.size !== size) return false;
+  await part.move(coverFile(id), { overwrite: true });
+  return true;
+}
+
+export function keepCovers(ids: ReadonlySet<CoverId>) {
+  for (const entry of coverEntries()) {
+    if (!(entry instanceof File)) continue;
+    const id = entry.name.split('.')[0] ?? '';
+    if (
+      isCoverId(id) &&
+      (entry.name === `${id}.part` ||
+        (entry.name === `${id}.jpg` && !ids.has(id)))
+    )
+      entry.delete();
+  }
 }

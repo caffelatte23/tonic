@@ -1,4 +1,4 @@
-import { asc, count, sql, sum, type Column } from 'drizzle-orm';
+import { asc, count, eq, sql, sum, type Column } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/expo-sqlite';
 import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
 import { openDatabaseSync } from 'expo-sqlite';
@@ -47,6 +47,15 @@ export async function saveSong(track: SyncTrack, pcId: PcId) {
     .onConflictDoUpdate({ target: songs.id, set: row });
 }
 
+/** Updates rows whose audio is already in place, together. */
+export async function saveMetadata(changed: readonly SyncTrack[]) {
+  if (!changed.length) return;
+  (await library()).transaction((tx) => {
+    for (const track of changed)
+      tx.update(songs).set(track).where(eq(songs.id, track.id)).run();
+  });
+}
+
 export async function removeSongs(ids: readonly TrackId[]) {
   await (await library()).delete(songs).where(inList(songs.id, ids));
 }
@@ -59,8 +68,24 @@ export async function allPlaylists(): Promise<SyncPlaylist[]> {
 /** Makes these the phone's playlists; every other one goes. */
 export async function savePlaylists(all: readonly SyncPlaylist[]) {
   (await library()).transaction((tx) => {
+    const previous = new Map(
+      tx
+        .select({ id: playlists.id, smart: playlists.smart })
+        .from(playlists)
+        .all()
+        .map(({ id, smart }) => [id, smart]),
+    );
     tx.delete(playlists).run();
-    for (const playlist of all) tx.insert(playlists).values(playlist).run();
+    for (const playlist of all)
+      tx.insert(playlists)
+        .values({
+          ...playlist,
+          smart:
+            playlist.smart === undefined
+              ? previous.get(playlist.id)
+              : playlist.smart,
+        })
+        .run();
   });
 }
 

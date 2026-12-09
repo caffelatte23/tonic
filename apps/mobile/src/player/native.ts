@@ -4,13 +4,17 @@ import {
   type AudioPlaylistStatus,
 } from 'expo-audio';
 
-import { songFile } from '@/library/files';
+import { coverFile, songFile } from '@/library/files';
 
-import type { PlayerPorts } from '@/player/player';
+import type { PlayerPorts, SongInfo } from '@/player/player';
 import type { SyncTrack } from '@tonic/core/sync';
 
 let prepared: Promise<void> | undefined;
 const sourceOf = (track: SyncTrack) => ({ uri: songFile(track).uri });
+const metadataOf = ({ coverId, ...info }: SongInfo) => {
+  const art = coverId ? coverFile(coverId) : null;
+  return { ...info, artworkUrl: art?.exists ? art.uri : undefined };
+};
 
 export const native: PlayerPorts = {
   // not at app start: it also resets the phone's call sound route, so it waits until there is something to play
@@ -67,13 +71,13 @@ export const native: PlayerPorts = {
         list.loop = on ? 'single' : 'none';
       },
       takeControls: (song) =>
-        list.setActiveForLockScreen(true, song, {
+        list.setActiveForLockScreen(true, metadataOf(song), {
           showPreviousTrack: true,
           showNextTrack: true,
           showSeekBackward: false,
           showSeekForward: false,
         }),
-      describe: (song) => list.updateLockScreenMetadata(song),
+      describe: (song) => list.updateLockScreenMetadata(metadataOf(song)),
       close() {
         statuses.remove();
         // takes it off the lock screen and the sound focus; only `release` frees the ExoPlayer

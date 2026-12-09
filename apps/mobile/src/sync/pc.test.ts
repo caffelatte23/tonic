@@ -33,6 +33,9 @@ vi.mock('expo-file-system', () => ({
 vi.mock('@/library/songs', () => ({
   songTotals: async () => ({ count: 100, bytes: 3_000_000_000 }),
 }));
+vi.mock('@/library/files', () => ({
+  saveCover: vi.fn<() => Promise<boolean>>(),
+}));
 vi.mock('expo-crypto', () => ({
   CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
   digestStringAsync: async (_: string, text: string) => sha256(text),

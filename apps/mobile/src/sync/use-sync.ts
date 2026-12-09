@@ -4,10 +4,12 @@ import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useCallback, useState } from 'react';
 
 import {
+  coverIds,
   downloadPart,
   finishPart,
   hasFile,
   hashPart,
+  keepCovers,
   keepOnly,
 } from '@/library/files';
 import {
@@ -15,11 +17,13 @@ import {
   allSongs,
   removePlays,
   removeSongs,
+  saveMetadata,
   savePlaylists,
   saveSong,
 } from '@/library/songs';
 import {
   allowLocalNetwork,
+  downloadCover,
   findPc,
   loadPairing,
   reportProgress,
@@ -55,8 +59,12 @@ async function syncNow(show: (view: SyncView) => void): Promise<SyncView> {
       hashPart,
       finishPart,
       keepOnly,
+      coverIds,
+      downloadCover,
+      keepCovers,
       allSongs,
       saveSong,
+      saveMetadata,
       removeSongs,
       savePlaylists,
       allPlays,

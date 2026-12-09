@@ -13,10 +13,15 @@ import {
 import { countPlays } from '@/player/plays';
 
 import type { StoredPlay, StoredSong } from '@/library/songs';
-import type { SyncTrack } from '@tonic/core/sync';
+import type { CoverId, SyncTrack } from '@tonic/core/sync';
 
 /** What the lock screen and the notification say about a song. */
-export type SongInfo = { title: string; artist?: string; albumTitle?: string };
+export type SongInfo = {
+  title: string;
+  artist?: string;
+  albumTitle?: string;
+  coverId?: CoverId;
+};
 
 /** What a native playlist is doing at the moment it is asked. */
 export type NativeStatus = {
@@ -143,10 +148,12 @@ const infoOf = ({
   artist,
   albumArtist,
   album,
+  cover,
 }: SyncTrack): SongInfo => ({
   title,
   artist: artist ?? albumArtist ?? undefined,
   albumTitle: album ?? undefined,
+  ...(cover && { coverId: cover.id }),
 });
 
 function signal() {

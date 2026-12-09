@@ -1,16 +1,15 @@
-import {
-  toDownload,
-  type Pairing,
-  type PcId,
-  type PlayReport,
-  type SyncPlaylist,
-  type SyncProgress,
-  type SyncTrack,
-  type TrackId,
-  type TrackList,
-} from '@tonic/core/sync';
-
 import type { StoredPlay, StoredSong } from '@/library/songs';
+import type {
+  CoverId,
+  Pairing,
+  PcId,
+  PlayReport,
+  SyncPlaylist,
+  SyncProgress,
+  SyncTrack,
+  TrackId,
+  TrackList,
+} from '@tonic/core/sync';
 
 /** What a run needs from the PC, the files and the DB, passed in so it runs under vitest. */
 export type SyncPorts = {
@@ -34,9 +33,13 @@ export type SyncPorts = {
   finishPart(track: SyncTrack): Promise<void>;
   /** Deletes every file that is not one of these songs'. */
   keepOnly(tracks: readonly SyncTrack[]): void;
+  coverIds(): Set<CoverId>;
+  downloadCover(pc: Pairing, id: CoverId): Promise<boolean>;
+  keepCovers(ids: ReadonlySet<CoverId>): void;
 
   allSongs(): Promise<StoredSong[]>;
   saveSong(track: SyncTrack, pcId: PcId): Promise<void>;
+  saveMetadata(changed: readonly SyncTrack[]): Promise<void>;
   removeSongs(ids: readonly TrackId[]): Promise<void>;
   /** Replaces every playlist on the phone. */
   savePlaylists(all: readonly SyncPlaylist[]): Promise<void>;
@@ -88,6 +91,7 @@ export async function runSync(
   // before the snapshot, because a smart playlist may go by them
   await reportPlays(ports, pc);
   const stored = await ports.allSongs();
+  const snapshotStarted = performance.now();
   // oxlint-disable-next-line react-doctor/server-sequential-independent-await -- read the selection after the local DB is ready
   const {
     tracks: wanted,
@@ -109,10 +113,24 @@ export async function runSync(
       `[sync] ${playlists.length} playlists, ${count} songs saved ${Math.round(performance.now() - started)} ms`,
     );
   }
-  // a row whose file is missing or cut short does not count, so the song comes again
-  const songs = toDownload(
-    wanted,
-    new Map(held.filter(ports.hasFile).map(({ id, hash }) => [id, hash])),
+  const byId = new Map(held.map((song) => [song.id, song]));
+  const songs: SyncTrack[] = [];
+  const changed: SyncTrack[] = [];
+  for (const track of wanted) {
+    const saved = byId.get(track.id);
+    // A metadata update is safe only while the row still points to the same, complete file.
+    if (
+      saved?.hash !== track.hash ||
+      saved.format !== track.format ||
+      saved.size !== track.size ||
+      !ports.hasFile(saved)
+    )
+      songs.push(track);
+    else if (metadataChanged(saved, track)) changed.push(track);
+  }
+  if (changed.length) await ports.saveMetadata(changed);
+  console.log(
+    `[sync] snapshot ${wanted.length} songs, ${changed.length} metadata updates, ${songs.length} audio downloads in ${Math.round(performance.now() - snapshotStarted)} ms`,
   );
   const needBytes = sizeOf(songs.filter((track) => !ports.hasFile(track)));
   const counts: Counts = {
@@ -168,9 +186,57 @@ export async function runSync(
     progress();
   }
 
-  if (songs.length || !removed.length) ports.keepOnly(await ports.allSongs());
+  const current =
+    songs.length || changed.length ? await ports.allSongs() : held;
+  if (songs.length || !removed.length) ports.keepOnly(current);
+  await syncCovers(ports, pc, wanted, current, counts.failed === 0);
   await end('done');
   return { status: 'done', ...counts };
+}
+
+function metadataChanged(saved: StoredSong, { cover, ...track }: SyncTrack) {
+  return (
+    (cover !== undefined &&
+      (saved.cover?.id !== cover?.id || saved.cover?.color !== cover?.color)) ||
+    (Object.keys(track) as (keyof typeof track)[]).some(
+      (key) => track[key] !== undefined && track[key] !== saved[key],
+    )
+  );
+}
+
+async function syncCovers(
+  ports: SyncPorts,
+  pc: Pairing,
+  wanted: readonly SyncTrack[],
+  current: readonly StoredSong[],
+  complete: boolean,
+) {
+  try {
+    const available = ports.coverIds();
+    const requested = new Set(
+      wanted.flatMap(({ cover }) => (cover ? [cover.id] : [])),
+    );
+    let received = 0;
+    let missing = 0;
+    for (const id of requested) {
+      if (available.has(id)) continue;
+      // oxlint-disable-next-line react-doctor/async-await-in-loop -- one picture at a time, after the audio
+      if (await ports.downloadCover(pc, id)) received++;
+      else missing++;
+    }
+    if (requested.size)
+      console.log(
+        `[sync] covers ${requested.size - missing}/${requested.size} present, ${received} downloaded`,
+      );
+    if (complete && missing === 0) {
+      const referenced = new Set(
+        current.flatMap(({ cover }) => (cover ? [cover.id] : [])),
+      );
+      ports.keepCovers(referenced);
+    }
+  } catch (error) {
+    console.warn('[sync] covers incomplete', error);
+  }
 }
 
 /** Whether what the phone stored with `pcId` came from this PC; null is from before that was kept. */

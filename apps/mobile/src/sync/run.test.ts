@@ -152,6 +152,9 @@ function phone(
         for (const name of files.keys())
           if (!names.has(name)) files.delete(name);
       },
+      coverIds: () => new Set(),
+      downloadCover: async () => true,
+      keepCovers: () => {},
       allSongs: () =>
         step(() =>
           [...rows.values()].map((track) => ({
@@ -164,6 +167,10 @@ function phone(
           rows.set(track.id, track);
           owners.set(track.id, pcId);
         }),
+      saveMetadata: async (changed) => {
+        for (const track of changed)
+          rows.set(track.id, { ...rows.get(track.id), ...track });
+      },
       removeSongs: (ids) =>
         step(() => {
           for (const id of ids) {
@@ -269,6 +276,16 @@ test('a corrupted download is never renamed or recorded, and the next sync bring
   );
   await xperia.sync(wanted);
   expect(contents(xperia)).toEqual(after);
+});
+
+test('a format change keeps the old row and file until the new filename exists', async () => {
+  const track = song(1, 'one');
+  const renamed = { ...track, format: 'm4a' as const };
+  const xperia = phone([track]);
+  await xperia.sync([renamed], { sent: { 1: null } });
+  expect(contents(xperia)).toEqual(contents(phone([track])));
+  expect((await xperia.sync([renamed])).result).toMatchObject({ done: 1 });
+  expect(contents(xperia)).toEqual(contents(phone([renamed])));
 });
 
 test('a song the PC cannot send does not stop the others', async () => {

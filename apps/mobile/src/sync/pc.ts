@@ -4,6 +4,7 @@ import {
   parseTrackList,
   pcHost,
   proofInput,
+  type CoverId,
   type Pairing,
   type PairingOffer,
   type PairRequest,
@@ -18,6 +19,7 @@ import { Paths } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import { PermissionsAndroid, Platform } from 'react-native';
 
+import { saveCover } from '@/library/files';
 import { songTotals } from '@/library/songs';
 
 const pairingKey = 'pairing';
@@ -146,6 +148,15 @@ export const songRequest = (pc: Pairing, id: TrackId) => ({
   url: `${v1(pc)}/files/${id}`,
   headers: bearer(pc),
 });
+
+export async function downloadCover(pc: Pairing, id: CoverId) {
+  const response = await request(`${v1(pc)}/covers/${id}`, {
+    headers: bearer(pc),
+  });
+  const size = Number(response.headers.get('content-length'));
+  if (!response.ok || !Number.isSafeInteger(size) || size <= 0) return false;
+  return saveCover(id, new Uint8Array(await response.arrayBuffer()), size);
+}
 
 export async function reportProgress(pc: Pairing, progress: SyncProgress) {
   await post(pc, 'progress', progress);
