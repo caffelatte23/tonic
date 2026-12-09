@@ -1,10 +1,22 @@
 import { createHash } from 'node:crypto';
 
+import { parseTrackList } from '@tonic/core/sync';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { findPc, loadPairing, pair, reportStorage, sendPlays } from '@/sync/pc';
+import { saveCover } from '@/library/files';
+import {
+  downloadCover,
+  findPc,
+  loadPairing,
+  pair,
+  reportStorage,
+  sendPlays,
+  syncSnapshot,
+} from '@/sync/pc';
+import { runSync, type SyncPorts } from '@/sync/run';
 
 import type {
+  CoverId,
   DeviceToken,
   Pairing,
   PairingOffer,
@@ -55,8 +67,109 @@ const pairing: Pairing = {
 
 afterEach(() => {
   secure.json = '';
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+test('a stalled cover body times out and the next sync fetches only that cover', async () => {
+  vi.useFakeTimers();
+  const snapshot = parseTrackList({
+    tracks: ['a', 'b'].map((hex, index) => ({
+      id: index + 1,
+      hash: hex.repeat(64),
+      size: 1,
+      format: 'flac',
+      title: hex,
+      artist: null,
+      albumArtist: null,
+      album: null,
+      trackNo: null,
+      discNo: null,
+      year: null,
+      genre: null,
+      durationMs: 1000,
+      cover: { id: hex.repeat(64), color: '#123456' },
+    })),
+  });
+  if (!snapshot) throw new Error('invalid fixture snapshot');
+  const saved = new Set<CoverId>();
+  vi.mocked(saveCover).mockImplementation(async (id) => {
+    saved.add(id);
+    return true;
+  });
+  const stalled = new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(Uint8Array.of(255));
+      },
+    }),
+    { headers: { 'content-length': '2' } },
+  );
+  const soundCover = () =>
+    new Response(Uint8Array.of(255, 216), {
+      headers: { 'content-length': '2' },
+    });
+  const fetchCover = vi
+    .fn<typeof fetch>()
+    .mockImplementationOnce(async () => soundCover())
+    .mockResolvedValueOnce(stalled)
+    .mockImplementationOnce(async () => soundCover());
+  vi.stubGlobal('fetch', fetchCover);
+  const unexpected = async () => {
+    throw new Error('unexpected song download');
+  };
+  const report = vi.fn<SyncPorts['report']>().mockResolvedValue(undefined);
+  const ports: SyncPorts = {
+    findPc: async () => pairing,
+    syncSnapshot: async () => snapshot,
+    report,
+    reportStorage: async () => {},
+    newRun: () => crypto.randomUUID(),
+    freeBytes: () => 0,
+    hasFile: () => true,
+    downloadPart: unexpected,
+    hashPart: unexpected,
+    finishPart: unexpected,
+    keepOnly: () => {},
+    coverIds: () => saved,
+    downloadCover,
+    keepCovers: vi.fn<SyncPorts['keepCovers']>(),
+    allSongs: async () =>
+      snapshot.tracks.map((track) => ({ ...track, pcId: pairing.pcId })),
+    saveSong: unexpected,
+    saveMetadata: unexpected,
+    removeSongs: unexpected,
+    savePlaylists: unexpected,
+    allPlays: async () => [],
+    sendPlays: unexpected,
+    removePlays: unexpected,
+  };
+  const first = runSync(ports, () => {});
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(await first).toMatchObject({ status: 'done', total: 0 });
+  expect(report.mock.lastCall?.[1].state).toBe('done');
+  expect(fetchCover.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
+  expect([...saved]).toEqual(['a'.repeat(64)]);
+  expect(ports.keepCovers).not.toHaveBeenCalled();
+
+  expect(await runSync(ports, () => {})).toMatchObject({
+    status: 'done',
+    total: 0,
+  });
+  expect(
+    fetchCover.mock.calls.map(([url]) => String(url).split('/').at(-1)),
+  ).toEqual(['a'.repeat(64), 'b'.repeat(64), 'b'.repeat(64)]);
+  expect([...saved]).toEqual(['a'.repeat(64), 'b'.repeat(64)]);
+});
+
+test('a stalled track list body observes the snapshot deadline', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('fetch', async () => new Response(new ReadableStream()));
+  await Promise.all([
+    expect(syncSnapshot(pairing)).rejects.toThrow('PC request timed out'),
+    vi.advanceTimersByTimeAsync(30_000),
+  ]);
 });
 
 test('pairing with another PC does not transfer permission to remove legacy songs', async () => {

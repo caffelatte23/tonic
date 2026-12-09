@@ -332,7 +332,9 @@ describe('GET /v1/files/:id', () => {
     const { get } = setup();
     expect((await get('/v1/files/9999')).status).toBe(404);
     expect((await get('/v1/files/x')).status).toBe(404);
-    expect((await get(`/v1/files/${id}`)).status).toBe(200);
+    const readable = await get(`/v1/files/${id}`);
+    expect(readable.status).toBe(200);
+    await readable.body?.cancel();
 
     const db = new Database(dbFile);
     const remove = db.prepare('update tracks set removedAt = ? where id = ?');
