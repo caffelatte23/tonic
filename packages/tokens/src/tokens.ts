@@ -167,7 +167,8 @@ export const sizes = {
   touchLg: 52, // phone primary / secondary buttons
   rowPc: 52,
   rowPhone: 60,
-  thumb: 44,
+  thumb: 44, // phone song covers, mini player
+  miniProgress: 2, // phone mini player progress line
   thumbPc: 36,
   playerCoverPc: 56,
   playPc: 40,

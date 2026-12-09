@@ -7,9 +7,11 @@ import { useAppTheme } from '@/theme/app-theme';
 export function PlayButton({
   playing,
   large = false,
+  filled = large,
 }: {
   playing: boolean;
   large?: boolean;
+  filled?: boolean;
 }) {
   return (
     <IconButton
@@ -17,7 +19,7 @@ export function PlayButton({
       label={playing ? '一時停止' : '再生'}
       onPress={player.toggle}
       size={large ? 'touchLg' : 'touch'}
-      filled={large}
+      filled={filled}
     />
   );
 }

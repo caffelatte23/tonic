@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   createPlayer,
   currentSong,
+  progressOf,
   type NativeEvent,
   type NativePlaylist,
   type SongInfo,
@@ -1072,4 +1073,11 @@ describe('plays and skips', () => {
     settle();
     expect(counted).toEqual(['play 26']);
   });
+});
+
+test('progressOf stays between 0 and 1, and is 0 without a length', () => {
+  expect(progressOf(30_000, 120_000)).toBe(0.25);
+  expect(progressOf(130_000, 120_000)).toBe(1);
+  expect(progressOf(-5, 120_000)).toBe(0);
+  expect(progressOf(30_000, 0)).toBe(0);
 });
