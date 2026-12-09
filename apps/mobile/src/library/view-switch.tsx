@@ -1,5 +1,5 @@
 import { views } from '@tonic/core/browse';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 
 import { useAppTheme } from '@/theme/app-theme';
 
@@ -20,15 +20,17 @@ export function ViewSwitch({
   const { theme } = useAppTheme();
   const { colors, space } = theme;
   return (
-    <View
+    // large font settings scroll the tabs sideways instead of wrapping them onto a second row
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
       accessibilityRole='tablist'
       style={{
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        columnGap: space[5],
+        flexGrow: 0,
         borderBottomWidth: StyleSheet.hairlineWidth,
         borderColor: colors.line,
       }}
+      contentContainerStyle={{ columnGap: space[5] }}
     >
       {order.map((each) => {
         const selected = each === view;
@@ -61,6 +63,6 @@ export function ViewSwitch({
           </Pressable>
         );
       })}
-    </View>
+    </ScrollView>
   );
 }
