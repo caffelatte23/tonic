@@ -307,7 +307,17 @@ export function SongTable({
           <tr
             className={cx(
               grid,
-              css({ py: '2', color: 'textSub', textStyle: 'label' }),
+              css({
+                py: '2',
+                color: 'textSub',
+                textStyle: 'label',
+                // a narrow window cuts a heading short instead of breaking it onto a second line
+                '& > th': {
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                },
+              }),
             )}
           >
             {kind === 'album' && <th aria-label='曲番号'>#</th>}
