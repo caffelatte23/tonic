@@ -3,11 +3,13 @@ import { resolveHref } from 'expo-router/build/link/href';
 import { expect, test } from 'vitest';
 
 import {
+  artistAlbums,
   finder,
   groupFacts,
   groupHref,
   groupLines,
   matching,
+  mostPlayed,
   openedGroup,
   pcOnlyCount,
   queueFrom,
@@ -306,4 +308,54 @@ test('parameters that name no group open none', () => {
   expect(openedGroup(find, { view: 'artists' })).toBe(null);
   expect(openedGroup(find, { view: 'songs', key: '' })).toBe(null);
   expect(openedGroup(find, { view: 'albums', key: ['', ''] })).toBe(null);
+});
+
+test("an artist's albums are tiles with their titles only, songs without an album as one more", () => {
+  expect(texts(artistAlbums(open('artists', 'Aoi')))).toEqual([
+    ['Album 1', ''],
+    ['Best', ''],
+    ['不明なアルバム', ''],
+  ]);
+});
+
+test("an artist's most played songs add the PC's count to this phone's plays, and skips or no plays leave a song out", () => {
+  const mika = { artist: 'Mika' };
+  const [mikaGroup] = finder(
+    [
+      song({ ...mika, album: 'Low', title: 'Echo', playCount: 3 }),
+      song({ ...mika, album: 'Low', title: 'Slow', playCount: 1 }),
+      song({ ...mika, album: 'Blue', title: 'Hour' }),
+      song({ ...mika, title: 'Never', playCount: 0 }),
+    ],
+    [],
+  )('artists', '');
+  const [echo, slow, hour] = ['Echo', 'Slow', 'Hour'].map((title) =>
+    mikaGroup!.tracks.find((track) => track.title === title),
+  );
+  const play = (track: StoredSong, kind: 'play' | 'skip', at: number) => ({
+    id: String(at),
+    trackId: track.id,
+    kind,
+    at,
+    pcId: null,
+  });
+  const plays = [
+    play(slow!, 'play', 1),
+    play(slow!, 'play', 2),
+    play(slow!, 'play', 3),
+    play(hour!, 'skip', 4),
+    play(echo!, 'skip', 5),
+  ];
+  expect(texts(mostPlayed(mikaGroup!, plays))).toEqual([
+    [undefined, 'Slow', 'Low', '3:05'],
+    [undefined, 'Echo', 'Low', '3:05'],
+  ]);
+  expect(texts(mostPlayed(mikaGroup!, plays, 1))).toEqual([
+    [undefined, 'Slow', 'Low', '3:05'],
+  ]);
+  // the PC's counts alone
+  expect(texts(mostPlayed(mikaGroup!, [])).map(([, title]) => title)).toEqual([
+    'Echo',
+    'Slow',
+  ]);
 });

@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 
+import { Cover } from '@/components/cover';
 import { queueFrom, type Line } from '@/library/browse';
 import { currentSong } from '@/player/player';
 import { player, usePlayer } from '@/player/use-player';
@@ -28,13 +29,14 @@ function playNext(track: StoredSong) {
 /**
  * Songs, groups and headings, edge to edge. A song plays the list from there; a long press puts it next in the queue.
  * Every line is as tall, so a long list is laid out without measuring. The song that plays is in the accent color;
- * `ruled` draws a line above each song.
+ * `ruled` draws a line above each song, and `covers` puts its cover before it.
  */
 export function LineList({
   lines,
   header,
   footer,
   ruled = false,
+  covers = false,
   onOpen,
   ref,
 }: {
@@ -42,6 +44,7 @@ export function LineList({
   header?: ReactElement;
   footer?: ReactElement;
   ruled?: boolean;
+  covers?: boolean;
   /** Called with a group line's key. */
   onOpen?: (key: string) => void;
   ref?: Ref<FlatList<Line>>;
@@ -61,6 +64,7 @@ export function LineList({
       line={item}
       height={height}
       ruled={ruled}
+      covers={covers}
       playing={item.type === 'song' && item.key === playingKey}
       onPress={item.type === 'song' ? onPlay : onOpen}
     />
@@ -90,12 +94,14 @@ const LineRow = memo(function LineRow({
   line,
   height,
   ruled,
+  covers,
   playing,
   onPress,
 }: {
   line: Line;
   height: number;
   ruled: boolean;
+  covers: boolean;
   playing: boolean;
   onPress?: (key: string) => void;
 }) {
@@ -173,6 +179,9 @@ const LineRow = memo(function LineRow({
         >
           {line.no}
         </Text>
+      )}
+      {covers && line.type === 'song' && (
+        <Cover track={line.track} style={{ width: theme.sizes.thumb }} />
       )}
       {texts}
       {line.type === 'song' && <Text style={data}>{line.time}</Text>}

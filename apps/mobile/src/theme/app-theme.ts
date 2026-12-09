@@ -32,3 +32,10 @@ export function useRowHeight() {
   const { fontScale } = useWindowDimensions();
   return Math.round(theme.sizes.rowPhone * Math.max(1, fontScale));
 }
+
+/** The width of an album's tile, two to a row. */
+export function useTileWidth() {
+  const { space, layout } = useAppTheme().theme;
+  const { width } = useWindowDimensions();
+  return (width - layout.phonePaddingX * 2 - space[4]) / 2;
+}
