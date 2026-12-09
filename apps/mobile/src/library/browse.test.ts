@@ -75,9 +75,9 @@ test('each view says what its lines are', () => {
     ['不明なアーティスト', '1 曲'],
   ]);
   expect(searched('albums', '')).toEqual([
-    ['Album 1', 'Aoi · 1 曲'],
-    ['Best', 'Aoi · 3 曲'],
-    ['不明なアルバム', '2 曲'],
+    ['Album 1', 'Aoi'],
+    ['Best', 'Aoi'],
+    ['不明なアルバム', ''],
   ]);
   expect(searched('songs', '').slice(0, 2)).toEqual([
     [undefined, 'A', 'Aoi feat. Ken · Best', '3:05'],
@@ -93,9 +93,25 @@ test('each view says what its lines are', () => {
   ]);
 });
 
+test('an album shows the cover of one of its songs that has one', () => {
+  const art = { id: 'c'.repeat(64), color: '#123456' } as StoredSong['cover'];
+  const covered = finder(
+    [
+      song({ album: 'X', title: '1' }),
+      song({ album: 'X', title: '2', cover: art }),
+      song({ album: 'Y', title: '3' }),
+    ],
+    [],
+  );
+  const covers = viewLines(covered, 'albums').map((line) =>
+    line.type === 'group' ? line.cover?.title : null,
+  );
+  expect(covers).toEqual(['2', '3']);
+});
+
 test('a search keeps the matching lines, and a group still counts all of its songs', () => {
   expect(searched('artists', 'ｋｅｎ')).toEqual([['Aoi', '2 枚・5 曲']]);
-  expect(searched('albums', 'early')).toEqual([['Album 1', 'Aoi · 1 曲']]);
+  expect(searched('albums', 'early')).toEqual([['Album 1', 'Aoi']]);
   expect(searched('songs', 'nothing')).toEqual([]);
 });
 

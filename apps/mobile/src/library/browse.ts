@@ -51,7 +51,14 @@ export function finder(
 /** One line of a list. `key` is the group's key, or the song's id. */
 export type Line =
   | { type: 'heading'; key: string; title: string }
-  | { type: 'group'; key: string; title: string; sub: string }
+  | {
+      type: 'group';
+      key: string;
+      title: string;
+      sub: string;
+      /** An album's song whose cover shows it: one with a cover, if any has one. */
+      cover?: StoredSong;
+    }
   | {
       type: 'song';
       key: string;
@@ -100,6 +107,15 @@ const mixedLines = ({ tracks }: SongGroup) =>
 export function viewLines(find: Find, view: BrowseView): Line[] {
   const groups = find(view, '');
   if (view === 'songs') return groups.flatMap(mixedLines);
+  if (view === 'albums')
+    // a tile under its cover names the artist only
+    return groups.map((group) => ({
+      type: 'group',
+      key: group.key,
+      title: group.label,
+      sub: group.sub ?? '',
+      cover: group.tracks.find(({ cover }) => cover) ?? group.tracks[0],
+    }));
   return groups.map((group) => ({
     type: 'group',
     key: group.key,
