@@ -45,13 +45,10 @@ const sub = css({ color: 'textSub' });
 export function Playlist({
   playlist,
   tracks,
-  renaming,
   onDeleted,
 }: {
   playlist: PlaylistRow;
   tracks: TrackRow[];
-  /** Opens with the name field focused, as a new playlist does. */
-  renaming: boolean;
   onDeleted: () => void;
 }) {
   const { id } = playlist;
@@ -267,7 +264,6 @@ export function Playlist({
       <PlaylistHeader
         playlist={playlist}
         tracks={ordered}
-        renaming={renaming}
         onPlay={playFromTop}
         onDeleted={onDeleted}
       />
@@ -497,14 +493,12 @@ function AddSongs({
 export function PlaylistHeader({
   playlist,
   tracks,
-  renaming,
   onPlay,
   onDeleted,
 }: {
   playlist: PlaylistRow;
   /** The songs in playlist order. */
   tracks: readonly TrackRow[];
-  renaming: boolean;
   onPlay: () => void;
   onDeleted: () => void;
 }) {
@@ -570,7 +564,7 @@ export function PlaylistHeader({
           minW: '[0]',
         })}
       >
-        <Name key={id} playlist={playlist} renaming={renaming} />
+        <Name key={id} playlist={playlist} />
         <div
           className={css({
             display: 'flex',
@@ -639,15 +633,8 @@ export function PlaylistHeader({
 }
 
 /** The playlist's name; click it to rename. Enter or leaving the field saves, Esc puts the old name back. */
-export function Name({
-  playlist,
-  renaming,
-}: {
-  playlist: PlaylistRow;
-  renaming: boolean;
-}) {
-  // oxlint-disable-next-line react-doctor/no-derived-useState -- read once on purpose: Name is keyed by playlist, and only its first open starts in the field
-  const [editing, setEditing] = useState(renaming);
+export function Name({ playlist }: { playlist: PlaylistRow }) {
+  const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(playlist.name);
   const cancelled = useRef(false);
   const startEditing = useCallback(() => {

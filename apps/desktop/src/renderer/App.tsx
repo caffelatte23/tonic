@@ -1,14 +1,12 @@
-import { newSmartQuery, type PlaylistId } from '@tonic/core';
 import { useCallback, useEffect, useState, type MouseEvent } from 'react';
 
 import { css, cx } from '../../styled-system/css';
 import { button } from '../../styled-system/recipes';
-import { Menu } from '../ui/menu.ts';
 import { Icon } from './icons.tsx';
 import { Browse } from './Library.tsx';
+import { NewPlaylist } from './NewPlaylist.tsx';
 import { PlayerBar } from './PlayerBar.tsx';
 import { Playlist } from './Playlist.tsx';
-import { menuContent, menuItem } from './popup.ts';
 import { QueuePanel } from './Queue.tsx';
 import { Settings } from './Settings.tsx';
 import { SmartPlaylist } from './SmartPlaylist.tsx';
@@ -17,9 +15,15 @@ import { applyTheme } from './theme.ts';
 import { views, type BrowseView } from './views.ts';
 
 import type { LibraryView } from '../preload/bridge.ts';
+import type { PlaylistId } from '@tonic/core';
 import type { ThemePreference } from '@tonic/tokens';
 
-type Screen = BrowseView | 'sync' | 'settings' | `playlist:${PlaylistId}`;
+type Screen =
+  | BrowseView
+  | 'sync'
+  | 'settings'
+  | 'new'
+  | `playlist:${PlaylistId}`;
 
 const browseViews = ['songs', 'albums', 'artists'] satisfies BrowseView[];
 
@@ -56,10 +60,27 @@ function useLibrary() {
   return [view, reload] as const;
 }
 
+function PlaylistScreen({
+  screen,
+  library: { playlists, tracks },
+  onDeleted,
+}: {
+  screen: Screen;
+  library: LibraryView;
+  onDeleted: () => void;
+}) {
+  const playlist = playlists.find((p) => screen === `playlist:${p.id}`);
+  // null for the moment between making a playlist and the library reload that brings it
+  if (!playlist) return null;
+  return playlist.smart ? (
+    <SmartPlaylist playlist={playlist} tracks={tracks} onDeleted={onDeleted} />
+  ) : (
+    <Playlist playlist={playlist} tracks={tracks} onDeleted={onDeleted} />
+  );
+}
+
 export function App() {
   const [screen, setScreen] = useState<Screen>('songs');
-  // the playlist just made from the nav, which opens with its name ready to type
-  const [fresh, setFresh] = useState<PlaylistId | null>(null);
   const [theme, setTheme] = useState(window.tonic.initialTheme);
   const [library, reload] = useLibrary();
   const [queueOpen, setQueueOpen] = useState(false);
@@ -86,21 +107,12 @@ export function App() {
 
   const openScreen = useCallback((event: MouseEvent<HTMLButtonElement>) => {
     setScreen(event.currentTarget.value as Screen);
-    setFresh(null);
   }, []);
-  const newPlaylist = useCallback(async (kind: string) => {
-    const id =
-      kind === 'smart'
-        ? await window.tonic.createSmartPlaylist(
-            '新しいスマートプレイリスト',
-            newSmartQuery,
-          )
-        : await window.tonic.createPlaylist('新しいプレイリスト', []);
-    setScreen(`playlist:${id}`);
-    setFresh(id);
-  }, []);
+  const openPlaylist = useCallback(
+    (id: PlaylistId) => setScreen(`playlist:${id}`),
+    [],
+  );
   const showSongs = useCallback(() => setScreen('songs'), []);
-  const playlist = library.playlists.find((p) => screen === `playlist:${p.id}`);
 
   const chooseTheme = useCallback((pref: ThemePreference | null) => {
     if (!pref) return; // a form reset, which this screen never triggers
@@ -195,20 +207,16 @@ export function App() {
               </button>
             ))}
           </div>
-          <Menu.Root onAction={newPlaylist}>
-            <Menu.Trigger className={navButton}>
-              <Icon name='add' size='inline' />
-              新しいプレイリスト
-            </Menu.Trigger>
-            <Menu.Content className={menuContent}>
-              <Menu.Item value='manual' className={menuItem}>
-                自分で選ぶ
-              </Menu.Item>
-              <Menu.Item value='smart' className={menuItem}>
-                条件で集める
-              </Menu.Item>
-            </Menu.Content>
-          </Menu.Root>
+          <button
+            type='button'
+            aria-current={screen === 'new' ? 'page' : undefined}
+            value='new'
+            onClick={openScreen}
+            className={navButton}
+          >
+            <Icon name='add' size='inline' />
+            新しいプレイリスト
+          </button>
           <div className={css({ flex: '1', pt: '3' })} />
           <div
             className={css({
@@ -274,26 +282,19 @@ export function App() {
               library={library}
               onAdded={reload}
             />
+          ) : screen === 'new' ? (
+            <NewPlaylist
+              tracks={library.tracks}
+              onCreated={openPlaylist}
+              onCancel={showSongs}
+            />
           ) : screen.startsWith('playlist:') ? (
-            // null for the moment between making a playlist and the library reload that brings it
-            playlist &&
-            (playlist.smart ? (
-              <SmartPlaylist
-                key={playlist.id}
-                playlist={playlist}
-                tracks={library.tracks}
-                renaming={playlist.id === fresh}
-                onDeleted={showSongs}
-              />
-            ) : (
-              <Playlist
-                key={playlist.id}
-                playlist={playlist}
-                tracks={library.tracks}
-                renaming={playlist.id === fresh}
-                onDeleted={showSongs}
-              />
-            ))
+            <PlaylistScreen
+              key={screen}
+              screen={screen}
+              library={library}
+              onDeleted={showSongs}
+            />
           ) : (
             <Browse
               key={screen}
