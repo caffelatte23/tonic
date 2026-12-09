@@ -6,12 +6,13 @@ import { createReadStream, mkdtempSync, rmSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import Database from 'better-sqlite3';
 import { _electron, type ElectronApplication } from 'playwright-core';
 import { afterAll, expect, test } from 'vitest';
 
+import { openLibrary } from '../src/main/library/library.ts';
 import { readTags } from '../src/main/library/read.ts';
 import { walk } from '../src/main/library/scan.ts';
 
@@ -186,6 +187,28 @@ test.skipIf(!library)(
         `p50 ${p(mainLatency, 0.5)} / max ${p(mainLatency, 1)} ms, library IPC p50 ${p(ipcLatency, 0.5)} / max ${p(ipcLatency, 1)} ms (${mainLatency.length} samples)`,
     );
     expect((listedMs / files.length) * 1000).toBeLessThan(30_000);
+  },
+  1_800_000,
+);
+
+test.skipIf(!library)(
+  'removing the folder takes under a second (in-process, same library.ts)',
+  async () => {
+    const lib = openLibrary(join(userData, 'remove.db'), () => {});
+    try {
+      const folder = resolve(library);
+      expect(await lib.addRoot(folder)).toBeNull();
+      await lib.settled();
+      const songs = lib.view().tracks.length;
+      const started = performance.now();
+      await lib.removeRoot(folder);
+      const removeMs = ms(started);
+      console.log(`[perf] remove a folder of ${songs} songs: ${removeMs} ms`);
+      expect(lib.view().tracks).toEqual([]);
+      expect(removeMs).toBeLessThan(1000);
+    } finally {
+      await lib.close();
+    }
   },
   1_800_000,
 );
