@@ -295,7 +295,7 @@ test('two albums and a playlist that overlaps one count each song once, against 
   await shoot(page, 'pr11-sync-chosen.png');
 
   // a phone pairs, then reports its storage
-  const { report } = await pairPhone(page);
+  const { report, progress } = await pairPhone(page);
   await page.getByText('スマホの空き容量はまだ届いていません').waitFor();
 
   const free = sum * 4;
@@ -313,6 +313,12 @@ test('two albums and a playlist that overlaps one count each song once, against 
   expect(await report(sum - 1_000_000, 2_000_000)).toBe(204);
   await fits.waitFor();
   expect(await report(free)).toBe(204);
+  // a sync the phone finished shows its time in 「次の同期」
+  const nextSync = page.getByRole('complementary', { name: '次の同期' });
+  await nextSync.getByText('まだ同期していません。').waitFor();
+  const run = { run: randomUUID(), done: 21, total: 21, failed: 0, bytes: sum };
+  expect(await progress({ ...run, state: 'done' })).toBe(204);
+  await nextSync.getByText(/^前回は.+に同期しました。$/).waitFor();
   await fits.waitFor();
   if (screenshotDir) {
     const resize = (size: readonly [number, number]) =>
@@ -327,12 +333,12 @@ test('two albums and a playlist that overlaps one count each song once, against 
     };
     await resize([1440, 900]);
     await setTheme('ダーク');
-    await shoot(page, 'd-06a-dark-1440x900.png');
+    await shoot(page, 'd-06b-dark-1440x900.png');
     await resize([800, 640]);
-    await shoot(page, 'd-06a-dark-800x640.png');
+    await shoot(page, 'd-06b-dark-800x640.png');
     await resize([1440, 900]);
     await setTheme('ライト');
-    await shoot(page, 'd-06a-mono-1440x900.png');
+    await shoot(page, 'd-06b-mono-1440x900.png');
     await setTheme('端末に合わせる');
   }
 
@@ -501,6 +507,8 @@ test('a phone lists and downloads every chosen song, and after a tag edit only t
     bytes: 0,
   };
   expect(await phone.progress(run)).toBe(204);
+  const nextSync = page.getByRole('complementary', { name: '次の同期' });
+  await nextSync.getByText('同期しています。0 / 20 曲・0.0 MB').waitFor();
   const have = new Map<TrackId, (typeof wanted)[number]['hash']>();
   for (const { id, hash, title } of wanted) {
     const file = await phone.file(id);
@@ -511,6 +519,7 @@ test('a phone lists and downloads every chosen song, and after a tag edit only t
     await phone.progress(run);
   }
   await phone.progress({ ...run, state: 'done' });
+  await nextSync.getByText(/^前回は.+に同期しました。$/).waitFor();
   expect(await phone.report(44e9, run.bytes)).toBe(204);
   await page.getByText('選んだ内容は、スマホの空きに収まります。').waitFor();
   await shoot(page, 'pr12a-sync-done.png');

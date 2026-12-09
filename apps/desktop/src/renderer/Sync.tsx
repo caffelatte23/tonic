@@ -24,9 +24,15 @@ import { Input } from '../ui/input.ts';
 import { Cover } from './Cover.tsx';
 import { Icon } from './icons.tsx';
 import { roomText } from './room.ts';
+import { isRunning, lastSync } from './sync-run.ts';
 import { WindowedList } from './WindowedList.tsx';
 
-import type { LibraryView, PairedDevice, TrackRow } from '../preload/bridge.ts';
+import type {
+  LibraryView,
+  PairedDevice,
+  SyncRun,
+  TrackRow,
+} from '../preload/bridge.ts';
 
 const sub = css({ color: 'textSub' });
 const ellipsis = css({
@@ -127,18 +133,99 @@ export function Sync({ library }: { library: LibraryView }) {
       })}
     >
       <h1 className={css({ textStyle: 'title', mb: '6' })}>スマホ</h1>
-      {opened && (
-        <Contents
-          library={library}
-          byId={byId}
-          opened={opened}
-          keptCount={keptCount}
-          checked={checked}
-          onToggle={toggle}
-        />
-      )}
-      <Room count={chosen.size} total={total} />
+      <div
+        className={css({
+          flex: '1',
+          minH: '[0]',
+          display: 'flex',
+          flexDirection: 'column-reverse',
+          // beside the list when there is room, as in the reference; above it in a narrow window
+          '@media (min-width: 1024px)': {
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+          },
+          gap: '6',
+        })}
+      >
+        <div
+          className={css({
+            flex: '1',
+            minW: '[0]',
+            minH: '[0]',
+            alignSelf: 'stretch',
+            display: 'flex',
+            flexDirection: 'column',
+          })}
+        >
+          {opened && (
+            <Contents
+              library={library}
+              byId={byId}
+              opened={opened}
+              keptCount={keptCount}
+              checked={checked}
+              onToggle={toggle}
+            />
+          )}
+          <Room count={chosen.size} total={total} />
+        </div>
+        <NextSync />
+      </div>
     </section>
+  );
+}
+
+/** The 「次の同期」 box: where a sync starts, and the last one's progress, time, or why it stopped. */
+function NextSync() {
+  const [last, setLast] = useState<SyncRun | undefined>();
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const reload = () =>
+      void window.tonic.syncLog().then((runs) => {
+        setLast(runs[0]);
+        setNow(Date.now());
+      });
+    reload();
+    return window.tonic.onSyncProgress(reload);
+  }, []);
+  // a run that falls silent has lost the PC: look again until it counts as stopped
+  const running = last !== undefined && isRunning(last, now);
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(timer);
+  }, [running]);
+
+  return (
+    <aside
+      aria-labelledby='next-sync'
+      className={css({
+        flexShrink: 0,
+        '@media (min-width: 1024px)': { w: '[300px]' },
+        p: '5',
+        borderWidth: '1px',
+        borderColor: 'line',
+        rounded: 'control',
+      })}
+    >
+      <h2 id='next-sync' className={css({ textStyle: 'section', mb: '3' })}>
+        次の同期
+      </h2>
+      <p className={cx(sub, css({ textStyle: 'caption' }))}>
+        同期はスマホの「同期」タブから始めます。
+      </p>
+      <p
+        aria-live='polite'
+        className={css({
+          mt: '3',
+          pt: '3',
+          borderTopWidth: '1px',
+          borderColor: 'line',
+        })}
+      >
+        {lastSync(last, now)}
+      </p>
+    </aside>
   );
 }
 
