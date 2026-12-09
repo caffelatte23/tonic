@@ -138,8 +138,9 @@ export function Sync({ library }: { library: LibraryView }) {
           flex: '1',
           minH: '[0]',
           display: 'flex',
-          flexDirection: 'column-reverse',
-          // beside the list when there is room, as in the reference; above it in a narrow window
+          flexDirection: 'column',
+          // beside the list when there is room, as in the reference; under it in a narrow window, where the page scrolls
+          overflowY: 'auto',
           '@media (min-width: 1024px)': {
             flexDirection: 'row',
             alignItems: 'flex-start',
@@ -151,7 +152,9 @@ export function Sync({ library }: { library: LibraryView }) {
           className={css({
             flex: '1',
             minW: '[0]',
-            minH: '[0]',
+            // at least four rows of the list in a short, narrow window
+            minH: '[24rem]',
+            '@media (min-width: 1024px)': { minH: '[0]' },
             alignSelf: 'stretch',
             display: 'flex',
             flexDirection: 'column',
