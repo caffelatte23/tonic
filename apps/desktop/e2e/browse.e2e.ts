@@ -87,12 +87,16 @@ const views = [
   ['曲', null],
 ] as const;
 
-async function screenshot(name: string) {
+async function screenshot(
+  name: string,
+  size?: { width: number; height: number },
+) {
   if (!screenshotDir) return;
   mkdirSync(screenshotDir, { recursive: true });
   await page.screenshot({
     path: join(screenshotDir, `${name}.png`),
     scale: 'css',
+    clip: size && { x: 0, y: 0, ...size },
   });
 }
 
@@ -274,6 +278,89 @@ test('songs show sync membership and share selection between checkbox and row', 
       const fixture = playlists.find(({ name }) => name === 'Sync fixture');
       if (fixture) await window.tonic.deletePlaylist(fixture.id);
     });
+    await open('アルバム');
+  }
+});
+
+test('the songs selection bar edits tags and adds the same three songs to a playlist', async () => {
+  await open('曲');
+  const table = page.getByRole('table', { name: '曲' });
+  const checkboxes = table.getByRole('checkbox');
+  const edit = page.getByRole('button', { name: 'タグを編集' });
+  const add = page.getByRole('button', { name: 'プレイリストに追加' });
+  const selectThree = async () => {
+    await checkboxes.first().waitFor();
+    for (const index of [0, 1, 2]) await checkboxes.nth(index).click();
+    await page.getByText('3 曲を選択中').waitFor();
+  };
+  const selectedTitles = () =>
+    table.locator('tr[aria-selected=true] td:nth-child(2)').allTextContents();
+  const setTheme = async (theme: string) => {
+    await page.getByRole('button', { name: '設定' }).click();
+    await page.getByText(theme, { exact: true }).click();
+    await open('曲');
+  };
+  const resize = (width: number, height: number) =>
+    app!.evaluate(
+      ({ BrowserWindow }, size) => {
+        BrowserWindow.getAllWindows()[0]!.setContentSize(...size);
+      },
+      [width, height] as const,
+    );
+
+  await checkboxes.first().waitFor();
+  expect(await edit.count()).toBe(0);
+  expect(await add.count()).toBe(0);
+  const firstRow = table.locator('tbody tr').first();
+  const initialY = (await firstRow.boundingBox())?.y;
+  await selectThree();
+  expect((await firstRow.boundingBox())?.y).toBe(initialY);
+  const titles = await selectedTitles();
+  const dialog = page.getByRole('dialog', { name: 'タグを編集' });
+  await edit.click();
+  await dialog.getByText(/^3 曲 ·/).waitFor();
+  await dialog.getByRole('button', { name: 'キャンセル' }).click();
+
+  const playlist = await page.evaluate(() =>
+    window.tonic.createPlaylist('Selection fixture', []),
+  );
+  try {
+    await add.press('Enter');
+    await page.getByRole('menuitem', { name: 'Selection fixture' }).click();
+    await expect
+      .poll(() =>
+        page.evaluate(async (id) => {
+          const { playlists, tracks } = await window.tonic.library();
+          return playlists
+            .find((entry) => entry.id === id)
+            ?.trackIds.map(
+              (trackId) => tracks.find((track) => track.id === trackId)?.title,
+            );
+        }, playlist),
+      )
+      .toEqual(titles);
+
+    for (const index of [0, 1, 2]) await checkboxes.nth(index).click();
+    await edit.waitFor({ state: 'hidden' });
+    expect(await add.count()).toBe(0);
+
+    if (screenshotDir) {
+      await setTheme('ダーク');
+      await selectThree();
+      await screenshot('d-04b-dark-1440x900', { width: 1440, height: 900 });
+      await resize(800, 640);
+      await screenshot('d-04b-dark-800x640', { width: 800, height: 640 });
+      await resize(1440, 900);
+      await setTheme('ライト');
+      await selectThree();
+      await screenshot('d-04b-mono-1440x900', { width: 1440, height: 900 });
+    }
+  } finally {
+    await page.evaluate((id) => window.tonic.deletePlaylist(id), playlist);
+    if (screenshotDir) {
+      await resize(1440, 900);
+      await setTheme('端末に合わせる');
+    }
     await open('アルバム');
   }
 });
