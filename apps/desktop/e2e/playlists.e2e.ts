@@ -81,13 +81,9 @@ async function makePlaylist(page: Page, name: string) {
   await nav(page)
     .getByRole('button', { name: '新しいプレイリスト', exact: true })
     .click();
-  await page.getByRole('menuitem', { name: '自分で選ぶ' }).click();
-  const field = page.getByRole('textbox', { name: 'プレイリストの名前' });
-  await expect
-    .poll(() => field.evaluate((e) => e === document.activeElement))
-    .toBe(true);
-  await field.fill(name);
-  await field.press('Enter');
+  await page.getByRole('textbox', { name: '名前' }).fill(name);
+  await page.getByRole('radio', { name: '自分で曲を選ぶ' }).click();
+  await page.getByRole('button', { name: '作成', exact: true }).click();
   await expect
     .poll(() => nav(page).getByRole('button', { name, exact: true }).count())
     .toBe(1);

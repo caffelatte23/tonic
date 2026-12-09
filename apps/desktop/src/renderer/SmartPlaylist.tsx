@@ -70,12 +70,10 @@ type Entry = { id: TrackId; index: number };
 export function SmartPlaylist({
   playlist,
   tracks,
-  renaming,
   onDeleted,
 }: {
   playlist: PlaylistRow & { smart: true };
   tracks: TrackRow[];
-  renaming: boolean;
   onDeleted: () => void;
 }) {
   const { id } = playlist;
@@ -212,7 +210,6 @@ export function SmartPlaylist({
       <PlaylistHeader
         playlist={playlist}
         tracks={ordered}
-        renaming={renaming}
         onPlay={playFromTop}
         onDeleted={onDeleted}
       />
@@ -267,7 +264,7 @@ const panel = cx(
 );
 
 /** The rule as one sentence; each value in it is a chip that changes in place. */
-function RuleEditor({
+export function RuleEditor({
   query,
   genres,
   onChange,

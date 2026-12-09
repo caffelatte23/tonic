@@ -65,6 +65,26 @@ const shoot = async (page: Page, name: string) => {
 };
 
 const nav = (page: Page) => page.getByRole('navigation', { name: 'メイン' });
+const resize = (width: number, height: number) =>
+  app!.evaluate(
+    ({ BrowserWindow }, size) => {
+      BrowserWindow.getAllWindows()[0]!.setContentSize(...size);
+    },
+    [width, height] as const,
+  );
+const setTheme = async (page: Page, theme: string) => {
+  await nav(page).getByRole('button', { name: '設定' }).click();
+  await page.getByText(theme, { exact: true }).click();
+};
+/** Opens 「新しいプレイリスト」 and types the name; the screen starts on a smart one. */
+async function startNew(page: Page, name: string) {
+  await nav(page)
+    .getByRole('button', { name: '新しいプレイリスト', exact: true })
+    .click();
+  await page.getByRole('textbox', { name: '名前' }).fill(name);
+}
+const playlistCount = (page: Page) =>
+  page.evaluate(async () => (await window.tonic.library()).playlists.length);
 const titles = (page: Page, playlist: string) =>
   page
     .getByRole('list', { name: playlist })
@@ -234,6 +254,61 @@ test('in a 5,075-song library, a rule edit is painted in under 100 ms', async ()
     `[perf] rule edit (limit field) to painted, 5,075 songs, 20 runs: ${show(stats(painted))}; count changed ${show(stats(counted))}`,
   );
   expect(stats(painted).max).toBeLessThan(100);
+
+  // the new-playlist screen: the same pick as a preview, and nothing saved before 「作成」
+  const made = await playlistCount(page);
+  await resize(1440, 900);
+  await setTheme(page, 'ダーク');
+  await startNew(page, '夜更けに');
+  await expect.poll(() => songCount(page)).toBeGreaterThan(0);
+  await expect
+    .poll(() =>
+      page.getByRole('list', { name: '合う曲の一部' }).locator('li').count(),
+    )
+    .toBe(5);
+  await shoot(page, 'd-05d-dark-1440x900.png');
+  await page.getByRole('button', { name: /^件数の上限/ }).click();
+  const previewed: number[] = [];
+  for (let i = 0; i < 22; i++) {
+    const limit = i % 2 === 0 ? '100' : '500';
+    const run = await edit(limit);
+    expect(run.shown).toMatch(new RegExp(`^${limit} 曲`));
+    if (i >= 2) previewed.push(run.painted);
+  }
+  await page.keyboard.press('Escape');
+  console.log(
+    `[perf] new-playlist preview, rule edit (limit field) to painted, 5,075 songs, 20 runs: ${show(stats(previewed))}`,
+  );
+  expect(stats(previewed).max).toBeLessThan(100);
+  await page.getByRole('button', { name: 'キャンセル' }).click();
+  await page
+    .getByRole('heading', { name: '新しいプレイリスト' })
+    .waitFor({ state: 'detached' });
+  expect(await playlistCount(page)).toBe(made);
+
+  await setTheme(page, 'ライト');
+  await startNew(page, '夜更けに');
+  await shoot(page, 'd-05d-mono-1440x900.png');
+  // at the smallest window every control is still reachable, and nothing scrolls sideways
+  await resize(800, 640);
+  const create = page.getByRole('button', { name: '作成', exact: true });
+  await create.scrollIntoViewIfNeeded();
+  await shoot(page, 'd-05d-mono-800x640.png');
+  expect(
+    await page
+      .getByRole('main')
+      .evaluate((main) => main.scrollWidth <= main.clientWidth),
+  ).toBe(true);
+  await create.click();
+  await nav(page)
+    .getByRole('button', { name: '夜更けに', exact: true })
+    .waitFor();
+  expect(await playlistCount(page)).toBe(made + 1);
+  expect(
+    await page.evaluate(
+      async () => (await window.tonic.syncSelection()).playlists.length,
+    ),
+  ).toBe(1);
 }, 120_000);
 
 test('a smart playlist fills itself from plays, follows a rule change at once, and keeps its rule across a restart', async () => {
@@ -242,22 +317,14 @@ test('a smart playlist fills itself from plays, follows a rule change at once, a
   await page.getByRole('button', { name: 'フォルダを追加' }).click();
   await expect.poll(() => page.locator('tbody tr').count()).toBe(12);
 
-  const create = nav(page)
-    .getByRole('button', { name: '新しいプレイリスト', exact: true })
-    .and(page.locator('[aria-haspopup=menu]'));
-  await create.click();
-  await page.getByRole('menuitem', { name: '自分で選ぶ' }).click();
-  const manualName = page.getByRole('textbox', { name: 'プレイリストの名前' });
-  await manualName.fill('自分の選曲');
-  await manualName.press('Enter');
-  await create.click();
-  await page.getByRole('menuitem', { name: '条件で集める' }).click();
-  const field = page.getByRole('textbox', { name: 'プレイリストの名前' });
-  await expect
-    .poll(() => field.evaluate((e) => e === document.activeElement))
-    .toBe(true);
-  await field.fill('よく聴く');
-  await field.press('Enter');
+  await startNew(page, '自分の選曲');
+  await page.getByRole('radio', { name: '自分で曲を選ぶ' }).click();
+  await page.getByRole('button', { name: '作成', exact: true }).click();
+  await nav(page)
+    .getByRole('button', { name: '自分の選曲', exact: true })
+    .waitFor();
+  await startNew(page, 'よく聴く');
+  await page.getByRole('button', { name: '作成', exact: true }).click();
   const smartButton = nav(page).getByRole('button', {
     name: 'よく聴く',
     exact: true,

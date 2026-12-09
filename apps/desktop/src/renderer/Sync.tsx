@@ -489,7 +489,7 @@ function Contents({
 }
 
 /** One checkable line; `value` comes back with the new state. */
-function Pick({
+export function Pick({
   value,
   checked,
   onToggle,

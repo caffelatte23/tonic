@@ -113,7 +113,8 @@ test('30 playlists scroll without moving the fixed sidebar controls', async () =
   await phone.click();
   await settings.click();
   await create.press('Enter');
-  await page.getByRole('menuitem', { name: '自分で選ぶ' }).waitFor();
+  // the new-playlist screen opens; it makes nothing by itself
+  await page.getByRole('heading', { name: '新しいプレイリスト' }).waitFor();
 });
 
 const isChecked = async (page: Page, name: string) =>
