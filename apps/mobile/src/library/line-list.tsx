@@ -3,13 +3,15 @@ import {
   FlatList,
   Keyboard,
   Pressable,
+  StyleSheet,
   Text,
   ToastAndroid,
   View,
 } from 'react-native';
 
 import { queueFrom, type Line } from '@/library/browse';
-import { player } from '@/player/use-player';
+import { currentSong } from '@/player/player';
+import { player, usePlayer } from '@/player/use-player';
 import { useAppTheme, useRowHeight } from '@/theme/app-theme';
 
 import type { StoredSong } from '@/library/songs';
@@ -25,21 +27,29 @@ function playNext(track: StoredSong) {
 
 /**
  * Songs, groups and headings, edge to edge. A song plays the list from there; a long press puts it next in the queue.
- * Every line is as tall, so a long list is laid out without measuring.
+ * Every line is as tall, so a long list is laid out without measuring. The song that plays is in the accent color;
+ * `ruled` draws a line above each song.
  */
 export function LineList({
   lines,
   header,
+  footer,
+  ruled = false,
   onOpen,
   ref,
 }: {
   lines: Line[];
   header?: ReactElement;
+  footer?: ReactElement;
+  ruled?: boolean;
   /** Called with a group line's key. */
   onOpen?: (key: string) => void;
   ref?: Ref<FlatList<Line>>;
 }) {
   const height = useRowHeight();
+  const state = usePlayer();
+  const playingKey =
+    state.status === 'idle' ? null : String(currentSong(state).id);
   const onPlay = (key: string) => {
     // the keyboard of the search would cover the player bar
     Keyboard.dismiss();
@@ -50,6 +60,8 @@ export function LineList({
     <LineRow
       line={item}
       height={height}
+      ruled={ruled}
+      playing={item.type === 'song' && item.key === playingKey}
       onPress={item.type === 'song' ? onPlay : onOpen}
     />
   );
@@ -64,7 +76,9 @@ export function LineList({
         offset: height * index,
         index,
       })}
+      extraData={playingKey}
       ListHeaderComponent={header}
+      ListFooterComponent={footer}
       keyboardShouldPersistTaps='handled'
       keyboardDismissMode='on-drag'
       style={{ flex: 1 }}
@@ -75,10 +89,14 @@ export function LineList({
 const LineRow = memo(function LineRow({
   line,
   height,
+  ruled,
+  playing,
   onPress,
 }: {
   line: Line;
   height: number;
+  ruled: boolean;
+  playing: boolean;
   onPress?: (key: string) => void;
 }) {
   const { theme } = useAppTheme();
@@ -108,7 +126,11 @@ const LineRow = memo(function LineRow({
     <View style={{ flex: 1 }}>
       <Text
         numberOfLines={1}
-        style={[theme.text.bodyLg, { color: colors.text }]}
+        style={[
+          theme.text.bodyLg,
+          { color: playing ? colors.accent : colors.text },
+          playing && { fontFamily: theme.text.section.fontFamily },
+        ]}
       >
         {line.title}
       </Text>
@@ -124,6 +146,11 @@ const LineRow = memo(function LineRow({
   );
 
   const data = [theme.text.data, { color: colors.textSub }];
+  const rule = ruled &&
+    line.type === 'song' && {
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.line,
+    };
   return (
     <Pressable
       accessibilityRole='button'
@@ -134,10 +161,16 @@ const LineRow = memo(function LineRow({
         onAccessibilityAction: () => playNext(line.track),
       })}
       android_ripple={{ color: colors.selected }}
-      style={row}
+      style={[row, rule]}
     >
       {line.type === 'song' && line.no !== undefined && (
-        <Text style={[data, { minWidth: space[6], textAlign: 'right' }]}>
+        <Text
+          style={[
+            data,
+            { minWidth: space[6] },
+            playing && { color: colors.accent },
+          ]}
+        >
           {line.no}
         </Text>
       )}

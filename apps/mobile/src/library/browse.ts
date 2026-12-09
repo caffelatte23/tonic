@@ -154,13 +154,21 @@ export function queueFrom(lines: Line[], key: string) {
 /** What a group's screen says above its songs. */
 export function groupFacts(view: GroupView, group: SongGroup): string[] {
   if (view === 'artists') return [artistText(group)];
-  const year =
-    view === 'albums'
-      ? group.tracks.find((track) => track.year !== null)?.year
-      : undefined;
   const ms = group.tracks.reduce((sum, track) => sum + track.durationMs, 0);
-  const facts = joined(year?.toString(), songCount(group), playTime(ms));
-  return group.sub === undefined ? [facts] : [group.sub, facts];
+  // songs without an album have no artist or year of their own
+  if (view === 'playlists' || group.key === '')
+    return [joined(songCount(group), playTime(ms))];
+  const year = group.tracks.find((track) => track.year !== null)?.year;
+  return [joined(group.sub, year?.toString())];
+}
+
+/** How many of an album's songs only the PC has: 0 when no song says how many the album has on the PC. */
+export function pcOnlyCount({ tracks }: SongGroup): number {
+  const onPc = Math.max(
+    0,
+    ...tracks.map(({ albumTrackCount }) => albumTrackCount ?? 0),
+  );
+  return Math.max(0, onPc - tracks.length);
 }
 
 /**
@@ -188,7 +196,8 @@ export function groupLines(view: GroupView, group: SongGroup): Line[] {
   return group.tracks.flatMap((track, index): Line[] => {
     const disc = discOf(track);
     const previous = group.tracks[index - 1];
-    const line = songLine(track, other(track), track.trackNo?.toString() ?? '');
+    const no = track.trackNo?.toString().padStart(2, '0') ?? '';
+    const line = songLine(track, other(track), no);
     return manyDiscs && (!previous || discOf(previous) !== disc)
       ? [
           { type: 'heading', key: String(disc), title: `ディスク ${disc}` },

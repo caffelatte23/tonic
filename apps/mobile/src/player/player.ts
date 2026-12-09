@@ -385,10 +385,15 @@ export function createPlayer(
     plays.leave();
   }
 
-  async function play(queue: readonly StoredSong[], index: number) {
+  /** `shuffle` turns shuffle on or off with it; left out, it stays as it is. */
+  async function play(
+    queue: readonly StoredSong[],
+    index: number,
+    shuffle = state.shuffle,
+  ) {
     await ports.prepare();
     leave();
-    const { repeat, shuffle } = state;
+    const { repeat } = state;
     open({
       status: 'active',
       repeat,

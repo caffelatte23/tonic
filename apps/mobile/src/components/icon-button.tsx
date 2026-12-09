@@ -40,7 +40,7 @@ export function Icon({
 
 /**
  * A round button with a Material Symbol. Its label is what a screen reader says. `on` makes it a toggle: on, it takes
- * the accent color and a dot, which is what shows in the mono theme.
+ * the accent color and a dot, which is what shows in the mono theme. `outlined` rings it, as a secondary to a filled one.
  */
 export function IconButton({
   symbol,
@@ -48,6 +48,7 @@ export function IconButton({
   onPress,
   size = 'touch',
   filled = false,
+  outlined = false,
   on,
 }: {
   symbol: AndroidSymbol;
@@ -55,6 +56,7 @@ export function IconButton({
   onPress: () => void;
   size?: 'touch' | 'touchLg' | 'playPhone';
   filled?: boolean;
+  outlined?: boolean;
   on?: boolean;
 }) {
   const { theme } = useAppTheme();
@@ -75,6 +77,8 @@ export function IconButton({
         justifyContent: 'center',
         overflow: 'hidden',
         borderRadius: theme.radii.pill,
+        borderWidth: outlined ? 1 : 0,
+        borderColor: colors.control,
         backgroundColor: filled ? colors.accent : 'transparent',
       }}
     >
