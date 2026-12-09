@@ -1,0 +1,1 @@
+ALTER TABLE `roots` ADD `removedAt` integer;

@@ -4,6 +4,7 @@ import {
   cpSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -588,4 +589,48 @@ test('an .mp4 with only sound is a song that can be edited; one with video is no
   expect(library.view().tracks).toMatchObject([
     { id: song!.id, title: 'New title' },
   ]);
+}, 60_000);
+
+test('removing a folder leaves its files alone; adding it again brings back its songs with their play counts', async () => {
+  const folder = join(work, 'removable');
+  await makeFixtureLibrary(folder, { count: 2, seconds: 2 });
+  const files = () =>
+    readdirSync(folder, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => {
+        const path = join(entry.parentPath, entry.name);
+        return [path, readFileSync(path).toString('base64')];
+      })
+      .toSorted(([a], [b]) => a!.localeCompare(b!));
+  const before = files();
+  library = openLibrary(join(work, 'removable.db'), () => {});
+  expect(await library.addRoot(folder)).toBe(null);
+  await library.settled();
+  const [a, b] = library.view().tracks;
+  library.record([
+    { id: 'r1', trackId: a!.id, kind: 'play', at: 1000, source: 'pc' },
+  ]);
+  const list = library.createPlaylist('both', [a!.id, b!.id]);
+  const entries = () =>
+    library!.view().playlists.find((p) => p.id === list)!.trackIds;
+
+  await library.removeRoot(folder);
+  expect(library.view()).toMatchObject({ roots: [], tracks: [] });
+  expect(entries()).toEqual([]);
+  expect(files()).toEqual(before);
+
+  expect(await library.addRoot(folder)).toBe(null);
+  await library.settled();
+  const back = library.view().tracks;
+  expect(library.view().roots).toEqual([folder]);
+  expect(back.map((track) => track.id).toSorted()).toEqual(
+    [a!.id, b!.id].toSorted(),
+  );
+  expect(back.find((track) => track.id === a!.id)).toMatchObject({
+    playCount: 1,
+    lastPlayedAt: 1000,
+  });
+  // the playlists do not get them back: the dialog said they would leave
+  expect(entries()).toEqual([]);
+  expect(files()).toEqual(before);
 }, 60_000);

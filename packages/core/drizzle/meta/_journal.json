@@ -36,6 +36,13 @@
       "when": 1796779664633,
       "tag": "0004_cover_art",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796821228896,
+      "tag": "0005_remove_folder",
+      "breakpoints": true
     }
   ]
 }

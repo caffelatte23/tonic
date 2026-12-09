@@ -198,7 +198,7 @@ export function openLibrary(
     return [...new Set(ids)].filter((id) => live.has(id));
   }
 
-  function apply(rootId: number, ops: LibraryOp[]) {
+  function apply(rootId: number, ops: LibraryOp[], now = Date.now()) {
     db.transaction(() => {
       const removed = new Set<TrackId>();
       for (const op of ops) {
@@ -243,7 +243,7 @@ export function openLibrary(
             break;
           case 'remove':
             db.update(tracks)
-              .set({ removedAt: Date.now(), seq: nextSeq() })
+              .set({ removedAt: now, seq: nextSeq() })
               .where(where)
               .run();
             removed.add(op.id);
@@ -316,7 +316,7 @@ export function openLibrary(
 
   async function reconcile(root: Root, dirs: string[], importing = false) {
     // an unplugged drive looks like a folder whose songs were all deleted: do nothing instead
-    if (closed || !isDir(root.path)) return;
+    if (closed || !isDir(root.path) || !isLive(root.id)) return;
     // also re-attaches the watch on a drive that came back
     if (!unwatch.has(root.id)) await watch(root);
     const { files, skipped } = await walk(root.path, dirs);
@@ -384,6 +384,73 @@ export function openLibrary(
     });
   }
 
+  const liveRoots = () =>
+    db.select().from(roots).where(isNull(roots.removedAt)).all();
+  const isLive = (id: number) =>
+    db
+      .select({ id: roots.id })
+      .from(roots)
+      .where(and(eq(roots.id, id), isNull(roots.removedAt)))
+      .get() !== undefined;
+
+  /**
+   * Removing a folder keeps its rows: play events point at them, and the user chose (#81) that adding the
+   * same folder again brings its songs back with their play counts. The songs leave playlists for good.
+   */
+  function removeRoot(path: string) {
+    return serialize(async () => {
+      const root = liveRoots().find((r) => r.path === path);
+      if (!root) return;
+      await unwatch.get(root.id)?.();
+      unwatch.delete(root.id);
+      db.transaction(() => {
+        // strictly after any earlier tombstone in this folder, so revive() finds exactly these songs
+        const { last } = db
+          .select({ last: sql<number | null>`max(${tracks.removedAt})` })
+          .from(tracks)
+          .where(eq(tracks.rootId, root.id))
+          .get()!;
+        const now = Math.max(Date.now(), (last ?? 0) + 1);
+        db.update(roots)
+          .set({ removedAt: now })
+          .where(eq(roots.id, root.id))
+          .run();
+        const songs = db
+          .select({ id: tracks.id })
+          .from(tracks)
+          .where(and(eq(tracks.rootId, root.id), isNull(tracks.removedAt)))
+          .all();
+        // the same tombstone a deleted file gets: the songs leave playlists, and the phone at its next sync
+        apply(
+          root.id,
+          songs.map(({ id }) => ({ type: 'remove', id })),
+          now,
+        );
+      });
+      onChange();
+    });
+  }
+
+  /** Undoes removeRoot: the songs it removed come back under their old ids; the scan that follows catches up. */
+  function revive(rootId: number, removedAt: number) {
+    db.transaction(() => {
+      const songs = db
+        .select({ id: tracks.id })
+        .from(tracks)
+        .where(and(eq(tracks.rootId, rootId), eq(tracks.removedAt, removedAt)))
+        .all();
+      for (const { id } of songs)
+        db.update(tracks)
+          .set({ removedAt: null, seq: nextSeq() })
+          .where(eq(tracks.id, id))
+          .run();
+      db.update(roots)
+        .set({ removedAt: null })
+        .where(eq(roots.id, rootId))
+        .run();
+    });
+  }
+
   async function watch(root: Root) {
     const stop = await watchRoot(
       root.path,
@@ -396,7 +463,7 @@ export function openLibrary(
   }
 
   // catch up with whatever changed while the app was closed; this also starts the watches
-  for (const root of db.select().from(roots).all()) {
+  for (const root of liveRoots()) {
     void serialize(() => reconcile(root, ['']));
   }
   void fillHashes();
@@ -405,9 +472,13 @@ export function openLibrary(
     /** Adds a folder and scans it. Resolves with an error message, or null once the songs are in. */
     async addRoot(path: string): Promise<string | null> {
       const target = resolve(path);
-      const all = db.select().from(roots).all();
-      const same = all.find((root) => relative(root.path, target) === '');
+      const same = db
+        .select()
+        .from(roots)
+        .all()
+        .find((root) => relative(root.path, target) === '');
       if (same) {
+        if (same.removedAt !== null) revive(same.id, same.removedAt);
         await importRoot(same);
         return null;
       }
@@ -415,7 +486,7 @@ export function openLibrary(
         const rel = relative(a, b);
         return !rel.startsWith('..') && !isAbsolute(rel);
       };
-      const overlap = all.find(
+      const overlap = liveRoots().find(
         (root) => inside(root.path, target) || inside(target, root.path),
       );
       if (overlap) return `${overlap.path} と重なるフォルダは追加できません`;
@@ -423,6 +494,8 @@ export function openLibrary(
       await importRoot(root);
       return null;
     },
+
+    removeRoot,
 
     /** Appends plays and skips, all or none. A resent event (same id) is kept once, one for an unknown song not at all. */
     record(events: readonly PlayEvent[]) {
@@ -594,6 +667,7 @@ export function openLibrary(
         roots: db
           .select({ path: roots.path })
           .from(roots)
+          .where(isNull(roots.removedAt))
           .orderBy(asc(roots.path))
           .all()
           .map((root) => root.path),
