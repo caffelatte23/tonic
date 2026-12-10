@@ -23,8 +23,20 @@ import { saveCover } from '@/library/files';
 import { songTotals } from '@/library/songs';
 
 const pairingKey = 'pairing';
+const maxLanAddresses = 8;
 
 type SavedPairing = Pairing | Pick<Pairing, 'legacyPcId'>;
+let pairingWrite = Promise.resolve();
+const rejectedAddresses = new WeakMap<Pairing, Set<string>>();
+
+function writePairing<T>(update: () => Promise<T>): Promise<T> {
+  const write = pairingWrite.then(update);
+  pairingWrite = write.then(
+    () => {},
+    () => {},
+  );
+  return write;
+}
 
 async function readSavedPairing(): Promise<SavedPairing | null> {
   const text = await SecureStore.getItemAsync(pairingKey);
@@ -42,13 +54,34 @@ export async function loadPairing(): Promise<Pairing | null> {
   return saved && 'token' in saved ? saved : null;
 }
 
-export async function forgetPairing() {
-  const pairing = await loadPairing();
-  if (!pairing) return;
-  // Keep the owner of old songs and plays so pairing again can attribute them correctly.
-  const legacyPcId =
-    pairing.legacyPcId === undefined ? pairing.pcId : pairing.legacyPcId;
-  await SecureStore.setItemAsync(pairingKey, JSON.stringify({ legacyPcId }));
+export function forgetPairing() {
+  return writePairing(async () => {
+    const pairing = await loadPairing();
+    if (!pairing) return;
+    // Keep the owner of old songs and plays so pairing again can attribute them correctly.
+    const legacyPcId =
+      pairing.legacyPcId === undefined ? pairing.pcId : pairing.legacyPcId;
+    await SecureStore.setItemAsync(pairingKey, JSON.stringify({ legacyPcId }));
+  });
+}
+
+function updateLanAddresses(
+  pc: Pairing,
+  update: (previous: string[]) => string[],
+) {
+  return writePairing(async () => {
+    const saved = await loadPairing();
+    if (saved?.pcId !== pc.pcId || saved.token !== pc.token) return;
+    const previous = saved.lanAddresses ?? [];
+    const lanAddresses = update(previous);
+    if (previous.join(',') === lanAddresses.join(',')) return;
+    await SecureStore.setItemAsync(
+      pairingKey,
+      JSON.stringify({ ...saved, lanAddresses }),
+    );
+  }).catch((error: unknown) =>
+    console.warn('[sync] PC addresses not kept', error),
+  );
 }
 
 /** Android 17 (API 37) asks before an app reaches devices on the LAN; earlier versions always allow it. */
@@ -106,53 +139,78 @@ export async function pair(offer: PairingOffer): Promise<Pairing | null> {
   });
   const answer = response.ok ? parsePairResponse(await response.json()) : null;
   if (answer?.pcId !== offer.pcId) return null;
-  const previous = await readSavedPairing();
-  const legacyPcId =
-    previous && 'legacyPcId' in previous
-      ? (previous.legacyPcId ?? null)
-      : previous && 'pcId' in previous
-        ? previous.pcId
-        : null;
-  const pairing: Pairing = {
-    pcId: answer.pcId,
-    host: offer.host,
-    port: offer.port,
-    token: answer.token,
-    pcName: answer.pcName,
-    legacyPcId,
-  };
-  await SecureStore.setItemAsync(pairingKey, JSON.stringify(pairing));
-  return pairing;
+  return writePairing(async () => {
+    const previous = await readSavedPairing();
+    const legacyPcId =
+      previous && 'legacyPcId' in previous
+        ? (previous.legacyPcId ?? null)
+        : previous && 'pcId' in previous
+          ? previous.pcId
+          : null;
+    const lanAddresses =
+      previous && 'pcId' in previous && previous.pcId === answer.pcId
+        ? previous.lanAddresses
+        : undefined;
+    const pairing: Pairing = {
+      pcId: answer.pcId,
+      host: offer.host,
+      port: offer.port,
+      token: answer.token,
+      pcName: answer.pcName,
+      legacyPcId,
+      ...(lanAddresses && { lanAddresses }),
+    };
+    await SecureStore.setItemAsync(pairingKey, JSON.stringify(pairing));
+    return pairing;
+  });
 }
 
 const sha256 = (text: string) =>
   Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, text);
 
-/** Whether the paired PC is what answers at `pairing`'s address. Does not send the token. */
-async function isPc(pairing: Pairing) {
+/** Undefined when no Tonic PC answers. The request never sends the token. */
+async function isPc(pairing: Pairing): Promise<boolean | undefined> {
   const nonce = Crypto.randomUUID();
-  const response = await request(`${v1(pairing)}/hello?nonce=${nonce}`);
-  const answer = response.ok ? parseHello(await response.json()) : null;
+  const answer = await readResponse(
+    `${v1(pairing)}/hello?nonce=${nonce}`,
+    {},
+    async (response) =>
+      response.ok ? parseHello(await response.json()) : null,
+  );
+  if (!answer) return undefined;
+  if (answer.pcId !== undefined && answer.pcId !== pairing.pcId) return false;
   const proof = await sha256(proofInput(nonce, await sha256(pairing.token)));
-  return answer?.proofs.includes(proof) ?? false;
+  return answer.proofs.includes(proof);
 }
 
 /**
- * The pairing at the address where the PC answers now, or null. Asks at the address it paired at and at its mDNS
- * name at once: the address goes stale when the PC's IP changes, and some networks drop mDNS.
+ * The pairing at the first address that answers as this PC, or null. Tries the
+ * paired address, remembered LAN addresses, and mDNS concurrently.
  */
 export async function findPc(pairing: Pairing): Promise<Pairing | null> {
   const started = performance.now();
+  const remembered = pairing.lanAddresses ?? [];
+  const rejected = new Set<string>();
   let found: Pairing | null = null;
   try {
     found = await Promise.any(
-      [pairing.host, pcHost(pairing.pcId)].map(async (host) => {
-        const there = { ...pairing, host };
-        if (!(await isPc(there))) throw new Error('not the paired PC');
-        return there;
-      }),
+      [...new Set([pairing.host, pcHost(pairing.pcId), ...remembered])].map(
+        async (host) => {
+          const there = { ...pairing, host };
+          const matches = await isPc(there);
+          if (matches === false) {
+            rejected.add(host);
+            void updateLanAddresses(pairing, (previous) =>
+              previous.filter((address) => address !== host),
+            );
+          }
+          if (!matches) throw new Error('not the paired PC');
+          return there;
+        },
+      ),
     );
   } catch {}
+  if (found) rejectedAddresses.set(found, rejected);
   // shows in logcat (ReactNativeJS), release builds included
   console.log(
     `[sync] PC ${found ? `at ${found.host}` : 'not found'} ${Math.round(performance.now() - started)} ms`,
@@ -182,6 +240,20 @@ export async function syncSnapshot(pc: Pairing): Promise<TrackList> {
     },
     30_000,
   );
+}
+
+export async function rememberPcAddresses(
+  pc: Pairing,
+  advertised: TrackList['lanAddresses'],
+) {
+  if (!advertised?.length) return;
+  await updateLanAddresses(pc, (previous) => {
+    const reached = advertised.includes(pc.host) ? [pc.host] : [];
+    const rejected = rejectedAddresses.get(pc);
+    return [...new Set([...reached, ...advertised, ...previous])]
+      .filter((address) => !rejected?.has(address))
+      .slice(0, maxLanAddresses);
+  });
 }
 
 export const songRequest = (pc: Pairing, id: TrackId) => ({

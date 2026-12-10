@@ -32,7 +32,7 @@ import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import QRCode from 'qrcode';
 
-import { addressFacing, answerName } from './mdns.ts';
+import { addressFacing, answerName, lanAddresses } from './mdns.ts';
 import { openPairing, type Pairing } from './pairing.ts';
 
 import type { Library } from '../library/library.ts';
@@ -85,6 +85,7 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
   app.get('/v1/hello', sValidator('query', helloQuery), (c) =>
     c.json({
       protocol: protocolVersion,
+      pcId: pairing.pcId,
       proofs: pairing.proofs(c.req.valid('query').nonce),
     } satisfies Hello),
   );
@@ -117,9 +118,14 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
 
   app.get('/v1/tracks', (c) => {
     c.header('cache-control', 'no-store');
+    const addresses = lanAddresses();
     const selection = host.selection();
     if (!selection)
-      return c.json({ tracks: [], removed: [] } satisfies TrackList);
+      return c.json({
+        tracks: [],
+        removed: [],
+        lanAddresses: addresses,
+      } satisfies TrackList);
     const library = host.library.view();
     const now = Date.now();
     const chosen = selectedTracks(selection, library, now);
@@ -151,9 +157,14 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
         : track;
     });
     if (unreadablePlaylist)
-      return c.json({ tracks, removed: [] } satisfies TrackList);
+      return c.json({
+        tracks,
+        removed: [],
+        lanAddresses: addresses,
+      } satisfies TrackList);
     return c.json({
       tracks,
+      lanAddresses: addresses,
       removed: host.library.syncRemovals(chosen),
       playlists: selectedPlaylists(selection, library, now).map((playlist) => ({
         ...playlist,

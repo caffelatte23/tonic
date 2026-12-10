@@ -32,6 +32,7 @@ import {
   findPc,
   forgetPairing,
   loadPairing,
+  rememberPcAddresses,
   reportProgress,
   reportStorage,
   sendPlays,
@@ -67,6 +68,7 @@ function syncNow(
     {
       findPc: () => findPc(pairing),
       syncSnapshot,
+      rememberPcAddresses,
       report: reportProgress,
       reportStorage,
       newRun: randomUUID,

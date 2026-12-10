@@ -77,6 +77,8 @@ export type Pairing = {
   port: number;
   token: DeviceToken;
   pcName: string;
+  /** Most recently advertised LAN addresses, newest first. */
+  lanAddresses?: string[];
   /** Which PC may identify songs saved before the phone started recording their source. */
   legacyPcId?: PcId | null;
 };
@@ -108,6 +110,7 @@ export const helloQuery = v.object({
  */
 export const hello = v.object({
   protocol: v.literal(protocolVersion),
+  pcId: v.optional(pcId),
   proofs: v.array(v.string()),
 });
 /** `tokenHash` is the token's sha256 in hex. */
@@ -223,6 +226,7 @@ export type SyncPlaylist = v.InferOutput<typeof syncPlaylist>;
 
 export const trackList = v.object({
   tracks: v.array(syncTrack),
+  lanAddresses: v.optional(v.array(v.pipe(v.string(), v.ipv4()))),
   removed: v.optional(v.array(syncRemoval)),
   /** Every playlist the phone should have; absent when the PC cannot tell, and then the phone keeps its own. */
   playlists: v.optional(v.array(syncPlaylist)),
