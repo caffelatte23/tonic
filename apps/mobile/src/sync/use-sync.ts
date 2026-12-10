@@ -17,12 +17,15 @@ import {
 import {
   allPlays,
   allSongs,
+  deleteDownloads,
+  hasPendingDownloadDeletion,
   removePlays,
   removeSongs,
   saveMetadata,
   savePlaylists,
   saveSong,
 } from '@/library/songs';
+import { player } from '@/player/use-player';
 import {
   allowLocalNetwork,
   downloadCover,
@@ -49,6 +52,7 @@ export type SyncView =
   | SyncState
   | Exclude<SyncResult, { status: 'changed' }>
   | ({ status: 'ready'; pcName: string; changed?: true } & PreparedSync)
+  | { status: 'unchecked' }
   | { status: 'unpaired' }
   | { status: 'no-permission' }
   | { status: 'failed' };
@@ -124,12 +128,29 @@ export function useSync(onEnd: () => void) {
     }
   };
 
+  const clearDownloads = async () => {
+    if (busy.current) return false;
+    busy.current = true;
+    try {
+      await deleteDownloads(player.stop);
+      return true;
+    } finally {
+      setView({ status: 'unchecked' });
+      onEnd();
+      busy.current = false;
+    }
+  };
+
   const check = useCallback(
     async (confirmed?: Extract<SyncView, { status: 'ready' }>) => {
       if (busy.current) return;
       busy.current = true;
       setView({ status: 'looking' });
       try {
+        if (hasPendingDownloadDeletion()) {
+          await deleteDownloads(player.stop);
+          onEnd();
+        }
         const pairing = await loadPairing();
         if (!pairing) return setView({ status: 'unpaired' });
         if (!(await allowLocalNetwork()))
@@ -206,5 +227,13 @@ export function useSync(onEnd: () => void) {
     [onEnd],
   );
 
-  return { view, check, cancel, cancelling, lastSyncAt, unpair };
+  return {
+    view,
+    check,
+    cancel,
+    cancelling,
+    lastSyncAt,
+    unpair,
+    clearDownloads,
+  };
 }

@@ -2,13 +2,16 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
   Alert,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Button } from '@/components/button';
 import { useLibrary } from '@/library/use-library';
 import { loadPairing } from '@/sync/pc';
 import { useAppTheme } from '@/theme/app-theme';
@@ -24,7 +27,8 @@ const themeOptions: [ThemePreference, string][] = [
 export default function SettingsScreen() {
   const { theme, pref, choose } = useAppTheme();
   const { colors, space, sizes, radii, layout } = theme;
-  const { unpair } = useLibrary().sync;
+  const { unpair, clearDownloads } = useLibrary().sync;
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [pcName, setPcName] = useState<string | null>();
   useFocusEffect(
     useCallback(() => {
@@ -76,6 +80,16 @@ export default function SettingsScreen() {
   const section = [theme.text.section, { color: colors.text }];
   const body = [theme.text.body, { color: colors.text }];
   const caption = [theme.text.caption, { color: colors.textSub }];
+  const dismissDelete = () => setConfirmDelete(false);
+  const deleteAll = () => {
+    dismissDelete();
+    void clearDownloads().then(
+      (deleted) => {
+        if (!deleted) Alert.alert('同期の処理が終わってから削除してください');
+      },
+      () => Alert.alert('スマホの曲を削除できませんでした'),
+    );
+  };
   return (
     <ScrollView
       style={{ backgroundColor: colors.bg }}
@@ -176,6 +190,76 @@ export default function SettingsScreen() {
           )}
         </View>
       )}
+      <View style={{ gap: space[1] }}>
+        <Text accessibilityRole='header' style={section}>
+          スマホに入れた曲
+        </Text>
+        <Pressable
+          accessibilityRole='button'
+          onPress={() => setConfirmDelete(true)}
+          android_ripple={{ color: colors.selected }}
+          style={row}
+        >
+          <Text style={[body, { color: colors.danger }]}>すべて削除する</Text>
+        </Pressable>
+        <Text style={caption}>
+          削除する前に確認します。次の同期で、また受け取れます。
+        </Text>
+      </View>
+      <Modal
+        transparent
+        statusBarTranslucent
+        navigationBarTranslucent
+        visible={confirmDelete}
+        onRequestClose={dismissDelete}
+      >
+        <SafeAreaView style={{ flex: 1, backgroundColor: colors.scrim }}>
+          <ScrollView
+            contentContainerStyle={{
+              flexGrow: 1,
+              justifyContent: 'flex-end',
+              padding: space[2],
+            }}
+          >
+            <View
+              accessibilityViewIsModal
+              style={{
+                backgroundColor: colors.surface,
+                borderRadius: radii.dialog,
+                padding: space[5],
+                gap: space[3],
+              }}
+            >
+              <Text
+                accessibilityRole='header'
+                style={[theme.text.sheetTitle, { color: colors.text }]}
+              >
+                スマホに入れた曲をすべて削除しますか？
+              </Text>
+              <Text
+                style={[
+                  theme.text.body,
+                  { color: colors.textSub, marginBottom: space[3] },
+                ]}
+              >
+                PCの曲は消えません。次の同期で、また受け取れます。
+              </Text>
+              <View style={{ gap: space[2] }}>
+                <Button
+                  label='すべて削除する'
+                  kind='danger'
+                  onPress={deleteAll}
+                />
+                <Button
+                  label='キャンセル'
+                  kind='secondary'
+                  onPress={dismissDelete}
+                />
+              </View>
+            </View>
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
     </ScrollView>
   );
 }

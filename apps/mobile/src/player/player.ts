@@ -190,6 +190,7 @@ export function createPlayer(
   const moved = signal();
 
   const plays = countPlays(record, () => performance.now());
+  let stopCount = 0;
   let opened: Opened | null = null;
   /** Replaced playlists that may still have the controls. */
   let replaced: NativePlaylist[] = [];
@@ -391,7 +392,9 @@ export function createPlayer(
     index: number,
     shuffle = state.shuffle,
   ) {
+    const before = stopCount;
     await ports.prepare();
+    if (before !== stopCount) return;
     leave();
     const { repeat } = state;
     open({
@@ -496,6 +499,17 @@ export function createPlayer(
     setRepeat(repeat: Repeat) {
       edit((order) => order, { repeat });
       opened?.list.repeatOne(repeat === 'one');
+    },
+
+    stop() {
+      stopCount++;
+      opened?.list.close();
+      opened = null;
+      plays.drop();
+      closeReplaced();
+      const { repeat, shuffle } = state;
+      setPosition(0);
+      setState({ status: 'idle', repeat, shuffle });
     },
 
     /** After a sync: the queue's songs as they are now. What is playing plays on, and its new file comes if the old one breaks off. */
