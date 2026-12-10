@@ -5,11 +5,11 @@ import { css, cx } from '../../styled-system/css';
 import { button } from '../../styled-system/recipes';
 import { Radio } from '../ui/radio.ts';
 import { Select } from '../ui/select.ts';
+import { AddFolder } from './AddFolder.tsx';
 import { dateTime } from './clock.ts';
 import { Confirm } from './Confirm.tsx';
 import { Icon } from './icons.tsx';
 import { ImportBanner } from './ImportBanner.tsx';
-import { AddFolder } from './Library.tsx';
 import { ellipsis, focusRing } from './libraryStyles.ts';
 import { menuContent, menuItem } from './popup.ts';
 

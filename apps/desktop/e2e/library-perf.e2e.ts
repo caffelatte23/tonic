@@ -15,6 +15,7 @@ import { afterAll, expect, test } from 'vitest';
 import { openLibrary } from '../src/main/library/library.ts';
 import { readTags } from '../src/main/library/read.ts';
 import { walk } from '../src/main/library/scan.ts';
+import { importWelcomeFolder } from './welcome.ts';
 
 const library = process.env.TONIC_PERF_LIBRARY ?? '';
 const appDir = join(import.meta.dirname, '..');
@@ -102,7 +103,7 @@ test.skipIf(!library)(
       });
     }, library);
     const page = await electronApp.firstWindow();
-    await page.getByText('まだ曲がありません').waitFor();
+    await page.getByRole('heading', { name: 'Tonic へようこそ' }).waitFor();
     // renderer heartbeat: the longest gap between animation frames
     await page.evaluate(() => {
       const w = window as unknown as { maxFrameGap: number };
@@ -117,7 +118,7 @@ test.skipIf(!library)(
     });
 
     const started = performance.now();
-    await page.getByRole('button', { name: 'フォルダを追加' }).click();
+    await importWelcomeFolder(page);
     // the list is virtual, so the song count is what says every file was listed
     await page
       .getByText(`${files.length} 曲`, { exact: true })

@@ -13,6 +13,7 @@ import {
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
 
 import { makeFixtureLibrary } from '../scripts/make-fixture-library.ts';
+import { importWelcomeFolder } from './welcome.ts';
 
 const appDir = join(import.meta.dirname, '..');
 // TONIC_PACKAGED_EXE runs these tests against a packaged app (pnpm package) instead of the dev build
@@ -71,7 +72,7 @@ async function launch(): Promise<Page> {
   const page = await app.firstWindow();
   const add = page.getByRole('button', { name: 'フォルダを追加' });
   await add.or(page.locator('tbody tr').first()).waitFor();
-  if (await add.isVisible()) await add.click();
+  if (await add.isVisible()) await importWelcomeFolder(page);
   await expect.poll(() => page.locator('tbody tr').count()).toBe(3);
   return page;
 }

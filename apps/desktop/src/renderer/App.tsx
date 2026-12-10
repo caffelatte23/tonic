@@ -14,6 +14,7 @@ import { Sync } from './Sync.tsx';
 import { EditTags } from './TagEditor.tsx';
 import { applyTheme } from './theme.ts';
 import { views, type BrowseView } from './views.ts';
+import { Welcome } from './Welcome.tsx';
 
 import type { LibraryView, TrackRow } from '../preload/bridge.ts';
 import type { OpenTags } from './SongTable.tsx';
@@ -46,21 +47,27 @@ const navButton = cx(
 
 /** The library as main has it, reloaded whenever songs change; `reload` also catches a new, empty folder. */
 function useLibrary() {
-  const [view, setView] = useState<LibraryView>({
-    lastCheckedAt: null,
-    roots: [],
-    tracks: [],
-    playlists: [],
-  });
-  const reload = useCallback(
-    () => void window.tonic.library().then(setView),
-    [],
-  );
+  const [state, setState] = useState<{
+    view: LibraryView;
+    welcome: boolean;
+  } | null>(null);
+  const reload = useCallback(() => {
+    void window.tonic.library().then((view) =>
+      setState((current) => ({
+        view,
+        welcome: current?.welcome ?? view.roots.length === 0,
+      })),
+    );
+  }, []);
+  const completeImport = useCallback(async (completed: boolean) => {
+    const view = await window.tonic.library();
+    setState({ view, welcome: !completed });
+  }, []);
   useEffect(() => {
     reload();
     return window.tonic.onLibraryChanged(reload);
   }, [reload]);
-  return [view, reload] as const;
+  return { state, reload, completeImport };
 }
 
 function PlaylistScreen({
@@ -147,12 +154,8 @@ function useTagEditor() {
 }
 
 export function App() {
-  const [screen, setScreen] = useState<Screen>('songs');
-  const { tagTracks, openTags, closeTags, leaveTags } = useTagEditor();
   const [theme, setTheme] = useState(window.tonic.initialTheme);
-  const [library, reload] = useLibrary();
-  const [queueOpen, setQueueOpen] = useState(false);
-  const toggleQueue = useCallback(() => setQueueOpen((open) => !open), []);
+  const { state, reload, completeImport } = useLibrary();
   // a phone does not stay connected, so the nav says only whether one is paired
   const [paired, setPaired] = useState(false);
   useEffect(() => {
@@ -173,6 +176,48 @@ export function App() {
     return () => query.removeEventListener('change', follow);
   }, [theme]);
 
+  const chooseTheme = useCallback((pref: ThemePreference | null) => {
+    if (!pref) return; // a form reset, which this screen never triggers
+    setTheme(pref);
+    void window.tonic.setTheme(pref);
+  }, []);
+
+  if (!state) return null;
+  const { view: library, welcome } = state;
+  return welcome ? (
+    <Welcome
+      paired={paired}
+      hasFolders={library.roots.length > 0}
+      onImported={completeImport}
+    />
+  ) : (
+    <LibraryApp
+      library={library}
+      paired={paired}
+      theme={theme}
+      chooseTheme={chooseTheme}
+      reload={reload}
+    />
+  );
+}
+
+function LibraryApp({
+  library,
+  paired,
+  theme,
+  chooseTheme,
+  reload,
+}: {
+  library: LibraryView;
+  paired: boolean;
+  theme: ThemePreference;
+  chooseTheme: (pref: ThemePreference | null) => void;
+  reload: () => void;
+}) {
+  const [screen, setScreen] = useState<Screen>('songs');
+  const { tagTracks, openTags, closeTags, leaveTags } = useTagEditor();
+  const [queueOpen, setQueueOpen] = useState(false);
+  const toggleQueue = useCallback(() => setQueueOpen((open) => !open), []);
   const openScreen = useCallback(
     (event: MouseEvent<HTMLButtonElement>) => {
       leaveTags();
@@ -188,12 +233,6 @@ export function App() {
     [leaveTags],
   );
   const showSongs = useCallback(() => setScreen('songs'), []);
-
-  const chooseTheme = useCallback((pref: ThemePreference | null) => {
-    if (!pref) return; // a form reset, which this screen never triggers
-    setTheme(pref);
-    void window.tonic.setTheme(pref);
-  }, []);
 
   return (
     <div

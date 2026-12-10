@@ -7,7 +7,11 @@ import { ellipsis } from './libraryStyles.ts';
 
 import type { ImportProgress } from '../preload/bridge.ts';
 
-export function ImportBanner() {
+export function ImportBanner({
+  showPlaybackNote = true,
+}: {
+  showPlaybackNote?: boolean;
+}) {
   const [progress, setProgress] = useState<ImportProgress | null>(null);
   useEffect(() => window.tonic.onImportProgress(setProgress), []);
   if (!progress) return null;
@@ -44,9 +48,11 @@ export function ImportBanner() {
         >
           {progress.folder}
         </span>
-        <span className={css({ textStyle: 'caption', color: 'textSub' })}>
-          取り込み中も再生できます
-        </span>
+        {showPlaybackNote && (
+          <span className={css({ textStyle: 'caption', color: 'textSub' })}>
+            取り込み中も再生できます
+          </span>
+        )}
       </div>
       <Progress.Root
         aria-label='曲の取り込み'

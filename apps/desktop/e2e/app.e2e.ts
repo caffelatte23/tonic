@@ -20,6 +20,8 @@ import {
 } from 'playwright-core';
 import { afterAll, afterEach, expect, test } from 'vitest';
 
+import { importWelcomeFolder } from './welcome.ts';
+
 const appDir = join(import.meta.dirname, '..');
 const executablePath = createRequire(import.meta.url)('electron') as string;
 // one profile for the whole file: the tests run in order and each restart reads what the last one saved
@@ -83,6 +85,16 @@ async function openSettings(page: Page) {
 
 test('30 playlists scroll without moving the fixed sidebar controls', async () => {
   const page = await launch();
+  const music = join(userData, 'empty-library');
+  mkdirSync(music);
+  await app!.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = async () => ({
+      canceled: false,
+      filePaths: [path],
+    });
+  }, music);
+  await importWelcomeFolder(page);
+  await page.getByText('まだ曲がありません').waitFor();
   await page.evaluate(async () => {
     for (let i = 1; i <= 30; i++) {
       await window.tonic.createPlaylist(

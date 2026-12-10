@@ -10,6 +10,7 @@ import { css, cx } from '../../styled-system/css';
 import { button, iconButton, input } from '../../styled-system/recipes';
 import { Input } from '../ui/input.ts';
 import { Select } from '../ui/select.ts';
+import { AddFolder } from './AddFolder.tsx';
 import { CoverGrid, type GridItems, type OpenCover } from './CoverGrid.tsx';
 import { Icon } from './icons.tsx';
 import { ImportBanner } from './ImportBanner.tsx';
@@ -28,39 +29,6 @@ import {
 
 import type { LibraryView, TrackRow } from '../preload/bridge.ts';
 import type { Group } from '@tonic/core/browse';
-
-export function AddFolder({ onAdded }: { onAdded: () => void }) {
-  const [adding, setAdding] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const addFolder = useCallback(async () => {
-    setAdding(true);
-    try {
-      setError(await window.tonic.addFolder());
-      onAdded();
-    } finally {
-      setAdding(false);
-    }
-  }, [onAdded]);
-
-  return (
-    <div>
-      <button
-        type='button'
-        disabled={adding}
-        onClick={addFolder}
-        className={button()}
-      >
-        {adding ? '読み込み中…' : 'フォルダを追加'}
-      </button>
-      {error && (
-        <p role='alert' className={css({ color: 'danger', mt: '2' })}>
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
 
 type ArtistPage = { kind: 'artist'; key: string; restoreFocus: () => void };
 type Detail =

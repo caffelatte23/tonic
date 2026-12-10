@@ -13,6 +13,7 @@ import {
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
 
 import { makeFixtureLibrary } from '../scripts/make-fixture-library.ts';
+import { importWelcomeFolder } from './welcome.ts';
 
 // Ten 3 s songs of one album: half of each (the play threshold) passes in 1.5 s, so the real rule runs.
 const appDir = join(import.meta.dirname, '..');
@@ -52,7 +53,7 @@ async function launch(): Promise<Page> {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
   }, music);
   const page = await app.firstWindow();
-  await page.getByRole('button', { name: 'フォルダを追加' }).click();
+  await importWelcomeFolder(page);
   await expect.poll(() => page.locator('tbody tr').count()).toBe(10);
   return page;
 }

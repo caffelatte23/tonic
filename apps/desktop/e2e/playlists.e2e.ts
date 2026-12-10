@@ -13,6 +13,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
 
 import { makeFixtureLibrary } from '../scripts/make-fixture-library.ts';
 import { openLibrary } from '../src/main/library/library.ts';
+import { importWelcomeFolder } from './welcome.ts';
 
 import type { TrackId } from '@tonic/core';
 
@@ -98,7 +99,7 @@ async function addTo(page: Page, title: string, playlist: string) {
 test('three playlists, songs added and reordered, survive a restart, and play top to bottom', async () => {
   const userData = join(work, 'profile');
   let page = await launch(userData);
-  await page.getByRole('button', { name: 'フォルダを追加' }).click();
+  await importWelcomeFolder(page);
   await expect.poll(() => page.locator('tbody tr').count()).toBe(6);
 
   for (const name of ['朝', '夜', '散歩']) await makePlaylist(page, name);
@@ -200,6 +201,7 @@ test('three playlists, songs added and reordered, survive a restart, and play to
 
 test('rename and delete: the name is saved, Esc keeps the old one, delete asks first', async () => {
   const page = await launch(join(work, 'profile-rename'));
+  await importWelcomeFolder(page);
   await makePlaylist(page, '仮');
   const heading = page.getByRole('heading', { level: 1 });
   await heading.getByRole('button').click();

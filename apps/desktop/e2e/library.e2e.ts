@@ -21,6 +21,7 @@ import {
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
 
 import { makeFixtureLibrary } from '../scripts/make-fixture-library.ts';
+import { importWelcomeFolder } from './welcome.ts';
 
 const appDir = join(import.meta.dirname, '..');
 const packagedApp = process.env.TONIC_E2E_EXECUTABLE;
@@ -90,8 +91,7 @@ async function screenshot(page: Page, name: string) {
 
 test('picking a folder lists every song, and the list follows the folder', async () => {
   const page = await launch();
-  await page.getByText('まだ曲がありません').waitFor();
-  await page.getByRole('button', { name: 'フォルダを追加' }).click();
+  await importWelcomeFolder(page);
   await expect.poll(() => songCount(page)).toBe('12 曲');
   await expect.poll(() => page.locator('tbody tr').count()).toBe(12);
   await screenshot(page, 'library-12');
@@ -210,9 +210,8 @@ test('checking the watched folder shows the import banner and updates the last c
     watcher.subscribe = (path, listener, options) =>
       subscribe(path, path === folder ? () => {} : listener, options);
   }, music);
-  await page.getByText('まだ曲がありません').waitFor();
+  await importWelcomeFolder(page);
   await page.getByRole('button', { name: '設定' }).click();
-  await page.getByRole('button', { name: 'フォルダを追加' }).click();
   const check = page.getByRole('button', { name: '今すぐ確かめる' });
   await check.click();
   const time = page.locator('time');
