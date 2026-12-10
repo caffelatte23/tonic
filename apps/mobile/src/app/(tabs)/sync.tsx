@@ -14,6 +14,7 @@ const stateLabels: Partial<Record<SyncView['status'], string>> = {
   unpaired: '未接続',
   ready: 'PCに接続済み',
   running: '同期中',
+  finishing: '同期中',
   done: '同期済み',
   'no-pc': 'PCが見つかりません',
   stopped: '中断',
@@ -23,7 +24,7 @@ const stateLabels: Partial<Record<SyncView['status'], string>> = {
 };
 
 export default function SyncScreen() {
-  const { view, check } = useLibrary().sync;
+  const { view, check, cancel, cancelling } = useLibrary().sync;
   const { theme } = useAppTheme();
   const caption =
     view.status === 'done' && view.failed ? '中断' : stateLabels[view.status];
@@ -60,6 +61,8 @@ export default function SyncScreen() {
             if (view.status === 'ready') void check(view);
           }}
           onRetry={() => void check()}
+          onCancel={cancel}
+          cancelling={cancelling}
           onSettings={() => router.navigate('/settings')}
           onDone={() => router.navigate('/')}
         />
