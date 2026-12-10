@@ -76,6 +76,7 @@ function statusMessage(
         view.done && `${view.done} 曲を受け取りました。`,
         view.removed && `${view.removed} 曲を削除しました。`,
         view.updated && `${view.updated} 曲の情報を更新しました。`,
+        view.playsSent && `再生履歴を ${view.playsSent} 件 PCへ送りました。`,
         view.failed && `${view.failed} 曲を受け取れませんでした。${again}`,
       ]
         .filter(Boolean)

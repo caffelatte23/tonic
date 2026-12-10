@@ -9,13 +9,16 @@ import type { ReactElement } from 'react';
 
 vi.mock('react-native', () => ({
   FlatList: 'FlatList',
+  ScrollView: 'ScrollView',
   Text: 'Text',
   View: 'View',
 }));
 vi.mock('@/components/button', () => ({ Button: 'Button' }));
 vi.mock('@/components/icon-button', () => ({ Icon: 'Icon' }));
 vi.mock('@/theme/app-theme', () => ({
-  useAppTheme: () => ({ theme: { colors: {}, space: {}, text: {} } }),
+  useAppTheme: () => ({
+    theme: { colors: {}, icon: {}, radii: {}, sizes: {}, space: {}, text: {} },
+  }),
 }));
 
 function textOf(node: ReactNode): string {
@@ -29,6 +32,10 @@ function textOf(node: ReactNode): string {
         }>(child)
       )
         return '';
+      if (typeof child.type === 'function') {
+        const render = child.type as (props: unknown) => ReactElement;
+        return textOf(render(child.props));
+      }
       return textOf(child.props.ListHeaderComponent ?? child.props.children);
     })?.join('') ?? ''
   );
@@ -55,8 +62,7 @@ test('the preview reports files to receive and song info to update', () => {
     onPair: () => {},
     onDone: () => {},
   });
-  const renderPreview = preview.type as (props: unknown) => ReactElement;
-  const text = textOf(renderPreview(preview.props));
+  const text = textOf(preview);
   expect(text).toContain('2 曲を受け取り');
   expect(text).toContain('1 曲の情報を更新します。');
 });
@@ -71,4 +77,40 @@ test('the status names the PC the phone is connected to', () => {
     }),
   ).toBe('Desk に接続済み');
   expect(syncCaption({ status: 'unpaired' })).toBe('未接続');
+});
+
+test.each([
+  ['nothing changed', {}, '新しい曲や変わった曲はありません。'],
+  ['only song info updated', { updated: 10 }, '10 曲の情報を更新しました。'],
+  ['only plays sent', { playsSent: 3 }, '再生履歴を 3 件 PCへ送りました。'],
+  [
+    'songs received and removed',
+    { done: 2, total: 2, removed: 1 },
+    '2 曲を受け取りました。\n1 曲を削除しました。',
+  ],
+] as const)('done reports %s', (_, changes, message) => {
+  const view = {
+    status: 'done' as const,
+    done: 0,
+    total: 0,
+    failed: 0,
+    bytes: 0,
+    totalBytes: 0,
+    removed: 0,
+    updated: 0,
+    playsSent: 0,
+    ...changes,
+  };
+  const text = textOf(
+    SyncLine({
+      view,
+      onStart: () => {},
+      onRetry: () => {},
+      onCancel: () => {},
+      cancelling: false,
+      onPair: () => {},
+      onDone: () => {},
+    }),
+  );
+  expect(text).toBe(`同期しました${message}`);
 });
