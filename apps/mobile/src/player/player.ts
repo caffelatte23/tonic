@@ -503,7 +503,10 @@ export function createPlayer(
 
     stop() {
       stopCount++;
-      opened?.list.close();
+      if (opened) {
+        look(opened);
+        opened.list.close();
+      }
       opened = null;
       plays.drop();
       closeReplaced();

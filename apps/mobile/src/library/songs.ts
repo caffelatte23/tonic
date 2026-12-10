@@ -43,7 +43,7 @@ export const hasPendingDownloadDeletion = () =>
 async function openDb() {
   const db = drizzle(openDatabaseSync('library.db'));
   await migrate(db, migrations);
-  finishDownloadDeletion(db);
+  finishDownloadDeletion(db, { onLaunch: true });
   return db;
 }
 
@@ -107,12 +107,18 @@ function removeSongRows(db: LibraryDb, ids: readonly TrackId[] | 'all') {
   });
 }
 
-function finishDownloadDeletion(db: LibraryDb) {
+function finishDownloadDeletion(db: LibraryDb, { onLaunch = false } = {}) {
   if (!hasPendingDownloadDeletion()) return;
   // Commit the rows first so the file sweep can never leave a dangling song row.
   removeSongRows(db, 'all');
-  keepOnly([]);
-  keepCovers(new Set());
+  try {
+    keepOnly([]);
+    keepCovers(new Set());
+  } catch (error) {
+    if (!onLaunch) throw error;
+    console.warn('[library] download file cleanup incomplete', error);
+    return;
+  }
   Storage.removeItemSync(downloadDeletionKey);
 }
 

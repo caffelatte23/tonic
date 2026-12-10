@@ -67,6 +67,7 @@ import type {
 
 const secure = vi.hoisted(() => ({ value: '' }));
 const faults = vi.hoisted(() => ({
+  beforeFileDelete: undefined as (() => void) | undefined,
   afterFileDelete: undefined as ((path: string) => void) | undefined,
   beforeStorageRemove: undefined as (() => void) | undefined,
 }));
@@ -126,6 +127,7 @@ vi.mock('expo-file-system', async () => {
       return statSync(this.path).size;
     }
     delete() {
+      faults.beforeFileDelete?.();
       rmSync(this.path);
       faults.afterFileDelete?.(this.path);
     }
@@ -375,6 +377,47 @@ test.each(['none', 'stop', 'rows', 'song file', 'cover file', 'journal'])(
     }
   },
 );
+
+test('a failed file sweep on launch preserves plays and retries on the next launch', async () => {
+  const track = song(851, 'a', 1);
+  const songDir = join(String(Paths.document), 'songs');
+  const fileName = `${track.id}.${track.hash}.${track.format}`;
+  const play = {
+    id: 'during-pending-delete',
+    trackId: track.id,
+    kind: 'play',
+    at: 2,
+    pcId,
+  } satisfies StoredPlay;
+  try {
+    mkdirSync(songDir, { recursive: true });
+    writeFileSync(join(songDir, fileName), 'x');
+    await saveSong(track, pcId);
+    faults.beforeFileDelete = () => {
+      throw new Error('storage error');
+    };
+    await expect(deleteDownloads(() => {})).rejects.toThrow('storage error');
+
+    vi.resetModules();
+    const restarted = await import('@/library/songs');
+    await expect(restarted.savePlay(play)).resolves.toBeUndefined();
+    expect(await restarted.allPlays()).toEqual([play]);
+    expect(await restarted.allSongs()).toEqual([]);
+    expect(restarted.hasPendingDownloadDeletion()).toBe(true);
+    expect(readdirSync(songDir)).toEqual([fileName]);
+
+    faults.beforeFileDelete = undefined;
+    vi.resetModules();
+    const recovered = await import('@/library/songs');
+    expect(await recovered.allPlays()).toEqual([play]);
+    expect(recovered.hasPendingDownloadDeletion()).toBe(false);
+    expect(readdirSync(songDir)).toEqual([]);
+  } finally {
+    faults.beforeFileDelete = undefined;
+    await deleteDownloads(() => {});
+    await removePlays([play.id]);
+  }
+});
 
 test('unpairing keeps downloaded songs, covers, playlists and both play records', async () => {
   const cover = { id: fixtureCover('e'), color: '#123456' };
