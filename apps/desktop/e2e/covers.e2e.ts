@@ -14,6 +14,7 @@ import { expect, test } from 'vitest';
 
 import { makeFixtureLibrary } from '../scripts/make-fixture-library.ts';
 import { writeTags } from '../src/main/library/write.ts';
+import { importWelcomeFolder } from './welcome.ts';
 
 test('embedded covers are shared, and broken or missing pictures use album artwork', async () => {
   const work = mkdtempSync(join(tmpdir(), 'tonic-e2e-covers-'));
@@ -65,7 +66,8 @@ test('embedded covers are shared, and broken or missing pictures use album artwo
     }, music);
 
     const page = await app.firstWindow();
-    expect(await page.evaluate(() => window.tonic.addFolder())).toBeNull();
+    await importWelcomeFolder(page);
+    await page.getByText('4 曲', { exact: true }).waitFor();
     const { tracks } = await page.evaluate(() => window.tonic.library());
     const ordered = tracks.toSorted(
       (a, b) => (a.trackNo ?? 0) - (b.trackNo ?? 0),

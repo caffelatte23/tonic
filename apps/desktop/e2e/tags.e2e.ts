@@ -13,6 +13,7 @@ import {
   fixtureTrack,
   makeFixtureLibrary,
 } from '../scripts/make-fixture-library.ts';
+import { importWelcomeFolder } from './welcome.ts';
 
 const appDir = join(import.meta.dirname, '..');
 const executablePath = createRequire(import.meta.url)('electron') as string;
@@ -68,7 +69,7 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
     { music, pngNamedJpg, gifNamedJpg },
   );
   const page = await app.firstWindow();
-  await page.getByRole('button', { name: 'フォルダを追加' }).click();
+  await importWelcomeFolder(page);
   await expect.poll(() => page.locator('tbody tr').count()).toBe(13);
 
   const editor = page.getByRole('form', { name: 'タグを編集' });

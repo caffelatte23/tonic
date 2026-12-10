@@ -40,6 +40,7 @@ import {
   makeFixtureLibrary,
 } from '../scripts/make-fixture-library.ts';
 import { openLibrary } from '../src/main/library/library.ts';
+import { importWelcomeFolder } from './welcome.ts';
 
 // Thirty 2 s songs: Song 1-10 are Album 1, Song 11-20 Album 2, Song 21-30 Album 3.
 const appDir = join(import.meta.dirname, '..');
@@ -96,7 +97,7 @@ const status = (page: Page) => page.getByRole('main').locator('output');
 
 /** The folder button picks `music`; resolves once its 30 songs are in. */
 async function addMusic(page: Page) {
-  await page.getByRole('button', { name: 'フォルダを追加' }).click();
+  await importWelcomeFolder(page);
   // the song table draws only the rows in view, so count what main has
   await expect
     .poll(() =>

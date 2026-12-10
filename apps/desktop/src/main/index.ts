@@ -343,13 +343,31 @@ void app.whenReady().then(() => {
     },
   });
 
-  ipcMain.handle('library:add-folder', async () => {
+  async function pickFolder() {
     const picked = await dialog.showOpenDialog(win, {
       title: '音楽フォルダを選ぶ',
       properties: ['openDirectory'],
     });
     const [path] = picked.filePaths;
-    return picked.canceled || !path ? null : library.addRoot(path);
+    return picked.canceled ? null : (path ?? null);
+  }
+
+  const pickedFolders = new Set<string>();
+  ipcMain.handle('library:pick-folder', async () => {
+    const path = await pickFolder();
+    if (path) pickedFolders.add(path);
+    return path;
+  });
+  ipcMain.handle('library:add-folder', async (_event, pickedPath?: unknown) => {
+    if (pickedPath === undefined) {
+      const path = await pickFolder();
+      return path ? library.addRoot(path) : null;
+    }
+    if (typeof pickedPath !== 'string' || !pickedFolders.has(pickedPath))
+      throw new TypeError('Folder must be selected in the file dialog');
+    const error = await library.addRoot(pickedPath);
+    if (!error) pickedFolders.delete(pickedPath);
+    return error;
   });
 
   ipcMain.handle('library:remove-folder', (_event, path: unknown) => {

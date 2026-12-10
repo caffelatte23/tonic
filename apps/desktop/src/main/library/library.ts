@@ -521,6 +521,10 @@ export function openLibrary(
       let error: string | null = null;
       // queued with the scans, so a removeRoot called just before has already run
       await serialize(async () => {
+        if (!isDir(target)) {
+          error = `${target} を開けません。フォルダがあるか確かめてください。`;
+          return;
+        }
         const same = db
           .select()
           .from(roots)

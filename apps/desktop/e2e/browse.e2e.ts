@@ -18,6 +18,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 
 import { makeFixtureLibrary } from '../scripts/make-fixture-library.ts';
 import { walk } from '../src/main/library/scan.ts';
+import { importWelcomeFolder } from './welcome.ts';
 
 const appDir = join(import.meta.dirname, '..');
 const executablePath = createRequire(import.meta.url)('electron') as string;
@@ -45,9 +46,9 @@ beforeAll(async () => {
   await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0]!.setContentSize(1440, 900),
   );
-  await page.getByText('まだ曲がありません').waitFor();
+  await page.getByRole('heading', { name: 'Tonic へようこそ' }).waitFor();
   await screenshot('empty');
-  await page.getByRole('button', { name: 'フォルダを追加' }).click();
+  await importWelcomeFolder(page);
   await page
     .getByText(`${files.length} 曲`, { exact: true })
     .waitFor({ timeout: 300_000 });

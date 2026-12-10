@@ -20,6 +20,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
 
 import { makeFixtureLibrary } from '../scripts/make-fixture-library.ts';
 import { openLibrary } from '../src/main/library/library.ts';
+import { importWelcomeFolder } from './welcome.ts';
 
 // Twelve 2 s songs: Song 1-10 are album 1 (Jazz), Song 11-12 album 2 (Pop). A song counts as played after 1 s.
 const appDir = join(import.meta.dirname, '..');
@@ -314,7 +315,7 @@ test('in a 5,075-song library, a rule edit is painted in under 100 ms', async ()
 test('a smart playlist fills itself from plays, follows a rule change at once, and keeps its rule across a restart', async () => {
   const userData = join(work, 'profile');
   let page = await launch(userData);
-  await page.getByRole('button', { name: 'フォルダを追加' }).click();
+  await importWelcomeFolder(page);
   await expect.poll(() => page.locator('tbody tr').count()).toBe(12);
 
   await startNew(page, '自分の選曲');

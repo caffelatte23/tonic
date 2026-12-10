@@ -192,6 +192,11 @@ export const sizes = {
   syncDotPc: 6,
   importRailPc: 4,
   settingsPc: 788, // PC settings column
+  welcomePc: 600, // PC first-run column
+  welcomeTopPc: 100, // maximum top inset of first-run content
+  welcomeFlowPc: 600, // vertical space reserved below the top inset
+  welcomeFolderPc: 62, // selected first-run folder row
+  welcomeActionPc: 40, // PC first-run primary button
   audioOutputPc: 420, // PC settings output selector
   themePreviewPc: 64, // PC theme picture height
 } as const;
