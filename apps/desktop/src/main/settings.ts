@@ -16,6 +16,7 @@ const settings = v.object({
   theme: v.fallback(v.custom<ThemePreference>(isThemePreference), 'system'),
   volume: v.fallback(volume, 100),
   audioDevice: v.fallback(v.pipe(v.string(), v.nonEmpty()), 'auto'),
+  audioDeviceDescription: v.fallback(v.optional(v.string()), undefined),
 });
 export type Settings = v.InferOutput<typeof settings>;
 

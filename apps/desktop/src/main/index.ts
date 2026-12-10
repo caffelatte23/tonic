@@ -157,12 +157,13 @@ void app.whenReady().then(() => {
     audioDevice: preferences.audioDevice,
     onAudioOutput: (output) => {
       BrowserWindow.getAllWindows().forEach((w) =>
-        w.webContents.send('player:audio-output', output),
+        w.webContents.send('player:audio-output', {
+          ...output,
+          ...(output.selected === preferences.audioDevice && {
+            description: preferences.audioDeviceDescription,
+          }),
+        }),
       );
-      if (output.selected === preferences.audioDevice) return;
-      const updated = { ...preferences, audioDevice: output.selected };
-      saveSettings(settingsFile, updated);
-      preferences = updated;
     },
     onPlayEvent: (event) => library.record([event]),
     onQueue: (queue) =>
@@ -266,8 +267,29 @@ void app.whenReady().then(() => {
     preferences = updated;
     return player.setVolume(updated.volume);
   });
-  ipcMain.handle('player:audio-device', (_event, device: unknown) =>
-    player.setAudioDevice(parseOrThrow(v.string(), device)),
+  ipcMain.handle(
+    'player:audio-device',
+    (_event, device: unknown, description: unknown) => {
+      const audioDevice = parseOrThrow(
+        v.union([
+          v.literal('auto'),
+          v.pipe(v.string(), v.startsWith('wasapi/')),
+        ]),
+        device,
+      );
+      if (audioDevice === preferences.audioDevice) return;
+      const updated = {
+        ...preferences,
+        audioDevice,
+        audioDeviceDescription: parseOrThrow(
+          v.optional(v.string()),
+          description,
+        ),
+      };
+      saveSettings(settingsFile, updated);
+      preferences = updated;
+      return player.setAudioDevice(audioDevice);
+    },
   );
 
   ipcMain.handle(

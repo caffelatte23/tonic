@@ -175,9 +175,11 @@ export type PlayerView = {
   error: string | null;
 };
 
-/** Available Windows endpoints and the selection mpv is configured to use. */
+/** Available Windows endpoints, the saved choice and the output applied to mpv. */
 export type AudioOutputView = {
   selected: string;
+  active: string;
+  description?: string;
   devices: { name: string; description: string }[];
 };
 
@@ -250,7 +252,7 @@ export type Bridge = {
   setRepeat(repeat: Repeat): Promise<void>;
   setShuffle(on: boolean): Promise<void>;
   setVolume(value: number): Promise<void>;
-  setAudioDevice(device: string): Promise<void>;
+  setAudioDevice(device: string, description?: string): Promise<void>;
   onAudioOutput(listener: (output: AudioOutputView) => void): () => void;
   /** Calls `listener` with the latest view now (if any) and on every change; returns the unsubscribe. */
   onPlayer(listener: (view: PlayerView) => void): () => void;
