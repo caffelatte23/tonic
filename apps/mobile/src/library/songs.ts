@@ -3,7 +3,7 @@ import { drizzle } from 'drizzle-orm/expo-sqlite';
 import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
 import { openDatabaseSync } from 'expo-sqlite';
 
-import { playlists, plays, songs } from '@/library/schema';
+import { lastPlayed, playlists, plays, songs } from '@/library/schema';
 
 import migrations from '../../drizzle/migrations';
 
@@ -39,12 +39,19 @@ export async function allSongs(): Promise<StoredSong[]> {
 /** Adds the song, or replaces the version of it the phone had. Its file must be in place already. */
 export async function saveSong(track: SyncTrack, pcId: PcId) {
   const row = { ...track, pcId };
-  await (
-    await library()
-  )
-    .insert(songs)
-    .values(row)
-    .onConflictDoUpdate({ target: songs.id, set: row });
+  (await library()).transaction((tx) => {
+    const previous = tx
+      .select({ pcId: songs.pcId })
+      .from(songs)
+      .where(eq(songs.id, track.id))
+      .get();
+    if (previous?.pcId != null && previous.pcId !== pcId)
+      tx.delete(lastPlayed).where(eq(lastPlayed.trackId, track.id)).run();
+    tx.insert(songs)
+      .values(row)
+      .onConflictDoUpdate({ target: songs.id, set: row })
+      .run();
+  });
 }
 
 /** Updates rows whose audio is already in place, together. */
@@ -57,7 +64,10 @@ export async function saveMetadata(changed: readonly SyncTrack[]) {
 }
 
 export async function removeSongs(ids: readonly TrackId[]) {
-  await (await library()).delete(songs).where(inList(songs.id, ids));
+  (await library()).transaction((tx) => {
+    tx.delete(lastPlayed).where(inList(lastPlayed.trackId, ids)).run();
+    tx.delete(songs).where(inList(songs.id, ids)).run();
+  });
 }
 
 /** In the order they were made on the PC, which is the order of their ids. */
@@ -89,9 +99,28 @@ export async function savePlaylists(all: readonly SyncPlaylist[]) {
   });
 }
 
-/** Keeps a play or skip until a PC has confirmed it. */
+/** Queues an event for the PC and remembers the latest counted play of the local song. */
 export async function savePlay(play: StoredPlay) {
-  await (await library()).insert(plays).values(play);
+  (await library()).transaction((tx) => {
+    tx.insert(plays).values(play).run();
+    if (play.kind !== 'play') return;
+
+    const { trackId, at, pcId } = play;
+    const song = tx
+      .select({ pcId: songs.pcId })
+      .from(songs)
+      .where(eq(songs.id, trackId))
+      .get();
+    if (!song || song.pcId !== pcId) return;
+
+    tx.insert(lastPlayed)
+      .values({ trackId, at })
+      .onConflictDoUpdate({
+        target: lastPlayed.trackId,
+        set: { at: sql`max(${lastPlayed.at}, excluded.at)` },
+      })
+      .run();
+  });
 }
 
 /** Oldest first. */
