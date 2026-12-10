@@ -218,25 +218,23 @@ test('checking the watched folder shows the import banner and updates the last c
   const time = page.locator('time');
   await time.waitFor();
   const before = await time.textContent();
+  // The import from adding the folder must be over, so the progress seen below is the check's own.
+  await page
+    .getByText('新しい曲を取り込んでいます')
+    .waitFor({ state: 'detached' });
 
   // The screen shows minutes, so cross a minute boundary without waiting for the clock.
   await app!.evaluate(() => {
     const now = Date.now;
     Date.now = () => now() + 60_000;
   });
+  // Watch the progress the banner draws from: a one-song import can end before React paints it.
   await page.evaluate(() => {
-    const observer = new MutationObserver((changes) => {
-      const appeared = changes.some(({ addedNodes }) =>
-        [...addedNodes].some((node) =>
-          node.textContent?.includes('新しい曲を取り込んでいます'),
-        ),
-      );
-      if (appeared) {
-        document.body.dataset.importBannerSeen = 'true';
-        observer.disconnect();
-      }
+    const stop = window.tonic.onImportProgress((progress) => {
+      if (!progress) return;
+      document.body.dataset.importBannerSeen = 'true';
+      queueMicrotask(stop);
     });
-    observer.observe(document.body, { childList: true, subtree: true });
   });
   const copied = join(music, 'check now.flac');
   copyFileSync(spare, copied);
