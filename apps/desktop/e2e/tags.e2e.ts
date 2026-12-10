@@ -1,8 +1,9 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 
 import ffmpeg from 'ffmpeg-static';
 import { parseFile } from 'music-metadata';
@@ -24,6 +25,20 @@ const gifNamedJpg = join(work, 'animated.jpg');
 const screenshotDir = process.env.SCREENSHOT_DIR;
 const firstAlbum = Array.from({ length: 10 }, (_, i) => i);
 const longSong = 12;
+const run = promisify(execFile);
+const newTags = {
+  albumArtist: 'Fixture Ensemble',
+  year: 2024,
+  genre: 'Electronic',
+  discNo: 2,
+};
+
+const audioMd5 = (path: string) =>
+  execFileSync(
+    ffmpeg as unknown as string,
+    ['-v', 'error', '-i', path, '-map', '0:a', '-c', 'copy', '-f', 'md5', '-'],
+    { encoding: 'utf8' },
+  ).trim();
 
 let app: ElectronApplication | undefined;
 
@@ -45,7 +60,7 @@ afterAll(async () => {
 test('ten songs get a new album and cover at once, still play to the end, and a paused or ended song can be edited but a playing one is left alone', async () => {
   app = await _electron.launch({
     executablePath,
-    args: [appDir],
+    args: ['--force-device-scale-factor=1', appDir],
     env: {
       ...process.env,
       TONIC_USER_DATA: join(work, 'profile'),
@@ -78,6 +93,12 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
     for (const i of firstAlbum.slice(0, 3))
       await page.getByRole('checkbox', { name: `Song ${i + 1}を選択` }).click();
   };
+  const fillNewTags = async () => {
+    await editor.getByLabel('アルバムアーティスト').fill(newTags.albumArtist);
+    await editor.getByLabel('年', { exact: true }).fill(String(newTags.year));
+    await editor.getByLabel('ジャンル').fill(newTags.genre);
+    await editor.getByLabel('ディスク番号').fill(String(newTags.discNo));
+  };
   const resize = (width: number, height: number) =>
     app!.evaluate(
       ({ BrowserWindow }, size) =>
@@ -85,15 +106,65 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
       [width, height] as const,
     );
   await selectThree();
+  const batch = firstAlbum
+    .slice(0, 3)
+    .map((i) => join(music, fixtureTrack(i).relPath));
+  const hashes = batch.map(audioMd5);
+  await edit.click();
+  await editor.getByText(/^3 曲 ·/).waitFor();
+  await fillNewTags();
+  await editor.getByRole('button', { name: '保存' }).click();
+  await editor.waitFor({ state: 'hidden' });
+  for (const [i, path] of batch.entries()) {
+    const metadata = await parseFile(path);
+    expect(metadata.common).toMatchObject({
+      albumArtist: newTags.albumArtist,
+      year: newTags.year,
+      genres: [newTags.genre],
+      discNumber: newTags.discNo,
+      title: `Song ${i + 1}`,
+    });
+    const { stderr } = await run(ffmpeg as unknown as string, [
+      '-hide_banner',
+      '-i',
+      path,
+      '-map',
+      '0:a',
+      '-c',
+      'copy',
+      '-f',
+      'null',
+      '-',
+    ]);
+    expect(stderr).toMatch(/album_artist\s*:\s*Fixture Ensemble/i);
+    expect(stderr).toMatch(/date\s*:\s*2024/i);
+    expect(stderr).toMatch(/genre\s*:\s*Electronic/i);
+    expect(stderr).toMatch(/disc\s*:\s*2/i);
+  }
+  expect(batch.map(audioMd5)).toEqual(hashes);
+  const updated = await page.evaluate(async () =>
+    (await window.tonic.library()).tracks.filter(({ title }) =>
+      /^Song [1-3]$/.test(title),
+    ),
+  );
+  expect(updated).toHaveLength(3);
+  for (const row of updated) expect(row).toMatchObject(newTags);
+
   for (const album of ['Three selected songs', 'Album 1']) {
     await edit.click();
     await editor.getByText(/^3 曲 ·/).waitFor();
-    await editor.getByLabel('アルバム').fill(album);
+    await editor.getByLabel('アルバム', { exact: true }).fill(album);
+    await editor
+      .getByLabel('アルバムアーティスト')
+      .fill(fixtureTrack(0).tags?.album_artist ?? '');
     await editor.getByRole('button', { name: '保存' }).click();
     await editor.waitFor({ state: 'hidden' });
     for (const i of firstAlbum.slice(0, 3)) {
       const metadata = await parseFile(join(music, fixtureTrack(i).relPath));
       expect(metadata.common.album).toBe(album);
+      expect(metadata.common.genres).toEqual([newTags.genre]);
+      expect(metadata.common.year).toBe(newTags.year);
+      expect(metadata.common.discNumber).toBe(newTags.discNo);
     }
   }
 
@@ -104,9 +175,14 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   await expect(page.getByText('10 曲を選択中').count()).resolves.toBe(1);
 
   await page.getByRole('button', { name: 'タグを編集' }).click();
-  expect(await editor.getByLabel('アルバム').inputValue()).toBe('Album 1');
+  expect(
+    await editor.getByLabel('アルバム', { exact: true }).inputValue(),
+  ).toBe('Album 1');
   expect(await editor.getByLabel('タイトル').isDisabled()).toBe(true);
   expect(await editor.getByLabel('タイトル').getAttribute('placeholder')).toBe(
+    '複数の値',
+  );
+  expect(await editor.getByLabel('ジャンル').getAttribute('placeholder')).toBe(
     '複数の値',
   );
   await page.keyboard.press('Escape');
@@ -117,7 +193,7 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   for (let run = 1; run <= 5; run++) {
     album = `E2E Album ${run}`;
     await page.getByRole('button', { name: 'タグを編集' }).click();
-    await editor.getByLabel('アルバム').fill(album);
+    await editor.getByLabel('アルバム', { exact: true }).fill(album);
     if (run === 1) {
       await editor.getByRole('button', { name: '画像を選ぶ…' }).click();
       await editor
@@ -166,21 +242,25 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
     await resize(1440, 900);
     await selectThree();
     await edit.click();
+    await fillNewTags();
     const artwork = editor.locator('img[src^="tonic-cover:"]');
     await expect
       .poll(() => artwork.evaluate((img: HTMLImageElement) => img.naturalWidth))
       .toBeGreaterThan(0);
     const title = editor.getByLabel('タイトル');
-    const artist = editor.getByLabel('アーティスト');
+    const artist = editor.getByLabel('アーティスト', { exact: true });
     const cover = (await artwork.boundingBox())!;
     const leftInput = (await title.boundingBox())!;
-    const rightInput = (await artist.boundingBox())!;
-    expect(cover.width).toBe(240);
+    const leftColumn = (await artist.boundingBox())!;
+    const rightInput = (await editor
+      .getByLabel('アルバムアーティスト')
+      .boundingBox())!;
+    expect(cover.width).toBeCloseTo(240);
     expect(leftInput.x).toBeGreaterThan(cover.x + cover.width);
-    expect(rightInput.x).toBeGreaterThan(leftInput.x + leftInput.width);
+    expect(rightInput.x).toBeGreaterThan(leftColumn.x + leftColumn.width);
     if (screenshotDir)
       await page.screenshot({
-        path: join(screenshotDir, `d-08a-${name}-1440x900.png`),
+        path: join(screenshotDir, `d-08b-${name}-1440x900.png`),
         scale: 'css',
       });
     await resize(800, 640);
@@ -190,11 +270,13 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
     expect(stackedTitle.y).toBeGreaterThan(cover.y + cover.height);
     expect(stackedTitle.width).toBeGreaterThan(200);
     expect(stackedArtist.x + stackedArtist.width).toBeLessThan(800);
-    if (screenshotDir && name === 'dark')
+    if (screenshotDir && name === 'dark') {
+      await editor.getByLabel('ディスク番号').scrollIntoViewIfNeeded();
       await page.screenshot({
-        path: join(screenshotDir, 'd-08a-dark-800x640.png'),
+        path: join(screenshotDir, 'd-08b-dark-800x640.png'),
         scale: 'css',
       });
+    }
     await editor.getByRole('button', { name: 'キャンセル' }).click();
     await editor.waitFor({ state: 'hidden' });
     await expect
@@ -233,7 +315,7 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   const saveArtist = async (song: string, artist: string) => {
     await page.getByRole('cell', { name: song, exact: true }).click();
     await page.getByRole('button', { name: 'タグを編集' }).click();
-    await editor.getByLabel('アーティスト').fill(artist);
+    await editor.getByLabel('アーティスト', { exact: true }).fill(artist);
     await editor.getByRole('button', { name: '保存' }).click();
   };
 

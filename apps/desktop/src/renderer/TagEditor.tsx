@@ -13,7 +13,9 @@ import {
 import { css, cx } from '../../styled-system/css';
 import { button, input } from '../../styled-system/recipes';
 import {
+  maxDiscNo,
   maxTrackNo,
+  maxYear,
   type Cover,
   type TagEdit,
   type TrackRow,
@@ -22,30 +24,35 @@ import { Input } from '../ui/input.ts';
 import { Cover as TrackCover } from './Cover.tsx';
 import { ellipsis } from './libraryStyles.ts';
 
-type Text = 'title' | 'artist' | 'album' | 'trackNo';
-const fields: [Text, string][] = [
+const fields = [
   ['title', 'タイトル'],
   ['artist', 'アーティスト'],
+  ['albumArtist', 'アルバムアーティスト'],
   ['album', 'アルバム'],
-  ['trackNo', '曲番号'],
-];
-const oneSongOnly = new Set<Text>(['title', 'trackNo']);
+  ['year', '年', maxYear],
+  ['genre', 'ジャンル'],
+  ['discNo', 'ディスク番号', maxDiscNo],
+  ['trackNo', '曲番号', maxTrackNo],
+] as const;
+type Field = (typeof fields)[number][0];
+const oneSongOnly = new Set<Field>(['title', 'trackNo']);
 
-function shared(tracks: TrackRow[], field: Text): string | null {
+function shared(tracks: TrackRow[], field: Field): string | null {
   const values = new Set(tracks.map((track) => String(track[field] ?? '')));
   return values.size === 1 ? [...values][0]! : null;
 }
 
 function toEdit(
-  values: Record<Text, string>,
-  initial: Record<Text, string | null>,
+  values: Record<Field, string>,
+  initial: Record<Field, string | null>,
   cover: Cover | null | undefined,
 ): TagEdit {
   const edit: TagEdit = {};
   for (const [field] of fields) {
     const value = values[field];
     if (value === (initial[field] ?? '')) continue;
-    if (field === 'trackNo') edit.trackNo = value.trim() ? Number(value) : null;
+    if (field === 'trackNo' || field === 'discNo' || field === 'year')
+      edit[field] = value.trim() ? Number(value) : null;
     else edit[field] = value;
   }
   if (cover !== undefined) edit.cover = cover;
@@ -69,13 +76,13 @@ export function EditTags({
     () =>
       Object.fromEntries(
         fields.map(([field]) => [field, shared(tracks, field)]),
-      ) as Record<Text, string | null>,
+      ) as Record<Field, string | null>,
   );
   const [values, setValues] = useState(
     () =>
       Object.fromEntries(
         fields.map(([field]) => [field, initial[field] ?? '']),
-      ) as Record<Text, string>,
+      ) as Record<Field, string>,
   );
   const [cover, setCover] = useState<TagEdit['cover']>();
   const [saving, setSaving] = useState(false);
@@ -93,13 +100,22 @@ export function EditTags({
   }, []);
 
   const setValue = useCallback(
-    (field: Text, value: string) =>
+    (field: Field, value: string) =>
       setValues((prev) => ({ ...prev, [field]: value })),
     [],
   );
-  const badTrackNo =
-    !/^([1-9]\d*)?$/.test(values.trackNo.trim()) ||
-    Number(values.trackNo) > maxTrackNo;
+  const invalidFields = new Set(
+    fields
+      .filter(([field, , max]) => {
+        const value = values[field].trim();
+        return (
+          max !== undefined &&
+          values[field] !== (initial[field] ?? '') &&
+          (!/^([1-9]\d*)?$/.test(value) || Number(value) > max)
+        );
+      })
+      .map(([field]) => field),
+  );
   const edit = useMemo(
     () => toEdit(values, initial, cover),
     [values, initial, cover],
@@ -216,7 +232,7 @@ export function EditTags({
               gap: '6',
             })}
           >
-            {fields.map(([field, name]) => (
+            {fields.map(([field, name, max]) => (
               <TextField
                 key={field}
                 field={field}
@@ -224,7 +240,8 @@ export function EditTags({
                 value={values[field]}
                 mixed={initial[field] === null}
                 disabled={saving || (many && oneSongOnly.has(field))}
-                invalid={field === 'trackNo' && badTrackNo}
+                invalid={invalidFields.has(field)}
+                max={max}
                 onChange={setValue}
               />
             ))}
@@ -266,7 +283,11 @@ export function EditTags({
             </button>
             <button
               type='submit'
-              disabled={Object.keys(edit).length === 0 || badTrackNo || saving}
+              disabled={
+                Object.keys(edit).length === 0 ||
+                invalidFields.size > 0 ||
+                saving
+              }
               className={button({ kind: 'primary' })}
             >
               {saving ? '保存中…' : '保存'}
@@ -285,15 +306,17 @@ function TextField({
   mixed,
   disabled,
   invalid,
+  max,
   onChange,
 }: {
-  field: Text;
+  field: Field;
   name: string;
   value: string;
   mixed: boolean;
   disabled: boolean;
   invalid: boolean;
-  onChange: (field: Text, value: string) => void;
+  max: number | undefined;
+  onChange: (field: Field, value: string) => void;
 }) {
   const id = useId();
   const change = useCallback(
@@ -301,7 +324,12 @@ function TextField({
     [field, onChange],
   );
   return (
-    <div className={stack}>
+    <div
+      className={cx(
+        stack,
+        field === 'title' && css({ gridColumn: '[1 / -1]' }),
+      )}
+    >
       <label htmlFor={id} className={label}>
         {name}
       </label>
@@ -311,7 +339,7 @@ function TextField({
         onValueChange={change}
         disabled={disabled}
         placeholder={mixed ? '複数の値' : undefined}
-        inputMode={field === 'trackNo' ? 'numeric' : undefined}
+        inputMode={max === undefined ? undefined : 'numeric'}
         aria-invalid={invalid}
         className={cx(
           input(),
@@ -320,7 +348,7 @@ function TextField({
       />
       {invalid && (
         <p className={css({ color: 'danger', textStyle: 'caption' })}>
-          1〜{maxTrackNo} の数字を入れてください
+          1〜{max} の数字を入れてください
         </p>
       )}
     </div>

@@ -29,9 +29,12 @@ const isFront = (type: string | undefined) =>
   type === undefined || type === 'Cover (front)';
 
 function expected(before: IAudioMetadata, edit: TagEdit, name: string) {
-  const { cover, trackNo, ...text } = edit;
+  const { cover, trackNo, discNo, year, genre, ...text } = edit;
   const common = { ...before.common, ...text };
   if (trackNo !== undefined) common.trackNumber = trackNo ?? undefined;
+  if (discNo !== undefined) common.discNumber = discNo ?? undefined;
+  if (year !== undefined) common.year = year ?? undefined;
+  if (genre !== undefined) common.genres = genre ? [genre] : [];
   if (cover !== undefined) {
     const others = (common.picture ?? []).filter((p) => !isFront(p.type));
     common.picture = cover
@@ -51,13 +54,27 @@ async function tag(copy: string, format: AudioFormat | null, edit: TagEdit) {
   const file = File.createFromPath(copy, `taglib/${format}`);
   try {
     // taglib adds ID3v1 and ID3v2 to every MP3 that lacks them; one with no tag at all gets ID3v2 alone
-    if (format === 'mp3')
-      file.removeTags(file.tagTypes & ~(file.tagTypesOnDisk || TagTypes.Id3v2));
+    if (format === 'mp3') {
+      const onDisk = file.tagTypesOnDisk;
+      let keep = onDisk || TagTypes.Id3v2;
+      // ID3v1 lacks album artist and disc number, and only stores predefined genres.
+      if (
+        onDisk === TagTypes.Id3v1 &&
+        (edit.albumArtist || edit.discNo || edit.genre)
+      )
+        keep |= TagTypes.Id3v2;
+      file.removeTags(file.tagTypes & ~keep);
+    }
     const { tag } = file;
     if (edit.title !== undefined) tag.title = edit.title;
     if (edit.artist !== undefined)
       tag.performers = edit.artist ? [edit.artist] : [];
     if (edit.album !== undefined) tag.album = edit.album;
+    if (edit.albumArtist !== undefined)
+      tag.albumArtists = edit.albumArtist ? [edit.albumArtist] : [];
+    if (edit.genre !== undefined) tag.genres = edit.genre ? [edit.genre] : [];
+    if (edit.year !== undefined) tag.year = edit.year ?? 0;
+    if (edit.discNo !== undefined) tag.disc = edit.discNo ?? 0;
     if (edit.trackNo !== undefined) {
       tag.track = edit.trackNo ?? 0;
       // ID3 and MP4 cannot hold a total without a number: with it, they write track 0

@@ -74,8 +74,10 @@ export const maxPlaylistName = 100;
 
 export type Cover = { mime: 'image/jpeg' | 'image/png'; data: Uint8Array };
 
-/** The highest track number a tag edit takes: music-metadata reads only the low byte of an M4A one. */
+/** music-metadata reads only the low byte of M4A track and disc numbers. */
 export const maxTrackNo = 255;
+export const maxDiscNo = 255;
+export const maxYear = 9999;
 
 const starts = (data: Uint8Array, magic: number[]) =>
   magic.every((byte, i) => data[i] === byte);
@@ -91,6 +93,16 @@ export function coverOf(data: Uint8Array): Cover {
 const invalid = (what: string) => `library:edit-tags: ${what}`;
 const text = (key: string) =>
   v.pipe(v.string(invalid(`${key} is not text`)), v.trim());
+const number = (key: string, label: string, max: number) =>
+  v.nullable(
+    v.pipe(
+      v.message(
+        v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
+        invalid(`${key} is not a positive integer`),
+      ),
+      v.maxValue(max, `${label}は 1〜${max} にしてください`),
+    ),
+  );
 
 /** Only the fields the user changed: an absent field keeps each song's own value. `''` and null clear. */
 export const tagEdit = v.pipe(
@@ -99,17 +111,11 @@ export const tagEdit = v.pipe(
       title: v.exactOptional(text('title')),
       artist: v.exactOptional(text('artist')),
       album: v.exactOptional(text('album')),
-      trackNo: v.exactOptional(
-        v.nullable(
-          v.pipe(
-            v.message(
-              v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
-              invalid('trackNo is not a positive integer'),
-            ),
-            v.maxValue(maxTrackNo, `曲番号は 1〜${maxTrackNo} にしてください`),
-          ),
-        ),
-      ),
+      albumArtist: v.exactOptional(text('albumArtist')),
+      genre: v.exactOptional(text('genre')),
+      trackNo: v.exactOptional(number('trackNo', '曲番号', maxTrackNo)),
+      discNo: v.exactOptional(number('discNo', 'ディスク番号', maxDiscNo)),
+      year: v.exactOptional(number('year', '年', maxYear)),
       cover: v.exactOptional(
         v.nullable(
           v.pipe(
