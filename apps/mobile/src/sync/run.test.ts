@@ -81,6 +81,7 @@ function phone(
       removed,
       confirmed,
       controller,
+      plays = [],
     }: {
       stopAt?: number;
       how?: 'die' | 'cut' | 'cancel';
@@ -89,6 +90,7 @@ function phone(
       removed?: SyncRemoval[];
       confirmed?: Parameters<typeof runSync>[2];
       controller?: AbortController;
+      plays?: Awaited<ReturnType<SyncPorts['allPlays']>>;
     } = {},
   ) {
     let moment = 0;
@@ -206,7 +208,7 @@ function phone(
           }
         }),
       savePlaylists: async () => {},
-      allPlays: async () => [],
+      allPlays: async () => plays,
       sendPlays: async () => {},
       removePlays: async () => {},
     };
@@ -357,6 +359,56 @@ test.each([
   },
 );
 
+test('a sync that needs more room leaves song info for the successful retry', async () => {
+  const saved = song(1, 'saved');
+  const edited = { ...saved, artist: 'Edited artist' };
+  const wanted = [edited, song(2, 'missing')];
+  const xperia = phone([saved]);
+
+  expect(
+    (await xperia.sync(wanted, { diskBytes: saved.size })).result,
+  ).toMatchObject({
+    status: 'no-room',
+  });
+  expect(xperia.preview({ tracks: wanted }).metadata).toEqual([edited]);
+  expect((await xperia.sync(wanted)).result).toMatchObject({
+    status: 'done',
+    updated: 1,
+  });
+  expect(xperia.rows.get(edited.id)).toEqual(edited);
+});
+
+test('done counts plays sent before the phone asked to confirm the new preview', async () => {
+  const saved = song(1, 'saved');
+  const edited = { ...saved, artist: 'Edited artist' };
+  const xperia = phone([saved]);
+  const { result } = await xperia.sync([edited], {
+    confirmed: {
+      pcId: pairing.pcId,
+      plan: xperia.preview({ tracks: [saved] }),
+    },
+    plays: [
+      {
+        id: crypto.randomUUID(),
+        trackId: saved.id,
+        kind: 'play',
+        at: 1,
+        pcId: pairing.pcId,
+      },
+    ],
+  });
+  if (typeof result === 'string' || result.status !== 'changed')
+    throw new Error('expected a new preview');
+
+  expect(
+    (await xperia.sync([edited], { confirmed: result })).result,
+  ).toMatchObject({
+    status: 'done',
+    updated: 1,
+    playsSent: 1,
+  });
+});
+
 test('prepares a 5,064-song PC snapshot', async () => {
   const tracks = Array.from({ length: 5064 }, (_, index) =>
     song(index + 1, `Song ${index + 1}`),
@@ -429,6 +481,7 @@ test('brings the new and changed songs only, and drops the old version', async (
     totalBytes: bytes,
     removed: 0,
     updated: 0,
+    playsSent: 0,
   });
   expect(contents(xperia)).toEqual(after);
   expect(states[0]).toEqual({ status: 'looking' });

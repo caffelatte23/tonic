@@ -69,10 +69,15 @@ type Counts = {
 };
 
 export type SyncPlan = ReturnType<typeof planSync>;
-export type PreparedSync = { pcId: PcId; plan: SyncPlan };
+export type PreparedSync = { pcId: PcId; plan: SyncPlan; playsSent?: number };
 
 export type SyncResult =
-  | ({ status: 'done'; removed: number; updated: number } & Counts)
+  | ({
+      status: 'done';
+      removed: number;
+      updated: number;
+      playsSent: number;
+    } & Counts)
   | ({ status: 'stopped'; cancelled?: true } & Counts)
   | ({ status: 'changed' } & PreparedSync)
   | { status: 'no-pc' }
@@ -163,7 +168,8 @@ export async function runSync(
     if (!pc) return { status: 'no-pc' };
 
     // before the snapshot, because a smart playlist may go by them
-    await reportPlays(ports, pc);
+    const playsSent =
+      (confirmed?.playsSent ?? 0) + (await reportPlays(ports, pc));
     checkCancelled();
     const stored = await ports.allSongs();
     checkCancelled();
@@ -177,7 +183,7 @@ export async function runSync(
       confirmed &&
       (confirmed.pcId !== pc.pcId || !samePreview(confirmed.plan, plan))
     )
-      return { status: 'changed', pcId: pc.pcId, plan };
+      return { status: 'changed', pcId: pc.pcId, plan, playsSent };
 
     const { transfer: songs, metadata: changed, remove } = plan;
     if (playlists) {
@@ -192,7 +198,6 @@ export async function runSync(
         `[sync] ${playlists.length} playlists, ${count} songs saved ${Math.round(performance.now() - started)} ms`,
       );
     }
-    if (changed.length) await ports.saveMetadata(changed);
     console.log(
       `[sync] snapshot ${wanted.length} songs, ${changed.length} metadata updates, ${songs.length} audio downloads in ${Math.round(performance.now() - snapshotStarted)} ms`,
     );
@@ -259,13 +264,14 @@ export async function runSync(
       return stop();
     }
 
-    const current =
-      songs.length || changed.length ? await ports.allSongs() : stored;
-    // The last cancellation check must precede removal of songs and files.
+    // Save metadata with the final changes so a stopped run leaves it for the retry.
     checkCancelled();
     const removedEarly = committing;
     committing = true;
     onProgress({ status: 'finishing', ...counts });
+    if (changed.length) await ports.saveMetadata(changed);
+    const current =
+      songs.length || changed.length ? await ports.allSongs() : stored;
     // Drop rows first so a crash can only leave unreferenced files.
     if (!removedEarly && ids.size) await ports.removeSongs([...ids]);
     const kept = current.filter(({ id }) => !ids.has(id));
@@ -280,6 +286,7 @@ export async function runSync(
       ...counts,
       removed: remove.length,
       updated: changed.length,
+      playsSent,
     };
   } catch (error) {
     if (committing || !signal?.aborted) throw error;
@@ -379,6 +386,7 @@ const isFrom = ({ pcId: id, legacyPcId = id }: Pairing, pcId: PcId | null) =>
  */
 async function reportPlays(ports: SyncPorts, pc: Pairing) {
   const started = performance.now();
+  let sent = 0;
   try {
     const plays = (await ports.allPlays()).filter(({ pcId }) =>
       isFrom(pc, pcId),
@@ -393,16 +401,17 @@ async function reportPlays(ports: SyncPorts, pc: Pairing) {
       }));
       // oxlint-disable-next-line react-doctor/async-await-in-loop -- oldest first, each forgotten once it arrived
       await ports.sendPlays(pc, { events });
+      sent += events.length;
       await ports.removePlays(batch.map(({ id }) => id));
     }
-    if (plays.length)
-      // shows in logcat (ReactNativeJS), release builds included
-      console.log(
-        `[sync] ${plays.length} plays sent ${Math.round(performance.now() - started)} ms`,
-      );
   } catch (error) {
-    console.warn('[sync] plays not sent', error);
+    console.warn('[sync] play reporting incomplete', error);
   }
+  if (sent)
+    console.log(
+      `[sync] ${sent} plays sent ${Math.round(performance.now() - started)} ms`,
+    );
+  return sent;
 }
 
 /** Computes a preview without writes. A run computes it again from a fresh PC snapshot. */
