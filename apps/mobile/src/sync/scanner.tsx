@@ -1,7 +1,8 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { useEffect } from 'react';
-import { Text, View } from 'react-native';
+import { useEffect, useRef } from 'react';
+import { AppState, Linking, Text, View } from 'react-native';
 
+import { Button } from '@/components/button';
 import { useAppTheme } from '@/theme/app-theme';
 
 import type { ViewStyle } from 'react-native';
@@ -23,13 +24,25 @@ const corners = (w: number): Record<string, ViewStyle> => ({
 export function Scanner({ onScanned }: { onScanned: (data: string) => void }) {
   const { theme } = useAppTheme();
   const { colors, sizes } = theme;
-  const [permission, requestPermission] = useCameraPermissions();
+  const [permission, requestPermission, getPermission] = useCameraPermissions();
 
+  // asks by itself once; after that, only the button asks, so a refusal does not bring the dialog straight back
+  const asked = useRef(false);
   useEffect(() => {
     if (permission && !permission.granted && permission.canAskAgain) {
+      if (asked.current) return;
+      asked.current = true;
       void requestPermission();
     }
   }, [permission, requestPermission]);
+
+  // the hook reads the permission once; read it again on coming back from the settings
+  useEffect(() => {
+    const back = AppState.addEventListener('change', (now) => {
+      if (now === 'active') void getPermission();
+    });
+    return () => back.remove();
+  }, [getPermission]);
 
   return (
     <View
@@ -53,19 +66,35 @@ export function Scanner({ onScanned }: { onScanned: (data: string) => void }) {
         />
       )}
       {permission?.granted === false ? (
-        <Text
-          style={[
-            theme.text.body,
-            {
-              color: colors.textSub,
-              textAlign: 'center',
-              padding: theme.space[6],
-            },
-          ]}
+        <View
+          style={{
+            alignItems: 'center',
+            gap: theme.space[4],
+            padding: theme.space[6],
+          }}
         >
-          QRコードを読むにはカメラの許可が必要です。設定から Tonic
-          にカメラを許可してください。
-        </Text>
+          <Text
+            style={[
+              theme.text.body,
+              { color: colors.textSub, textAlign: 'center' },
+            ]}
+          >
+            {permission.canAskAgain
+              ? 'QRコードを読むにはカメラの許可が必要です。'
+              : 'QRコードを読むにはカメラの許可が必要です。設定から Tonic にカメラを許可してください。'}
+          </Text>
+          {permission.canAskAgain ? (
+            <Button
+              label='カメラを許可する'
+              onPress={() => void requestPermission()}
+            />
+          ) : (
+            <Button
+              label='設定を開く'
+              onPress={() => void Linking.openSettings()}
+            />
+          )}
+        </View>
       ) : (
         <View style={{ width: sizes.scanFrame, aspectRatio: 1 }}>
           {Object.entries(corners(sizes.scanStroke)).map(([name, corner]) => (

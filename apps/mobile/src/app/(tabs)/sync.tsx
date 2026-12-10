@@ -5,29 +5,14 @@ import { Text, View } from 'react-native';
 import { Screen } from '@/components/screen';
 import { useLibrary } from '@/library/use-library';
 import { PlayerBar } from '@/player/player-bar';
+import { syncCaption } from '@/sync/sync-caption';
 import { SyncLine } from '@/sync/sync-line';
 import { useAppTheme } from '@/theme/app-theme';
-
-import type { SyncView } from '@/sync/use-sync';
-
-const stateLabels: Partial<Record<SyncView['status'], string>> = {
-  unpaired: '未接続',
-  ready: 'PCに接続済み',
-  running: '同期中',
-  finishing: '同期中',
-  done: '同期済み',
-  'no-pc': 'PCが見つかりません',
-  stopped: '中断',
-  'no-room': '中断',
-  'no-permission': '中断',
-  failed: '中断',
-};
 
 export default function SyncScreen() {
   const { view, check, cancel, cancelling } = useLibrary().sync;
   const { theme } = useAppTheme();
-  const caption =
-    view.status === 'done' && view.failed ? '中断' : stateLabels[view.status];
+  const caption = syncCaption(view);
   useFocusEffect(
     useCallback(() => {
       void check();
