@@ -14,6 +14,7 @@ import {
   fixtureTrack,
   makeFixtureLibrary,
 } from '../scripts/make-fixture-library.ts';
+import { expectViewportSize } from './viewport.ts';
 import { importWelcomeFolder } from './welcome.ts';
 
 const appDir = join(import.meta.dirname, '..');
@@ -346,7 +347,7 @@ test('batch tag edits renumber in chip order, preserve audio, and respect playba
         scale: 'css',
       });
     await resize(800, 640);
-    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(800);
+    await expectViewportSize(page, 800, 640);
     const stackedTitle = (await title.boundingBox())!;
     const stackedArtist = (await artist.boundingBox())!;
     expect(stackedTitle.y).toBeGreaterThan(cover.y + cover.height);

@@ -11,6 +11,7 @@ import {
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
 
 import { makeFixtureLibrary } from '../scripts/make-fixture-library.ts';
+import { expectViewportSize } from './viewport.ts';
 import { importWelcomeFolder } from './welcome.ts';
 
 const appDir = join(import.meta.dirname, '..');
@@ -91,9 +92,7 @@ test.each(screenshotDir ? variants : [variants[2]])(
       },
       [width, height] as const,
     );
-    await expect
-      .poll(() => page.evaluate(() => [innerWidth, innerHeight]))
-      .toEqual([width, height]);
+    await expectViewportSize(page, width, height);
     const prefix = `${theme}-${width}x${height}`;
     const welcome = page.getByRole('heading', { name: 'Tonic へようこそ' });
     const start = page.getByRole('button', { name: '取り込みを始める' });

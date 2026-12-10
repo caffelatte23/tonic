@@ -15,6 +15,7 @@ import { expect, test } from 'vitest';
 
 import { makeFixtureLibrary } from '../scripts/make-fixture-library.ts';
 import { writeTags } from '../src/main/library/write.ts';
+import { expectViewportSize } from './viewport.ts';
 import { importWelcomeFolder } from './welcome.ts';
 
 test('embedded covers are shared, and dropping a replacement updates the library and phone', async () => {
@@ -186,9 +187,7 @@ test('embedded covers are shared, and dropping a replacement updates the library
     await beginDrag([replacement]);
     await hint.waitFor();
     const screenshotDir = process.env.SCREENSHOT_DIR;
-    await expect
-      .poll(() => page.evaluate(() => [innerWidth, innerHeight]))
-      .toEqual([1440, 900]);
+    await expectViewportSize(page, 1440, 900);
     if (screenshotDir)
       await page.screenshot({
         path: join(screenshotDir, 'd-08c-drag-over-1440x900.png'),

@@ -21,6 +21,7 @@ import {
 import { afterAll, afterEach, beforeAll, expect, test } from 'vitest';
 
 import { makeFixtureLibrary } from '../scripts/make-fixture-library.ts';
+import { expectViewportSize } from './viewport.ts';
 import { importWelcomeFolder } from './welcome.ts';
 
 const appDir = join(import.meta.dirname, '..');
@@ -260,9 +261,7 @@ test('checking the watched folder shows the import banner and updates the last c
         BrowserWindow.getAllWindows()[0]!.setContentSize(w, h),
       [width, height] as const,
     );
-    await expect
-      .poll(() => page.evaluate(() => [innerWidth, innerHeight]))
-      .toEqual([width, height]);
+    await expectViewportSize(page, width, height);
     expect(
       await check.evaluate((el) => el.getBoundingClientRect().right),
     ).toBeLessThanOrEqual(width);
