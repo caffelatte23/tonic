@@ -33,6 +33,8 @@ Tonic は、Windows の PC を母艦にして、Android のスマホへ家の LA
 
 テーマは、端末の設定に合わせる・ダーク・白黒から選べます。
 
+これまでの変更は [CHANGELOG.md](CHANGELOG.md) にあります。
+
 ## 自分の環境で動かす
 
 ### 必要なもの
