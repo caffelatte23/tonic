@@ -48,6 +48,8 @@ test('the preview reports files to receive and song info to update', () => {
     },
     onStart: () => {},
     onRetry: () => {},
+    onCancel: () => {},
+    cancelling: false,
     onSettings: () => {},
     onDone: () => {},
   });

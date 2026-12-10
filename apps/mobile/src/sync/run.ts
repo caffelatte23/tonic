@@ -28,6 +28,7 @@ export type SyncPorts = {
     pc: Pairing,
     track: SyncTrack,
     onBytes: (bytes: number) => void,
+    signal?: AbortSignal,
   ): Promise<void>;
   hashPart(track: SyncTrack): Promise<string>;
   /** Renames the part file to the finished one. */
@@ -67,13 +68,14 @@ export type PreparedSync = { pcId: PcId; plan: SyncPlan };
 
 export type SyncResult =
   | ({ status: 'done'; removed: number; updated: number } & Counts)
-  | ({ status: 'stopped' } & Counts)
+  | ({ status: 'stopped'; cancelled?: true } & Counts)
   | ({ status: 'changed' } & PreparedSync)
   | { status: 'no-pc' }
   | { status: 'no-room'; needBytes: number; freeBytes: number };
 export type SyncState =
   | { status: 'looking' }
-  | ({ status: 'running'; title?: string } & Counts);
+  | ({ status: 'running'; title?: string } & Counts)
+  | ({ status: 'finishing' } & Counts);
 
 const playsPerRequest = 500;
 
@@ -100,62 +102,24 @@ export async function runSync(
   ports: SyncPorts,
   onProgress: (state: SyncState) => void,
   confirmed?: PreparedSync,
+  signal?: AbortSignal,
 ): Promise<SyncResult> {
-  onProgress({ status: 'looking' });
-  let pc = await ports.findPc();
-  if (!pc) return { status: 'no-pc' };
-
-  // before the snapshot, because a smart playlist may go by them
-  await reportPlays(ports, pc);
-  const stored = await ports.allSongs();
-  const snapshotStarted = performance.now();
-  // oxlint-disable-next-line react-doctor/server-sequential-independent-await -- read the selection after the local DB is ready
-  const snapshot = await ports.syncSnapshot(pc);
-  const { tracks: wanted, removed = [], playlists } = snapshot;
-  const plan = planSync(pc, stored, snapshot, ports.hasFile);
-  if (
-    confirmed &&
-    (confirmed.pcId !== pc.pcId || !samePreview(confirmed.plan, plan))
-  )
-    return { status: 'changed', pcId: pc.pcId, plan };
-
-  const { transfer: songs, metadata: changed, remove } = plan;
-  let held = stored;
-  if (removed.length) {
-    const ids = new Set(remove.map(({ song }) => song.id));
-    // Drop rows first so a crash can only leave unreferenced files.
-    if (ids.size) await ports.removeSongs([...ids]);
-    held = stored.filter(({ id }) => !ids.has(id));
-    ports.keepOnly([...held, ...wanted]);
-  }
-  if (playlists) {
-    const started = performance.now();
-    await ports.savePlaylists(playlists);
-    const count = playlists.reduce(
-      (sum, { trackIds }) => sum + trackIds.length,
-      0,
-    );
-    // shows in logcat (ReactNativeJS), release builds included
-    console.log(
-      `[sync] ${playlists.length} playlists, ${count} songs saved ${Math.round(performance.now() - started)} ms`,
-    );
-  }
-  if (changed.length) await ports.saveMetadata(changed);
-  console.log(
-    `[sync] snapshot ${wanted.length} songs, ${changed.length} metadata updates, ${songs.length} audio downloads in ${Math.round(performance.now() - snapshotStarted)} ms`,
-  );
-  const needBytes = sizeOf(songs.filter((track) => !ports.hasFile(track)));
+  let pc: Pairing | null = null;
+  let run: string | undefined;
+  let committing = false;
+  const checkCancelled = () => {
+    if (signal?.aborted) throw new Error('sync cancelled');
+  };
   const counts: Counts = {
     done: 0,
-    total: songs.length,
+    total: 0,
     failed: 0,
     bytes: 0,
-    totalBytes: needBytes,
+    totalBytes: 0,
   };
 
-  const run = ports.newRun();
   const report = async (state: SyncProgress['state']) => {
-    if (!pc) return;
+    if (!pc || run === undefined) return;
     const { done, total, failed, bytes } = counts;
     try {
       await ports.report(pc, { run, state, done, total, failed, bytes });
@@ -163,6 +127,7 @@ export async function runSync(
   };
   let reportedAt = -Infinity;
   const progress = (title?: string) => {
+    if (signal?.aborted) return;
     onProgress({ status: 'running', title, ...counts });
     if (Date.now() - reportedAt < 1000) return;
     reportedAt = Date.now();
@@ -172,52 +137,130 @@ export async function runSync(
     await report(state);
     if (pc) await ports.reportStorage(pc);
   };
-
-  const freeBytes = ports.freeBytes();
-  if (needBytes > freeBytes) {
+  const stop = async (): Promise<SyncResult> => {
     await end('stopped');
-    return { status: 'no-room', needBytes, freeBytes };
-  }
-
-  progress();
-  for (const track of songs) {
-    const before = counts.bytes;
-    progress(track.title);
-    try {
-      // oxlint-disable-next-line react-doctor/async-await-in-loop -- one song at a time
-      await bring(ports, pc, track, (bytes) => {
-        counts.bytes = before + bytes;
-        progress(track.title);
-      });
-      counts.done++;
-    } catch (error) {
-      console.warn(`[sync] song ${track.id} failed`, error);
-      pc = await ports.findPc();
-      if (!pc) return { status: 'stopped', ...counts };
-      counts.failed++;
-    }
-    progress();
-  }
-
-  const current =
-    songs.length || changed.length ? await ports.allSongs() : held;
-  if (songs.length || !removed.length) ports.keepOnly(current);
-  const coversFinished = await syncCovers(
-    ports,
-    pc,
-    wanted,
-    current,
-    counts.failed === 0,
-  );
-  if (!coversFinished && !(await ports.findPc()))
-    return { status: 'stopped', ...counts };
-  await end('done');
-  return {
-    status: 'done',
-    ...counts,
-    removed: remove.length,
-    updated: changed.length,
+    return signal?.aborted
+      ? { status: 'stopped', cancelled: true, ...counts }
+      : { status: 'stopped', ...counts };
   };
+
+  try {
+    onProgress({ status: 'looking' });
+    checkCancelled();
+    pc = await ports.findPc();
+    checkCancelled();
+    if (!pc) return { status: 'no-pc' };
+
+    // before the snapshot, because a smart playlist may go by them
+    await reportPlays(ports, pc);
+    checkCancelled();
+    const stored = await ports.allSongs();
+    checkCancelled();
+    const snapshotStarted = performance.now();
+    // oxlint-disable-next-line react-doctor/server-sequential-independent-await -- read the selection after the local DB is ready
+    const snapshot = await ports.syncSnapshot(pc);
+    checkCancelled();
+    const { tracks: wanted, playlists } = snapshot;
+    const plan = planSync(pc, stored, snapshot, ports.hasFile);
+    if (
+      confirmed &&
+      (confirmed.pcId !== pc.pcId || !samePreview(confirmed.plan, plan))
+    )
+      return { status: 'changed', pcId: pc.pcId, plan };
+
+    const { transfer: songs, metadata: changed, remove } = plan;
+    if (playlists) {
+      const started = performance.now();
+      await ports.savePlaylists(playlists);
+      checkCancelled();
+      const count = playlists.reduce(
+        (sum, { trackIds }) => sum + trackIds.length,
+        0,
+      );
+      console.log(
+        `[sync] ${playlists.length} playlists, ${count} songs saved ${Math.round(performance.now() - started)} ms`,
+      );
+    }
+    if (changed.length) await ports.saveMetadata(changed);
+    console.log(
+      `[sync] snapshot ${wanted.length} songs, ${changed.length} metadata updates, ${songs.length} audio downloads in ${Math.round(performance.now() - snapshotStarted)} ms`,
+    );
+    const needBytes = sizeOf(songs.filter((track) => !ports.hasFile(track)));
+    counts.total = songs.length;
+    counts.totalBytes = needBytes;
+    run = ports.newRun();
+    const freeBytes = ports.freeBytes();
+    checkCancelled();
+    if (needBytes > freeBytes) {
+      await end('stopped');
+      checkCancelled();
+      return { status: 'no-room', needBytes, freeBytes };
+    }
+
+    progress();
+    for (const track of songs) {
+      const before = counts.bytes;
+      progress(track.title);
+      try {
+        checkCancelled();
+        // oxlint-disable-next-line react-doctor/async-await-in-loop -- one song at a time
+        await bring(
+          ports,
+          pc,
+          track,
+          (bytes) => {
+            counts.bytes = before + bytes;
+            progress(track.title);
+          },
+          checkCancelled,
+          signal,
+        );
+        counts.done++;
+      } catch (error) {
+        checkCancelled();
+        console.warn(`[sync] song ${track.id} failed`, error);
+        pc = await ports.findPc();
+        if (!pc) return stop();
+        counts.failed++;
+      }
+      checkCancelled();
+      progress();
+    }
+
+    checkCancelled();
+    const coversComplete = await syncCovers(ports, pc, wanted, checkCancelled);
+    checkCancelled();
+    if (coversComplete === undefined && !(await ports.findPc())) {
+      pc = null;
+      return stop();
+    }
+
+    const current =
+      songs.length || changed.length ? await ports.allSongs() : stored;
+    // The last cancellation check must precede removal of songs and files.
+    checkCancelled();
+    committing = true;
+    onProgress({ status: 'finishing', ...counts });
+    const ids = new Set(remove.map(({ song }) => song.id));
+    // Drop rows first so a crash can only leave unreferenced files.
+    if (ids.size) await ports.removeSongs([...ids]);
+    const kept = current.filter(({ id }) => !ids.has(id));
+    ports.keepOnly(kept);
+    if (counts.failed === 0 && coversComplete)
+      ports.keepCovers(
+        new Set(kept.flatMap(({ cover }) => (cover ? [cover.id] : []))),
+      );
+    await end('done');
+    return {
+      status: 'done',
+      ...counts,
+      removed: remove.length,
+      updated: changed.length,
+    };
+  } catch (error) {
+    if (committing || !signal?.aborted) throw error;
+    return stop();
+  }
 }
 
 function samePreview(before: SyncPlan, after: SyncPlan) {
@@ -274,8 +317,7 @@ async function syncCovers(
   ports: SyncPorts,
   pc: Pairing,
   wanted: readonly SyncTrack[],
-  current: readonly StoredSong[],
-  complete: boolean,
+  checkCancelled: () => void,
 ) {
   try {
     const available = ports.coverIds();
@@ -285,6 +327,7 @@ async function syncCovers(
     let received = 0;
     let missing = 0;
     for (const id of requested) {
+      checkCancelled();
       if (available.has(id)) continue;
       // oxlint-disable-next-line react-doctor/async-await-in-loop -- one picture at a time, after the audio
       if (await ports.downloadCover(pc, id)) received++;
@@ -294,16 +337,11 @@ async function syncCovers(
       console.log(
         `[sync] covers ${requested.size - missing}/${requested.size} present, ${received} downloaded`,
       );
-    if (complete && missing === 0) {
-      const referenced = new Set(
-        current.flatMap(({ cover }) => (cover ? [cover.id] : [])),
-      );
-      ports.keepCovers(referenced);
-    }
-    return true;
+    return missing === 0;
   } catch (error) {
+    checkCancelled();
     console.warn('[sync] covers incomplete', error);
-    return false;
+    return undefined;
   }
 }
 
@@ -386,11 +424,15 @@ async function bring(
   pc: Pairing,
   track: SyncTrack,
   onBytes: (bytes: number) => void,
+  checkCancelled: () => void,
+  signal?: AbortSignal,
 ) {
   // finished by a run that ended before it wrote the row
   if (!ports.hasFile(track)) {
-    await ports.downloadPart(pc, track, onBytes);
+    await ports.downloadPart(pc, track, onBytes, signal);
+    checkCancelled();
     const hash = await ports.hashPart(track);
+    checkCancelled();
     if (hash !== track.hash) throw new Error(`hash is ${hash}`);
     await ports.finishPart(track);
   }

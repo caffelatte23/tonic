@@ -14,6 +14,7 @@ import {
 
 import type {
   ContentHash,
+  CoverId,
   DeviceToken,
   Pairing,
   PcId,
@@ -75,16 +76,19 @@ function phone(
       freeBytes = 1e9,
       removed,
       confirmed,
+      controller,
     }: {
       stopAt?: number;
-      how?: 'die' | 'cut';
+      how?: 'die' | 'cut' | 'cancel';
       sent?: Record<number, string | null>;
       freeBytes?: number;
       removed?: SyncRemoval[];
       confirmed?: Parameters<typeof runSync>[2];
+      controller?: AbortController;
     } = {},
   ) {
     let moment = 0;
+    let finishingAt = Infinity;
     let cut = false;
     let die = () => {};
     const died = new Promise<'died'>((resolve) => {
@@ -94,6 +98,11 @@ function phone(
     const states: SyncState[] = [];
     const reached = async () => {
       if (moment++ !== stopAt) return;
+      if (how === 'cancel') {
+        controller!.abort();
+        controller!.abort();
+        return;
+      }
       if (how === 'cut') {
         cut = true;
         return;
@@ -126,7 +135,7 @@ function phone(
       newRun: () => crypto.randomUUID(),
       freeBytes: () => freeBytes,
       hasFile: (track) => files.get(nameOf(track))?.length === track.size,
-      async downloadPart(_, track, onBytes) {
+      async downloadPart(_, track, onBytes, signal) {
         await reached();
         online();
         const text = track.id in sent ? sent[track.id] : track.title;
@@ -136,6 +145,7 @@ function phone(
         files.set(part, text.slice(0, half));
         onBytes(half);
         await reached();
+        signal?.throwIfAborted();
         online();
         files.set(part, text);
         onBytes(text.length);
@@ -159,7 +169,7 @@ function phone(
           if (!names.has(name)) files.delete(name);
       },
       coverIds: () => new Set(),
-      downloadCover: async () => true,
+      downloadCover: () => step(() => true),
       keepCovers: () => {},
       allSongs: () =>
         step(() =>
@@ -191,12 +201,18 @@ function phone(
     };
 
     const result: SyncResult | 'died' | 'failed' = await Promise.race([
-      runSync(ports, (state) => states.push(state), confirmed).catch(
-        () => 'failed' as const,
-      ),
+      runSync(
+        ports,
+        (state) => {
+          states.push(state);
+          if (state.status === 'finishing') finishingAt = moment;
+        },
+        confirmed,
+        controller?.signal,
+      ).catch(() => 'failed' as const),
       died,
     ]);
-    return { result, reports, states, moments: moment };
+    return { result, reports, states, moments: moment, finishingAt };
   }
 
   const preview = (snapshot: TrackList) =>
@@ -405,7 +421,7 @@ test('brings the new and changed songs only, and drops the old version', async (
   });
   expect(contents(xperia)).toEqual(after);
   expect(states[0]).toEqual({ status: 'looking' });
-  expect(states.at(-1)).toMatchObject({ status: 'running', done: 3, bytes });
+  expect(states.at(-1)).toMatchObject({ status: 'finishing', done: 3, bytes });
 
   const again = await xperia.sync(wanted);
   expect(again.result).toMatchObject({ status: 'done', total: 0, bytes: 0 });
@@ -435,6 +451,95 @@ describe.each(['die', 'cut'] as const)(
       }
       expect(results).toContain(how === 'die' ? 'died' : 'stopped');
     });
+  },
+);
+
+test('cancelling twice at every cancellable step preserves songs and retry matches the new preview', async () => {
+  const removed = [before[2]!];
+  const tracks = [
+    ...wanted.slice(0, 3),
+    {
+      ...wanted[3]!,
+      cover: { id: 'a'.repeat(64) as CoverId, color: '#123456' },
+    },
+  ];
+  const snapshot = { tracks, removed };
+  const { finishingAt, moments } = await phone(before).sync(tracks, {
+    removed,
+  });
+  expect(finishingAt).toBeGreaterThanOrEqual(27);
+  expect(finishingAt).toBeLessThan(moments);
+  let resumedFromPart = false;
+  let resumedWithReceivedSong = false;
+  for (let stopAt = 0; stopAt < finishingAt; stopAt++) {
+    const xperia = phone(before);
+    const existingPart = `${nameOf(song(5, 'another transfer'))}.part`;
+    xperia.files.set(existingPart, 'another');
+    const controller = new AbortController();
+    const { result } = await xperia.sync(tracks, {
+      stopAt,
+      how: 'cancel',
+      controller,
+      removed,
+    });
+
+    expect(result, `cancelled at step ${stopAt}`).toMatchObject({
+      status: 'stopped',
+      cancelled: true,
+    });
+    for (const track of before) {
+      expect(xperia.rows.has(track.id)).toBe(true);
+      expect(xperia.files.get(nameOf(track))).toBe(track.title);
+    }
+    expect(xperia.files.get(existingPart)).toBe('another');
+    for (const track of xperia.rows.values())
+      expect(xperia.files.get(nameOf(track))).toBe(track.title);
+    if (xperia.files.get(`${nameOf(tracks[2]!)}.part`) === 'th') {
+      resumedFromPart = true;
+    }
+
+    const plan = xperia.preview(snapshot);
+    const alreadyReceived = xperia.rows.has(tracks[2]!.id);
+    resumedWithReceivedSong ||= alreadyReceived;
+    expect(plan.transfer.some(({ id }) => id === tracks[2]!.id)).toBe(
+      !alreadyReceived,
+    );
+    const retry = await xperia.sync(tracks, {
+      removed,
+      confirmed: { pcId: pairing.pcId, plan },
+    });
+    expect(retry.result).toMatchObject({
+      status: 'done',
+      done: plan.transfer.length,
+      removed: 1,
+      failed: 0,
+    });
+    expect(contents(xperia)).toEqual(contents(phone(tracks)));
+  }
+  expect(resumedFromPart).toBe(true);
+  expect(resumedWithReceivedSong).toBe(true);
+});
+
+test.each(['finishing', 'finished'] as const)(
+  'a late cancel leaves the confirmed completion intact (%s)',
+  async (when) => {
+    const removed = [before[2]!];
+    const controller = new AbortController();
+    const xperia = phone(before);
+    const { finishingAt } = await phone(before).sync(wanted, { removed });
+    const result = await xperia.sync(wanted, {
+      how: 'cancel',
+      stopAt: when === 'finishing' ? finishingAt : Infinity,
+      controller,
+      removed,
+    });
+    controller.abort();
+    expect(result.result).toMatchObject({
+      status: 'done',
+      removed: 1,
+      done: 3,
+    });
+    expect(contents(xperia)).toEqual(contents(phone(wanted)));
   },
 );
 
@@ -513,7 +618,10 @@ test('keeps another PC’s songs and legacy songs whose hash cannot be confirmed
 test('retry frees the space after the app stops following removal of the DB rows', async () => {
   const xperia = phone(before);
   const removed = [before[2]!];
-  expect((await xperia.sync([], { removed, stopAt: 7 })).result).toBe('died');
+  const { finishingAt } = await phone(before).sync([], { removed });
+  expect(
+    (await xperia.sync([], { removed, stopAt: finishingAt + 1 })).result,
+  ).toBe('died');
   expect(xperia.rows.has(removed[0]!.id)).toBe(false);
   expect(xperia.files.has(nameOf(removed[0]!))).toBe(true);
   await xperia.sync([], { removed });
@@ -534,6 +642,7 @@ test('downloads nothing when the songs do not fit', async () => {
   const needBytes = 'two editedthreefour'.length;
   const { result, reports } = await xperia.sync(wanted, {
     freeBytes: needBytes - 1,
+    removed: [before[2]!],
   });
   expect(result).toEqual({
     status: 'no-room',

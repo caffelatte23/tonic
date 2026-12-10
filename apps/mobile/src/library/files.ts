@@ -21,11 +21,13 @@ export async function downloadPart(
   track: Version,
   { url, headers }: { url: string; headers: Record<string, string> },
   onBytes: (bytes: number) => void,
+  signal?: AbortSignal,
 ) {
   folder.create({ intermediates: true, idempotent: true });
   await File.downloadFileAsync(url, partFile(track), {
     headers,
     idempotent: true,
+    signal,
     onProgress: ({ bytesWritten }) => onBytes(bytesWritten),
   });
 }

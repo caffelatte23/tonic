@@ -54,6 +54,7 @@ function syncNow(
   pairing: Pairing,
   confirmed: Extract<SyncView, { status: 'ready' }>,
   show: (view: SyncView) => void,
+  signal: AbortSignal,
 ) {
   return runSync(
     {
@@ -64,8 +65,8 @@ function syncNow(
       newRun: randomUUID,
       freeBytes: () => Paths.availableDiskSpace,
       hasFile,
-      downloadPart: (pc, track, onBytes) =>
-        downloadPart(track, songRequest(pc, track.id), onBytes),
+      downloadPart: (pc, track, onBytes, signal) =>
+        downloadPart(track, songRequest(pc, track.id), onBytes, signal),
       hashPart,
       finishPart,
       keepOnly,
@@ -83,6 +84,7 @@ function syncNow(
     },
     show,
     confirmed,
+    signal,
   );
 }
 
@@ -92,6 +94,14 @@ const awakeTag = 'sync';
 export function useSync(onEnd: () => void) {
   const [view, setView] = useState<SyncView>({ status: 'looking' });
   const busy = useRef(false);
+  const active = useRef<AbortController | undefined>(undefined);
+  const [cancelling, setCancelling] = useState(false);
+  const cancel = useCallback(() => {
+    const controller = active.current;
+    if (!controller || controller.signal.aborted) return;
+    setCancelling(true);
+    controller.abort();
+  }, []);
 
   const check = useCallback(
     async (confirmed?: Extract<SyncView, { status: 'ready' }>) => {
@@ -106,7 +116,17 @@ export function useSync(onEnd: () => void) {
 
         if (confirmed) {
           await activateKeepAwakeAsync(awakeTag);
-          const result = await syncNow(pairing, confirmed, setView);
+          const controller = new AbortController();
+          active.current = controller;
+          const result = await syncNow(
+            pairing,
+            confirmed,
+            (state) => {
+              if (state.status === 'finishing') active.current = undefined;
+              setView(state);
+            },
+            controller.signal,
+          );
           setView(
             result.status === 'changed'
               ? { ...result, status: 'ready', changed: true }
@@ -132,6 +152,8 @@ export function useSync(onEnd: () => void) {
       } finally {
         busy.current = false;
         if (confirmed) {
+          active.current = undefined;
+          setCancelling(false);
           void deactivateKeepAwake(awakeTag);
           onEnd();
         }
@@ -140,5 +162,5 @@ export function useSync(onEnd: () => void) {
     [onEnd],
   );
 
-  return { view, check };
+  return { view, check, cancel, cancelling };
 }

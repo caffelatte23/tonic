@@ -25,7 +25,7 @@ const again = 'もう一度確認すると、続きから同期できます。';
 const stopped = '同期が途中で止まりました';
 
 function statusMessage(
-  view: Exclude<SyncView, { status: 'ready' | 'running' }>,
+  view: Exclude<SyncView, { status: 'ready' | 'running' | 'finishing' }>,
 ) {
   switch (view.status) {
     case 'looking':
@@ -64,7 +64,9 @@ function statusMessage(
       return {
         title: stopped,
         icon: 'sync_problem',
-        text: `PCとの接続が途中で切れました（${view.done} / ${view.total} 曲）。${again}`,
+        text: view.cancelled
+          ? `同期を中止しました（${view.done} / ${view.total} 曲）。${again}`
+          : `PCとの接続が途中で切れました（${view.done} / ${view.total} 曲）。${again}`,
       } as const;
     case 'done': {
       const changes = [
@@ -94,17 +96,22 @@ export function SyncLine({
   view,
   onStart,
   onRetry,
+  onCancel,
+  cancelling,
   onSettings,
   onDone,
 }: {
   view: SyncView;
   onStart: () => void;
   onRetry: () => void;
+  onCancel: () => void;
+  cancelling: boolean;
   onSettings: () => void;
   onDone: () => void;
 }) {
   if (view.status === 'ready') return <Preview view={view} onStart={onStart} />;
-  if (view.status === 'running') return <Running view={view} />;
+  if (view.status === 'running' || view.status === 'finishing')
+    return <Running view={view} onCancel={onCancel} cancelling={cancelling} />;
   return (
     <Result
       view={view}
@@ -200,7 +207,15 @@ function Preview({
   );
 }
 
-function Running({ view }: { view: Extract<SyncView, { status: 'running' }> }) {
+function Running({
+  view,
+  onCancel,
+  cancelling,
+}: {
+  view: Extract<SyncView, { status: 'running' | 'finishing' }>;
+  onCancel: () => void;
+  cancelling: boolean;
+}) {
   const { theme } = useAppTheme();
   const share =
     view.totalBytes > 0
@@ -209,20 +224,42 @@ function Running({ view }: { view: Extract<SyncView, { status: 'running' }> }) {
         ? view.done / view.total
         : 0;
   return (
-    <ScrollView
-      contentContainerStyle={{
-        gap: theme.space[5],
-        paddingVertical: theme.space[10],
-      }}
+    <View
+      style={{ flex: 1, gap: theme.space[3], paddingBottom: theme.space[4] }}
     >
-      <Status icon='sync' title='同期しています' accent>
-        {view.title && `「${view.title}」を受け取っています。`}
-      </Status>
-      <Progress
-        share={share}
-        text={`${view.done} / ${view.total} 曲・${bytes(view.bytes)} / ${bytes(view.totalBytes)}`}
-      />
-    </ScrollView>
+      <ScrollView
+        contentContainerStyle={{
+          gap: theme.space[5],
+          paddingVertical: theme.space[10],
+        }}
+      >
+        <Status
+          icon='sync'
+          title={
+            view.status === 'finishing'
+              ? '同期を仕上げています'
+              : '同期しています'
+          }
+          accent
+        >
+          {view.status === 'running' &&
+            (view.title ? `「${view.title}」を受け取っています。\n` : '') +
+              '削除する曲は、受け取りが終わってから消します。'}
+        </Status>
+        <Progress
+          share={share}
+          text={`${view.done} / ${view.total} 曲・${bytes(view.bytes)} / ${bytes(view.totalBytes)}`}
+        />
+      </ScrollView>
+      {view.status === 'running' && (
+        <Button
+          label={cancelling ? '中止しています…' : '中止する'}
+          kind='secondary'
+          onPress={onCancel}
+          disabled={cancelling}
+        />
+      )}
+    </View>
   );
 }
 
@@ -232,7 +269,7 @@ function Result({
   onSettings,
   onDone,
 }: {
-  view: Exclude<SyncView, { status: 'ready' | 'running' }>;
+  view: Exclude<SyncView, { status: 'ready' | 'running' | 'finishing' }>;
   onRetry: () => void;
   onSettings: () => void;
   onDone: () => void;
