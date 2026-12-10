@@ -15,7 +15,8 @@ export function audioOutputFor(
     device.name.startsWith('wasapi/'),
   );
   return {
-    selected: devices.some((device) => device.name === preferred)
+    selected: preferred,
+    active: devices.some((device) => device.name === preferred)
       ? preferred
       : 'auto',
     devices,

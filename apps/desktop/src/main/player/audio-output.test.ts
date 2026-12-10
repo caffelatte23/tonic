@@ -2,13 +2,22 @@ import { expect, test } from 'vitest';
 
 import { audioOutputFor } from './audio-output.ts';
 
-test('a saved device falls back to the Windows default when it disappears', () => {
-  const headphones = { name: 'wasapi/headphones', description: 'Headphones' };
-  const speakers = { name: 'wasapi/speakers', description: 'Speakers' };
-  const selected = audioOutputFor(headphones.name, [headphones, speakers]);
-  expect(selected.selected).toBe(headphones.name);
-  expect(audioOutputFor(selected.selected, [speakers])).toEqual({
-    selected: 'auto',
+const headphones = { name: 'wasapi/headphones', description: 'Headphones' };
+const speakers = { name: 'wasapi/speakers', description: 'Speakers' };
+
+test('a missing device plays on the Windows default and keeps the saved choice', () => {
+  expect(audioOutputFor(headphones.name, [speakers])).toEqual({
+    selected: headphones.name,
+    active: 'auto',
     devices: [speakers],
   });
+});
+
+test('the returning device becomes active again', () => {
+  const disconnected = audioOutputFor(headphones.name, [speakers]);
+  const reconnected = audioOutputFor(disconnected.selected, [
+    headphones,
+    speakers,
+  ]);
+  expect(reconnected.active).toBe(headphones.name);
 });

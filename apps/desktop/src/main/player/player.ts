@@ -250,16 +250,13 @@ export function createPlayer({
   let starting: Promise<Mpv | null> | null = null;
   let quitting = false;
   const forcedOutput = args.some((arg) => arg.startsWith('--ao='));
-  let audioOutput: AudioOutputView | undefined;
+  let audioOutput = audioOutputFor(audioDevice, []);
 
-  async function updateAudioOutput(m: Mpv, preferred: string) {
-    const output = audioOutputFor(
-      preferred,
-      await m.command('get_property', 'audio-device-list'),
-    );
-    if (output.selected !== (audioOutput?.selected ?? 'auto'))
-      await m.command('set_property', 'audio-device', output.selected);
-    audioDevice = output.selected;
+  async function updateAudioOutput(m: Mpv) {
+    const devices = await m.command('get_property', 'audio-device-list');
+    const output = audioOutputFor(audioDevice, devices);
+    if (output.active !== audioOutput.active)
+      await m.command('set_property', 'audio-device', output.active);
     audioOutput = output;
     onAudioOutput?.(output);
   }
@@ -329,7 +326,7 @@ export function createPlayer({
         return;
       case 'property-change':
         if (message.name === 'audio-device-list') {
-          void enqueue((m) => updateAudioOutput(m, audioDevice));
+          void enqueue(updateAudioOutput);
           return;
         }
         // unavailable while nothing is loaded: the bar keeps the last song's times
@@ -354,7 +351,7 @@ export function createPlayer({
   function gone(which: Mpv) {
     if (mpv !== which) return;
     mpv = null;
-    audioOutput = undefined;
+    audioOutput = audioOutputFor(audioDevice, []);
     which.proc.kill();
     which.socket.destroy();
     if (quitting) return;
@@ -397,8 +394,8 @@ export function createPlayer({
           () => started && gone(started),
         );
         if (!forcedOutput && onAudioOutput)
-          await updateAudioOutput(started, audioDevice).catch(
-            (error: unknown) => console.error('[player] audio output', error),
+          await updateAudioOutput(started).catch((error: unknown) =>
+            console.error('[player] audio output', error),
           );
         mpv = started;
         if (!forcedOutput && onAudioOutput)
@@ -529,13 +526,18 @@ export function createPlayer({
       });
     },
     setAudioDevice(device: string) {
-      if (forcedOutput) return;
-      return enqueue((m) => updateAudioOutput(m, device));
+      audioDevice = device;
+      if (forcedOutput) {
+        audioOutput = audioOutputFor(device, []);
+        onAudioOutput?.(audioOutput);
+        return;
+      }
+      return enqueue(updateAudioOutput);
     },
     resendView() {
       push();
       if (queue) onQueue(queue);
-      if (audioOutput) onAudioOutput?.(audioOutput);
+      onAudioOutput?.(audioOutput);
     },
 
     /**

@@ -30,6 +30,7 @@ test('saved preferences read back, and only settings.json is left', () => {
     theme: 'mono',
     volume: 0,
     audioDevice: 'wasapi/headphones',
+    audioDeviceDescription: 'Headphones',
   } as const;
   saveSettings(file, mono);
   expect(loadSettings(file)).toEqual(mono);

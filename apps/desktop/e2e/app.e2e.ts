@@ -1,5 +1,11 @@
 import { createSocket } from 'node:dgram';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -123,7 +129,10 @@ const isChecked = async (page: Page, name: string) =>
 async function screenshot(page: Page, name: string) {
   if (!screenshotDir) return;
   mkdirSync(screenshotDir, { recursive: true });
-  await page.screenshot({ path: join(screenshotDir, `${name}.png`) });
+  await page.screenshot({
+    path: join(screenshotDir, `${name}.png`),
+    scale: 'css',
+  });
 }
 
 test('Windowsの設定に合わせる follows the system color scheme', async () => {
@@ -248,4 +257,47 @@ test('a phone pairs through the QR code, and stays paired after a restart', asyn
   expect(own).toContain(answers[0]);
   expect(own).toContain(offer.host);
   lookup.destroy();
+});
+
+test('settings keeps an unplugged output selected until the user changes it', async () => {
+  const file = join(userData, 'settings.json');
+  const saved = JSON.stringify({
+    theme: 'dark',
+    volume: 100,
+    audioDevice: 'wasapi/headphones',
+    audioDeviceDescription: 'ヘッドホン',
+  });
+  writeFileSync(file, saved);
+  const page = await launch();
+  await openSettings(page);
+
+  const trigger = page.getByRole('combobox', { name: '出力先' });
+  await expect
+    .poll(() => trigger.textContent())
+    .toContain('ヘッドホン（未接続）');
+  expect(readFileSync(file, 'utf8')).toBe(saved);
+
+  for (const [width, height] of [
+    [1440, 900],
+    [800, 640],
+  ] as const) {
+    await app!.evaluate(
+      ({ BrowserWindow }, size) => {
+        BrowserWindow.getAllWindows()[0]!.setContentSize(...size);
+      },
+      [width, height] as const,
+    );
+    await expect
+      .poll(() => page.evaluate(() => [innerWidth, innerHeight]))
+      .toEqual([width, height]);
+    await trigger.scrollIntoViewIfNeeded();
+    await screenshot(page, `d-07d-disconnected-${width}x${height}`);
+  }
+
+  await trigger.click();
+  await page.getByRole('option', { name: 'Windowsの既定のデバイス' }).click();
+  await expect
+    .poll(() => trigger.textContent())
+    .toContain('Windowsの既定のデバイス');
+  expect(JSON.parse(readFileSync(file, 'utf8')).audioDevice).toBe('auto');
 });

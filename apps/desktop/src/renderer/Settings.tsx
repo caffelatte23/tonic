@@ -259,19 +259,32 @@ export function Settings({
 function AudioOutput() {
   const [output, setOutput] = useState<AudioOutputView>();
   useEffect(() => window.tonic.onAudioOutput(setOutput), []);
-  const items = useMemo(
-    () => [
+  const disconnected = output && output.selected !== output.active;
+  const items = useMemo(() => {
+    const available = [
       { value: 'auto', label: 'Windowsの既定のデバイス' },
       ...(output?.devices ?? []).map(({ name, description }) => ({
         value: name,
         label: description,
       })),
-    ],
+    ];
+    if (disconnected)
+      available.push({
+        value: output.selected,
+        label: output.description || output.selected,
+      });
+    return available;
+  }, [disconnected, output]);
+  const selectDevice = useCallback(
+    (device: string | null) => {
+      if (device === null || device === output?.selected) return;
+      const description = output?.devices.find(
+        ({ name }) => name === device,
+      )?.description;
+      void window.tonic.setAudioDevice(device, description);
+    },
     [output],
   );
-  const selectDevice = useCallback((device: string | null) => {
-    if (device !== null) void window.tonic.setAudioDevice(device);
-  }, []);
 
   return (
     <section className={section}>
@@ -300,7 +313,16 @@ function AudioOutput() {
             }),
           )}
         >
-          <Select.Value className={ellipsis} />
+          <span
+            className={css({
+              display: 'flex',
+              minW: '[0]',
+              whiteSpace: 'nowrap',
+            })}
+          >
+            <Select.Value className={ellipsis} />
+            {disconnected && <span>（未接続）</span>}
+          </span>
           <span className={css({ display: 'flex', flexShrink: '0' })}>
             <Icon name='down' size='inline' />
           </span>
@@ -314,6 +336,7 @@ function AudioOutput() {
             >
               <span className={ellipsis} title={item.label}>
                 {item.label}
+                {disconnected && item.value === output.selected && '（未接続）'}
               </span>
             </Select.Item>
           ))}
