@@ -14,7 +14,12 @@ import {
   syncSnapshot,
 } from '@/sync/pc';
 import { runSync, type SyncPorts } from '@/sync/run';
-import { pairWithOffer, type PairingState } from '@/sync/use-pairing';
+import {
+  pairer,
+  pairWithOffer,
+  retryAfterMs,
+  type PairingState,
+} from '@/sync/use-pairing';
 
 import type {
   CoverId,
@@ -263,6 +268,26 @@ describe('pairing screen', () => {
     expect(await states('https://example.com/')).toEqual(['failed']);
     expect(fetch).not.toHaveBeenCalled();
     expect(await loadPairing()).toEqual(pairing);
+  });
+
+  test.each([
+    ['the PC could not be reached', true],
+    ['the PC refused the code', false],
+  ])('scanning the same code again: %s', async (_, triesAgain) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => {
+      if (triesAgain) throw new TypeError('Network request failed');
+      return new Response(null, { status: 403 });
+    });
+    vi.stubGlobal('fetch', fetch);
+    const pairWith = pairer(() => {});
+    const url = pairingUrl(offer);
+    await pairWith(url);
+    await pairWith(url); // the camera reports the code again at once
+    expect(fetch).toHaveBeenCalledOnce();
+    vi.setSystemTime(Date.now() + retryAfterMs);
+    await pairWith(url);
+    expect(fetch).toHaveBeenCalledTimes(triesAgain ? 2 : 1);
   });
 });
 

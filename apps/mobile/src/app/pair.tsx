@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect } from 'react';
-import { Linking, Text, View } from 'react-native';
+import { AppState, Linking, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/button';
@@ -17,9 +17,14 @@ export default function PairScreen() {
   const { state, pairWith } = usePairing();
   const { offer } = useLocalSearchParams<{ offer?: string }>();
 
-  // set by +native-intent when a tonic://pair link opened the app
+  // set by +native-intent when a tonic://pair link opened the app; tried again on coming back, e.g. from the settings
   useEffect(() => {
-    if (offer) void pairWith(offer);
+    if (!offer) return;
+    void pairWith(offer);
+    const back = AppState.addEventListener('change', (now) => {
+      if (now === 'active') void pairWith(offer);
+    });
+    return () => back.remove();
   }, [offer, pairWith]);
 
   // a link can open this screen with nothing behind it; the sync tab checks the PC when it comes into view

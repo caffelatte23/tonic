@@ -46,7 +46,7 @@ import type { Pairing } from '@tonic/core/sync';
 export type SyncView =
   | SyncState
   | Exclude<SyncResult, { status: 'changed' }>
-  | ({ status: 'ready'; changed?: true } & PreparedSync)
+  | ({ status: 'ready'; pcName: string; changed?: true } & PreparedSync)
   | { status: 'unpaired' }
   | { status: 'no-permission' }
   | { status: 'failed' };
@@ -135,7 +135,12 @@ export function useSync(onEnd: () => void) {
           );
           setView(
             result.status === 'changed'
-              ? { ...result, status: 'ready', changed: true }
+              ? {
+                  ...result,
+                  status: 'ready',
+                  pcName: pairing.pcName,
+                  changed: true,
+                }
               : result,
           );
         } else {
@@ -147,7 +152,12 @@ export function useSync(onEnd: () => void) {
             syncSnapshot,
             hasFile,
           });
-          setView({ status: 'ready', pcId: pc.pcId, plan });
+          setView({
+            status: 'ready',
+            pcId: pc.pcId,
+            pcName: pc.pcName,
+            plan,
+          });
           console.log(
             `[sync] preview ${Math.round(performance.now() - started)} ms`,
           );
