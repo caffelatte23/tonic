@@ -237,6 +237,19 @@ test('stopping clears playback, the queue, and controls without undoing counted 
   expect(on.counted).toEqual(['play 1']);
 });
 
+test('stopping counts a play that crossed its threshold before the next native update', async () => {
+  const on = await playing(songs(2), 0);
+  on.hearFor(89_500);
+  expect(on.counted).toEqual([]);
+
+  vi.advanceTimersByTime(750);
+  on.list().tick(750);
+  on.player.stop();
+  on.settle();
+
+  expect(on.counted).toEqual(['play 1']);
+});
+
 test('a play still preparing audio cannot start after stopping', async () => {
   const on = phone();
   const ready = Promise.withResolvers<void>();
