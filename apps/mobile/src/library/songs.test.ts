@@ -2,6 +2,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  rmdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -38,6 +39,7 @@ import {
   songTotals,
   type StoredPlay,
 } from '@/library/songs';
+import { forgetPairing, loadPairing } from '@/sync/pc';
 import { runSync, type SyncPorts } from '@/sync/run';
 
 import migrations from '../../drizzle/migrations';
@@ -55,6 +57,16 @@ import type {
   TrackId,
   TrackList,
 } from '@tonic/core/sync';
+
+const secure = vi.hoisted(() => ({ value: '' }));
+vi.mock('expo-secure-store', () => ({
+  getItemAsync: async () => secure.value,
+  setItemAsync: async (_: string, value: string) => {
+    secure.value = value;
+  },
+}));
+vi.mock('expo-crypto', () => ({}));
+vi.mock('react-native', () => ({ Platform: { OS: 'android', Version: 36 } }));
 
 vi.mock('expo-file-system', async () => {
   const { existsSync, mkdtempSync, renameSync, statSync } =
@@ -231,6 +243,48 @@ const stored = (track: SyncTrack) => ({
   albumTrackCount: null,
   ...track,
   pcId,
+});
+
+test('unpairing keeps downloaded songs, covers, playlists and both play records', async () => {
+  const cover = { id: fixtureCover('e'), color: '#123456' };
+  const track = { ...song(6010, 'e', 1), cover };
+  const playlist = { id: 5 as PlaylistId, name: 'Saved', trackIds: [track.id] };
+  const play = {
+    id: 'before-unpair',
+    trackId: track.id,
+    kind: 'play',
+    at: 100,
+    pcId,
+  } satisfies StoredPlay;
+  const directory = join(String(Paths.document), 'songs');
+  mkdirSync(directory, { recursive: true });
+  const path = join(directory, `${track.id}.${track.hash}.${track.format}`);
+  writeFileSync(path, 'x');
+  try {
+    secure.value = JSON.stringify(pc);
+    await saveSong(track, pcId);
+    await saveCover(cover.id, Uint8Array.of(255, 216), 2);
+    await savePlaylists([playlist]);
+    await savePlay(play);
+
+    await forgetPairing();
+
+    expect(await loadPairing()).toBeNull();
+    expect(await allSongs()).toContainEqual(stored(track));
+    expect(hasFile(track)).toBe(true);
+    expect(coverIds().has(cover.id)).toBe(true);
+    expect(await allPlaylists()).toMatchObject([playlist]);
+    expect(await allPlays()).toContainEqual(play);
+    await removePlays([play.id]);
+    expect(await recentAlbumKeys(1)).toEqual(['Aoi Hoshino\0Album 1']);
+  } finally {
+    await removePlays([play.id]);
+    await removeSongs([track.id]);
+    await savePlaylists([]);
+    keepCovers(new Set());
+    rmSync(path);
+    rmdirSync(directory);
+  }
 });
 
 test('recent albums use the latest play across their songs and reflect sync removals', async () => {

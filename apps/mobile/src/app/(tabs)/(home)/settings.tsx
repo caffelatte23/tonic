@@ -1,25 +1,88 @@
-import { Pressable, Text, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
+import { useLibrary } from '@/library/use-library';
+import { loadPairing } from '@/sync/pc';
 import { useAppTheme } from '@/theme/app-theme';
 
 import type { ThemePreference } from '@tonic/tokens';
 
 const themeOptions: [ThemePreference, string][] = [
-  ['system', '端末に合わせる'],
+  ['system', 'スマホの設定に合わせる'],
   ['dark', 'ダーク'],
-  ['mono', 'ライト'],
+  ['mono', '白黒'],
 ];
 
 export default function SettingsScreen() {
   const { theme, pref, choose } = useAppTheme();
-  const { colors, space, sizes, radii } = theme;
+  const { colors, space, sizes, radii, layout } = theme;
+  const { unpair } = useLibrary().sync;
+  const [pcName, setPcName] = useState<string | null>();
+  useFocusEffect(
+    useCallback(() => {
+      let focused = true;
+      setPcName(undefined);
+      void loadPairing().then(
+        (pairing) => {
+          if (focused) setPcName(pairing?.pcName ?? null);
+        },
+        () => {
+          if (focused) Alert.alert('PCの接続情報を読み込めませんでした');
+        },
+      );
+      return () => {
+        focused = false;
+      };
+    }, []),
+  );
+
+  const confirmUnpair = () => {
+    Alert.alert(
+      'PCとの接続を解除しますか？',
+      '解除しても、スマホに入っている曲はそのまま聴けます。',
+      [
+        { text: 'キャンセル', style: 'cancel' },
+        {
+          text: '解除する',
+          style: 'destructive',
+          onPress: () => {
+            void unpair().then(
+              (removed) => {
+                if (removed) setPcName(null);
+                else Alert.alert('同期の処理が終わってから解除してください');
+              },
+              () => Alert.alert('PCとの接続を解除できませんでした'),
+            );
+          },
+        },
+      ],
+    );
+  };
+
+  const row = {
+    minHeight: sizes.touchLg,
+    justifyContent: 'center',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+  } as const;
+  const section = [theme.text.section, { color: colors.text }];
+  const body = [theme.text.body, { color: colors.text }];
+  const caption = [theme.text.caption, { color: colors.textSub }];
   return (
-    <View style={{ flex: 1, padding: theme.layout.phonePaddingX }}>
+    <ScrollView
+      style={{ backgroundColor: colors.bg }}
+      contentContainerStyle={{ padding: layout.phonePaddingX, gap: space[7] }}
+    >
       <View style={{ gap: space[1] }}>
-        <Text
-          accessibilityRole='header'
-          style={[theme.text.section, { color: colors.text }]}
-        >
+        <Text accessibilityRole='header' style={section}>
           テーマ
         </Text>
         <View accessibilityRole='radiogroup' accessibilityLabel='テーマ'>
@@ -32,12 +95,15 @@ export default function SettingsScreen() {
                 accessibilityState={{ checked }}
                 onPress={() => choose(value)}
                 android_ripple={{ color: colors.selected }}
-                style={{
-                  minHeight: sizes.touchLg,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: space[3],
-                }}
+                style={[
+                  row,
+                  {
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'flex-start',
+                    gap: space[3],
+                  },
+                ]}
               >
                 <View
                   style={{
@@ -57,14 +123,59 @@ export default function SettingsScreen() {
                     }}
                   />
                 </View>
-                <Text style={[theme.text.bodyLg, { color: colors.text }]}>
-                  {label}
-                </Text>
+                <Text style={[body, { flexShrink: 1 }]}>{label}</Text>
               </Pressable>
             );
           })}
         </View>
       </View>
-    </View>
+      {pcName !== undefined && (
+        <View style={{ gap: space[1] }}>
+          <Text accessibilityRole='header' style={section}>
+            つないでいるPC
+          </Text>
+          <View
+            style={[
+              row,
+              {
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: space[3],
+              },
+            ]}
+          >
+            <Text style={[body, { flexShrink: 1 }]}>{pcName ?? '未接続'}</Text>
+            {pcName !== null && (
+              <Pressable
+                accessibilityRole='button'
+                onPress={() => router.push('/pair')}
+                android_ripple={{ color: colors.selected }}
+                style={{ minHeight: sizes.touch, justifyContent: 'center' }}
+              >
+                <Text style={[caption, { textDecorationLine: 'underline' }]}>
+                  つなぎ直す
+                </Text>
+              </Pressable>
+            )}
+          </View>
+          {pcName !== null && (
+            <>
+              <Pressable
+                accessibilityRole='button'
+                onPress={confirmUnpair}
+                android_ripple={{ color: colors.selected }}
+                style={row}
+              >
+                <Text style={body}>解除する</Text>
+              </Pressable>
+              <Text style={caption}>
+                解除しても、スマホに入っている曲はそのまま聴けます。
+              </Text>
+            </>
+          )}
+        </View>
+      )}
+    </ScrollView>
   );
 }

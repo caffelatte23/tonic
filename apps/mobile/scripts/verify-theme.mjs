@@ -257,7 +257,7 @@ try {
   await tap('設定を開く');
   originalChoice = checkedThemeLabel();
 
-  await tap('端末に合わせる');
+  await tap('スマホの設定に合わせる');
   setNight('no');
   await expectTheme('system-light', themes.mono);
   setNight('yes');
@@ -267,7 +267,7 @@ try {
   await tap('ダーク');
   await expectTheme('dark-on-light-system', themes.dark);
   setNight('yes');
-  await tap('ライト');
+  await tap('白黒');
   await expectTheme('light-on-dark-system', themes.mono);
 
   setNight('no');

@@ -24,14 +24,31 @@ import { songTotals } from '@/library/songs';
 
 const pairingKey = 'pairing';
 
-/** The PC this phone paired with, kept with its token in the Android keystore. */
-export async function loadPairing(): Promise<Pairing | null> {
+type SavedPairing = Pairing | Pick<Pairing, 'legacyPcId'>;
+
+async function readSavedPairing(): Promise<SavedPairing | null> {
   const text = await SecureStore.getItemAsync(pairingKey);
   try {
-    return text ? (JSON.parse(text) as Pairing) : null;
+    const saved = text ? (JSON.parse(text) as SavedPairing) : null;
+    return saved && typeof saved === 'object' ? saved : null;
   } catch {
     return null;
   }
+}
+
+/** The PC this phone paired with, kept with its token in the Android keystore. */
+export async function loadPairing(): Promise<Pairing | null> {
+  const saved = await readSavedPairing();
+  return saved && 'token' in saved ? saved : null;
+}
+
+export async function forgetPairing() {
+  const pairing = await loadPairing();
+  if (!pairing) return;
+  // Keep the owner of old songs and plays so pairing again can attribute them correctly.
+  const legacyPcId =
+    pairing.legacyPcId === undefined ? pairing.pcId : pairing.legacyPcId;
+  await SecureStore.setItemAsync(pairingKey, JSON.stringify({ legacyPcId }));
 }
 
 /** Android 17 (API 37) asks before an app reaches devices on the LAN; earlier versions always allow it. */
@@ -89,11 +106,13 @@ export async function pair(offer: PairingOffer): Promise<Pairing | null> {
   });
   const answer = response.ok ? parsePairResponse(await response.json()) : null;
   if (answer?.pcId !== offer.pcId) return null;
-  const previous = await loadPairing();
+  const previous = await readSavedPairing();
   const legacyPcId =
-    previous?.legacyPcId === undefined
-      ? (previous?.pcId ?? null)
-      : previous.legacyPcId;
+    previous && 'legacyPcId' in previous
+      ? (previous.legacyPcId ?? null)
+      : previous && 'pcId' in previous
+        ? previous.pcId
+        : null;
   const pairing: Pairing = {
     pcId: answer.pcId,
     host: offer.host,

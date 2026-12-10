@@ -27,6 +27,7 @@ import {
   allowLocalNetwork,
   downloadCover,
   findPc,
+  forgetPairing,
   loadPairing,
   reportProgress,
   reportStorage,
@@ -111,6 +112,18 @@ export function useSync(onEnd: () => void) {
     controller.abort();
   }, []);
 
+  const unpair = async () => {
+    if (busy.current) return false;
+    busy.current = true;
+    try {
+      await forgetPairing();
+      setView({ status: 'unpaired' });
+      return true;
+    } finally {
+      busy.current = false;
+    }
+  };
+
   const check = useCallback(
     async (confirmed?: Extract<SyncView, { status: 'ready' }>) => {
       if (busy.current) return;
@@ -193,5 +206,5 @@ export function useSync(onEnd: () => void) {
     [onEnd],
   );
 
-  return { view, check, cancel, cancelling, lastSyncAt };
+  return { view, check, cancel, cancelling, lastSyncAt, unpair };
 }
