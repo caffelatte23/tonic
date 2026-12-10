@@ -169,7 +169,10 @@ test('batch tag edits renumber in chip order, preserve audio, and respect playba
   const renumberedMetadata = await Promise.all(renumbered.map(ffmpegMetadata));
   for (const [index, metadata] of renumberedMetadata.entries()) {
     expect(metadata).toMatch(
-      new RegExp(`^\\s*(?:track|tracknumber)\\s*:\\s*${index + 1}\\s*$`, 'im'),
+      new RegExp(
+        `^\\s*(?:track|tracknumber)\\s*:\\s*0*${index + 1}\\s*$`,
+        'im',
+      ),
     );
   }
   expect(renumbered.map(audioMd5)).toEqual(beforeRenumberAudio);
