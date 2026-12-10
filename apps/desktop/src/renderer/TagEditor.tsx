@@ -50,7 +50,8 @@ function toEdit(
   const edit: TagEdit = {};
   for (const [field] of fields) {
     const value = values[field];
-    if (value === (initial[field] ?? '')) continue;
+    const before = initial[field];
+    if (before === null ? !value.trim() : value === before) continue;
     if (field === 'trackNo' || field === 'discNo' || field === 'year')
       edit[field] = value.trim() ? Number(value) : null;
     else edit[field] = value;
