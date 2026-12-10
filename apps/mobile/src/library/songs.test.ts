@@ -17,6 +17,7 @@ import {
   hasFile,
   keepCovers,
   keepOnly,
+  reclaimableBytes,
   saveCover,
 } from '@/library/files';
 import {
@@ -174,6 +175,7 @@ function syncWith(list: TrackList, change: Partial<SyncPorts> = {}) {
       reportStorage: async () => {},
       newRun: () => crypto.randomUUID(),
       freeBytes: () => 0,
+      reclaimableBytes,
       hasFile,
       downloadPart: unexpectedDownload,
       hashPart: unexpectedDownload,

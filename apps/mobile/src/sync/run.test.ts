@@ -62,6 +62,10 @@ function phone(
   const files = new Map(holds.map((track) => [nameOf(track), track.title]));
   const rows = new Map(holds.map((track) => [track.id, track]));
   const owners = new Map(holds.map(({ id }) => [id, owner]));
+  const filesOutside = (tracks: readonly SyncTrack[]) => {
+    const names = new Set(tracks.map(nameOf));
+    return [...files].filter(([name]) => !names.has(name));
+  };
 
   /**
    * One run against a PC that lists `wanted`. `stopAt` counts the moments before, after and (for a download) halfway
@@ -73,7 +77,7 @@ function phone(
       stopAt = Infinity,
       how = 'die',
       sent = {},
-      freeBytes = 1e9,
+      diskBytes = 1e9,
       removed,
       confirmed,
       controller,
@@ -81,7 +85,7 @@ function phone(
       stopAt?: number;
       how?: 'die' | 'cut' | 'cancel';
       sent?: Record<number, string | null>;
-      freeBytes?: number;
+      diskBytes?: number;
       removed?: SyncRemoval[];
       confirmed?: Parameters<typeof runSync>[2];
       controller?: AbortController;
@@ -120,6 +124,8 @@ function phone(
       if (cut) throw new TypeError('Network request failed');
     };
 
+    const occupied = () =>
+      [...files.values()].reduce((sum, text) => sum + text.length, 0);
     const ports: SyncPorts = {
       findPc: () => step(() => (cut ? null : pc)),
       syncSnapshot: () =>
@@ -133,7 +139,9 @@ function phone(
       },
       reportStorage: async () => {},
       newRun: () => crypto.randomUUID(),
-      freeBytes: () => freeBytes,
+      freeBytes: () => diskBytes - occupied(),
+      reclaimableBytes: (tracks) =>
+        filesOutside(tracks).reduce((sum, [, text]) => sum + text.length, 0),
       hasFile: (track) => files.get(nameOf(track))?.length === track.size,
       async downloadPart(_, track, onBytes, signal) {
         await reached();
@@ -141,6 +149,11 @@ function phone(
         const text = track.id in sent ? sent[track.id] : track.title;
         if (text == null) throw new Error('response has status: 404');
         const part = `${nameOf(track)}.part`;
+        if (
+          occupied() - (files.get(part)?.length ?? 0) + text.length >
+          diskBytes
+        )
+          throw new Error('disk full');
         const half = text.length >> 1;
         files.set(part, text.slice(0, half));
         onBytes(half);
@@ -164,9 +177,7 @@ function phone(
           files.delete(part);
         }),
       keepOnly(tracks) {
-        const names = new Set(tracks.map(nameOf));
-        for (const name of files.keys())
-          if (!names.has(name)) files.delete(name);
+        for (const [name] of filesOutside(tracks)) files.delete(name);
       },
       coverIds: () => new Set(),
       downloadCover: () => step(() => true),
@@ -640,19 +651,69 @@ test('a song whose file was lost or cut short comes again', async () => {
 test('downloads nothing when the songs do not fit', async () => {
   const xperia = phone(before);
   const needBytes = 'two editedthreefour'.length;
+  const heldBytes = before.reduce((sum, track) => sum + track.size, 0);
+  const freeBytes = needBytes - before[2]!.size - 1;
   const { result, reports } = await xperia.sync(wanted, {
-    freeBytes: needBytes - 1,
+    diskBytes: heldBytes + freeBytes,
     removed: [before[2]!],
   });
   expect(result).toEqual({
     status: 'no-room',
     needBytes,
-    freeBytes: needBytes - 1,
+    freeBytes,
   });
   expect(contents(xperia)).toEqual(contents(phone(before)));
   expect(reports).toMatchObject([{ state: 'stopped', done: 0, total: 3 }]);
-  const fits = await xperia.sync(wanted, { freeBytes: needBytes });
+  const fits = await xperia.sync(wanted, { diskBytes: heldBytes + needBytes });
   expect(fits.result).toMatchObject({ status: 'done', done: 3 });
+});
+
+test('a confirmed removal makes room for a replacement on a nearly full phone', async () => {
+  const old = song(9, 'a'.repeat(100));
+  const tracks = [song(3, 'b'.repeat(100))];
+  const removed = [old];
+  const xperia = phone([old]);
+  const { result, states } = await xperia.sync(tracks, {
+    removed,
+    diskBytes: 150,
+    how: 'cancel',
+    stopAt: 8,
+    controller: new AbortController(),
+    confirmed: {
+      pcId: pairing.pcId,
+      plan: xperia.preview({ tracks, removed }),
+    },
+  });
+  expect(result).toMatchObject({ status: 'done', done: 1, removed: 1 });
+  const running = states.filter((state) => state.status === 'running');
+  expect(running.length).toBeGreaterThan(0);
+  expect(running.every(({ cancellable }) => !cancellable)).toBe(true);
+  expect(contents(xperia)).toEqual(contents(phone(tracks)));
+});
+
+test('a nearly full phone reclaims files left by an interrupted removal', async () => {
+  const old = song(9, 'a'.repeat(100));
+  const tracks = [song(3, 'b'.repeat(100))];
+  const removed = [old];
+  const xperia = phone([old]);
+  expect(
+    (await xperia.sync(tracks, { removed, diskBytes: 150, stopAt: 7 })).result,
+  ).toBe('died');
+  expect(xperia.rows.has(old.id)).toBe(false);
+  expect(xperia.files.has(nameOf(old))).toBe(true);
+  expect(
+    (await xperia.sync(tracks, { removed, diskBytes: 150 })).result,
+  ).toMatchObject({ status: 'done', done: 1, removed: 0 });
+  expect(contents(xperia)).toEqual(contents(phone(tracks)));
+});
+
+test('a phone cancel reports a distinct end state to the PC', async () => {
+  const { reports } = await phone([]).sync(wanted, {
+    how: 'cancel',
+    stopAt: 8,
+    controller: new AbortController(),
+  });
+  expect(reports.map(({ state }) => state)).toEqual(['running', 'cancelled']);
 });
 
 test('a PC that does not answer starts nothing', async () => {

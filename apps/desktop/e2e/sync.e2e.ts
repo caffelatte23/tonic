@@ -322,6 +322,15 @@ test('two albums and a playlist that overlaps one count each song once, against 
   const nextSync = page.getByRole('complementary', { name: '次の同期' });
   await nextSync.getByText('まだ同期していません。').waitFor();
   const run = { run: randomUUID(), done: 21, total: 21, failed: 0, bytes: sum };
+  const stopped = { done: 0, total: run.total, failed: 0, bytes: 0 };
+  expect(
+    await progress({ ...stopped, run: randomUUID(), state: 'stopped' }),
+  ).toBe(204);
+  await nextSync.getByText(/スマホの空きが足りなかったためです。/).waitFor();
+  expect(
+    await progress({ ...stopped, run: randomUUID(), state: 'cancelled' }),
+  ).toBe(204);
+  await nextSync.getByText(/スマホで中止しました。/).waitFor();
   expect(await progress({ ...run, state: 'done' })).toBe(204);
   await nextSync.getByText(/^前回は.+に同期しました。$/).waitFor();
   await fits.waitFor();

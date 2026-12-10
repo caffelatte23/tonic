@@ -247,7 +247,7 @@ export const toDownload = (
  */
 export const syncProgress = v.object({
   run: uuid,
-  state: v.picklist(['running', 'done', 'stopped']),
+  state: v.picklist(['running', 'done', 'stopped', 'cancelled']),
   done: count,
   total: count,
   failed: count,

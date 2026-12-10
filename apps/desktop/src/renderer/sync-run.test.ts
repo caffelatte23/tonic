@@ -31,6 +31,10 @@ test.each<[string, Partial<SyncRun>]>([
     `前回の同期は${when}に 0 / 50 曲で止まりました。スマホの空きが足りなかったためです。`,
     { state: 'stopped', done: 0, bytes: 0 },
   ],
+  [
+    `前回の同期は${when}に 12 / 50 曲で止まりました。スマホで中止しました。`,
+    { state: 'cancelled' },
+  ],
 ])('%s', (text, change) => {
   expect(lastSync(run(change), at)).toBe(text);
 });
