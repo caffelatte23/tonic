@@ -361,6 +361,7 @@ describe('playlists', () => {
 });
 
 describe('plays', () => {
+  const otherPcId = 'a0af0e61-6231-4db1-ba90-bd74335f0b14' as PcId;
   const play = (at: number, from: PcId | null = pcId): StoredPlay => ({
     id: crypto.randomUUID(),
     trackId: 7 as TrackId,
@@ -483,7 +484,7 @@ describe('plays', () => {
     await saveSong(track, pcId);
     await savePlay(previousPlay);
     try {
-      await saveSong(track, 'a0af0e61-6231-4db1-ba90-bd74335f0b14' as PcId);
+      await saveSong(track, otherPcId);
       await savePlay(play(30));
       expect(await allPlays()).toHaveLength(2);
       expect(
@@ -495,6 +496,46 @@ describe('plays', () => {
       await removeSongs([track.id]);
     }
   });
+
+  test.each([
+    { owner: 'the same PC', legacyPcId: pcId, expectedAt: 20 },
+    { owner: 'another PC', legacyPcId: otherPcId, expectedAt: undefined },
+  ])(
+    'syncing a legacy song from $owner respects its last play',
+    async ({ legacyPcId, expectedAt }) => {
+      const original = song(7, 'a', 1);
+      const updated = song(7, 'b', 1);
+      await saveSong(original, pcId);
+      try {
+        const db = testDatabase('library.db');
+        db.prepare('update songs set pcId = null where id = ?').run(
+          original.id,
+        );
+        await savePlay(play(20, null));
+        const latest = db.prepare(
+          'select at from last_played where trackId = ?',
+        );
+        expect(latest.get(original.id)?.at).toBe(20);
+
+        const directory = join(String(Paths.document), 'songs');
+        mkdirSync(directory, { recursive: true });
+        writeFileSync(
+          join(directory, `${updated.id}.${updated.hash}.${updated.format}`),
+          'x',
+        );
+        expect(
+          await syncWith(
+            { tracks: [updated] },
+            { findPc: async () => ({ ...pc, legacyPcId }) },
+          ),
+        ).toMatchObject({ status: 'done', done: 1 });
+        expect(await allSongs()).toContainEqual(stored(updated));
+        expect(latest.get(updated.id)?.at).toBe(expectedAt);
+      } finally {
+        await removeSongs([original.id]);
+      }
+    },
+  );
 
   test('a failed timestamp write also rolls back the queued play', async () => {
     const track = song(7, 'a', 1);

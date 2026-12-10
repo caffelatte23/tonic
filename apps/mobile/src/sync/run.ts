@@ -41,7 +41,11 @@ export type SyncPorts = {
   keepCovers(ids: ReadonlySet<CoverId>): void;
 
   allSongs(): Promise<StoredSong[]>;
-  saveSong(track: SyncTrack, pcId: PcId): Promise<void>;
+  saveSong(
+    track: SyncTrack,
+    pcId: PcId,
+    legacyPcId?: PcId | null,
+  ): Promise<void>;
   saveMetadata(changed: readonly SyncTrack[]): Promise<void>;
   removeSongs(ids: readonly TrackId[]): Promise<void>;
   /** Replaces every playlist on the phone. */
@@ -456,5 +460,5 @@ async function bring(
     if (hash !== track.hash) throw new Error(`hash is ${hash}`);
     await ports.finishPart(track);
   }
-  await ports.saveSong(track, pc.pcId);
+  await ports.saveSong(track, pc.pcId, pc.legacyPcId);
 }

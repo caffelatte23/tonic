@@ -37,7 +37,11 @@ export async function allSongs(): Promise<StoredSong[]> {
 }
 
 /** Adds the song, or replaces the version of it the phone had. Its file must be in place already. */
-export async function saveSong(track: SyncTrack, pcId: PcId) {
+export async function saveSong(
+  track: SyncTrack,
+  pcId: PcId,
+  legacyPcId: PcId | null = pcId,
+) {
   const row = { ...track, pcId };
   (await library()).transaction((tx) => {
     const previous = tx
@@ -45,7 +49,7 @@ export async function saveSong(track: SyncTrack, pcId: PcId) {
       .from(songs)
       .where(eq(songs.id, track.id))
       .get();
-    if (previous?.pcId != null && previous.pcId !== pcId)
+    if (previous && (previous.pcId ?? legacyPcId) !== pcId)
       tx.delete(lastPlayed).where(eq(lastPlayed.trackId, track.id)).run();
     tx.insert(songs)
       .values(row)
