@@ -18,6 +18,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 
 import { makeFixtureLibrary } from '../scripts/make-fixture-library.ts';
 import { walk } from '../src/main/library/scan.ts';
+import { expectViewportSize } from './viewport.ts';
 import { importWelcomeFolder } from './welcome.ts';
 
 const appDir = join(import.meta.dirname, '..');
@@ -629,7 +630,7 @@ test('returning from an album preserves its grid scroll position', async () => {
     await app!.evaluate(({ BrowserWindow }) =>
       BrowserWindow.getAllWindows()[0]!.setContentSize(1440, 900),
     );
-    await page.waitForFunction(() => window.innerWidth >= 1440);
+    await expectViewportSize(page, 1440, 900);
     await page.getByRole('button', { name: 'アルバムに戻る' }).click();
     await expectFocus(card);
     expect(await card.textContent()).toBe(name);

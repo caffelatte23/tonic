@@ -20,6 +20,7 @@ import {
 } from 'playwright-core';
 import { afterAll, afterEach, expect, test } from 'vitest';
 
+import { expectViewportSize } from './viewport.ts';
 import { importWelcomeFolder } from './welcome.ts';
 
 const appDir = join(import.meta.dirname, '..');
@@ -299,9 +300,7 @@ test('settings keeps an unplugged output selected until the user changes it', as
       },
       [width, height] as const,
     );
-    await expect
-      .poll(() => page.evaluate(() => [innerWidth, innerHeight]))
-      .toEqual([width, height]);
+    await expectViewportSize(page, width, height);
     await trigger.scrollIntoViewIfNeeded();
     await screenshot(page, `d-07d-disconnected-${width}x${height}`);
   }
