@@ -116,6 +116,7 @@ export const tagEdit = v.pipe(
       albumArtist: v.exactOptional(text('albumArtist')),
       genre: v.exactOptional(text('genre')),
       trackNo: v.exactOptional(number('trackNo', '曲番号', maxTrackNo)),
+      renumberTracks: v.exactOptional(v.literal(true)),
       discNo: v.exactOptional(number('discNo', 'ディスク番号', maxDiscNo)),
       year: v.exactOptional(number('year', '年', maxYear)),
       cover: v.exactOptional(
@@ -142,7 +143,7 @@ export const tagEdit = v.pipe(
 );
 export type TagEdit = v.InferOutput<typeof tagEdit>;
 
-/** The arguments of `editTags`: distinct song ids, and an edit whose title and track number are for one song. */
+/** The arguments of `editTags`: distinct song ids in editor order, and the requested changes. */
 export const tagEditRequest = v.pipe(
   v.tuple([
     v.message(
@@ -165,6 +166,11 @@ export const tagEditRequest = v.pipe(
     ([ids, edit]) =>
       ids.length === 1 || !('title' in edit || 'trackNo' in edit),
     invalid('title and trackNo are for one song'),
+  ),
+  v.check(
+    ([ids, edit]) =>
+      !edit.renumberTracks || (ids.length > 1 && ids.length <= maxTrackNo),
+    invalid(`renumbering requires 2 to ${maxTrackNo} songs`),
   ),
   v.transform(([ids, edit]) => ({ ids, edit })),
 );

@@ -25,6 +25,7 @@ const gifNamedJpg = join(work, 'animated.jpg');
 const screenshotDir = process.env.SCREENSHOT_DIR;
 const firstAlbum = Array.from({ length: 10 }, (_, i) => i);
 const longSong = 12;
+const renumberLabel = 'トラック番号を、選んだ順に1から振り直す';
 const run = promisify(execFile);
 const newTags = {
   albumArtist: 'Fixture Ensemble',
@@ -39,6 +40,22 @@ const audioMd5 = (path: string) =>
     ['-v', 'error', '-i', path, '-map', '0:a', '-c', 'copy', '-f', 'md5', '-'],
     { encoding: 'utf8' },
   ).trim();
+
+const ffmpegMetadata = async (path: string) =>
+  (
+    await run(ffmpeg as unknown as string, [
+      '-hide_banner',
+      '-i',
+      path,
+      '-map',
+      '0:a',
+      '-c',
+      'copy',
+      '-f',
+      'null',
+      '-',
+    ])
+  ).stderr;
 
 let app: ElectronApplication | undefined;
 
@@ -57,7 +74,7 @@ afterAll(async () => {
   rmSync(work, { recursive: true, force: true });
 });
 
-test('ten songs get a new album and cover at once, still play to the end, and a paused or ended song can be edited but a playing one is left alone', async () => {
+test('batch tag edits renumber in chip order, preserve audio, and respect playback', async () => {
   app = await _electron.launch({
     executablePath,
     args: ['--force-device-scale-factor=1', appDir],
@@ -105,6 +122,60 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
         BrowserWindow.getAllWindows()[0]!.setContentSize(...size),
       [width, height] as const,
     );
+  await resize(1440, 900);
+  await page.getByRole('checkbox', { name: 'Song 9を選択' }).click();
+  await edit.click();
+  const renumber = editor.getByRole('checkbox', { name: renumberLabel });
+  expect(await renumber.count()).toBe(0);
+  await editor.getByRole('button', { name: 'キャンセル' }).click();
+  for (const number of [5, 7])
+    await page.getByRole('checkbox', { name: `Song ${number}を選択` }).click();
+  const renumbered = [5, 7, 9].map((number) =>
+    join(music, fixtureTrack(number - 1).relPath),
+  );
+  const beforeRenumber = await Promise.all(
+    renumbered.map((path) => parseFile(path)),
+  );
+  const beforeRenumberAudio = renumbered.map(audioMd5);
+  await edit.click();
+  expect(await editor.locator('header li').allTextContents()).toEqual([
+    'Song 5',
+    'Song 7',
+    'Song 9',
+  ]);
+  await renumber.waitFor();
+  expect(await renumber.isChecked()).toBe(false);
+  const renumberSave = editor.getByRole('button', { name: '保存' });
+  expect(await renumberSave.isDisabled()).toBe(true);
+  await renumber.click();
+  expect(await renumber.isChecked()).toBe(true);
+  expect(await editor.getByLabel('曲番号').isDisabled()).toBe(true);
+  if (screenshotDir)
+    await page.screenshot({
+      path: join(screenshotDir, 'd-08d-renumber-1440x900.png'),
+      scale: 'css',
+    });
+  await renumberSave.click();
+  await editor.waitFor({ state: 'hidden' });
+  const afterRenumber = await Promise.all(
+    renumbered.map((path) => parseFile(path)),
+  );
+  expect(afterRenumber.map(({ common }) => common)).toEqual(
+    beforeRenumber.map(({ common }, index) => ({
+      ...common,
+      trackNumber: index + 1,
+    })),
+  );
+  const renumberedMetadata = await Promise.all(renumbered.map(ffmpegMetadata));
+  for (const [index, metadata] of renumberedMetadata.entries()) {
+    expect(metadata).toMatch(
+      new RegExp(`^\\s*(?:track|tracknumber)\\s*:\\s*${index + 1}\\s*$`, 'im'),
+    );
+  }
+  expect(renumbered.map(audioMd5)).toEqual(beforeRenumberAudio);
+  for (const number of [5, 7, 9])
+    await page.getByRole('checkbox', { name: `Song ${number}を選択` }).click();
+
   await selectThree();
   const batch = firstAlbum
     .slice(0, 3)
@@ -123,19 +194,9 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
       genres: [newTags.genre],
       discNumber: newTags.discNo,
       title: `Song ${i + 1}`,
+      trackNumber: i + 1,
     });
-    const { stderr } = await run(ffmpeg as unknown as string, [
-      '-hide_banner',
-      '-i',
-      path,
-      '-map',
-      '0:a',
-      '-c',
-      'copy',
-      '-f',
-      'null',
-      '-',
-    ]);
+    const stderr = await ffmpegMetadata(path);
     expect(stderr).toMatch(/album_artist\s*:\s*Fixture Ensemble/i);
     expect(stderr).toMatch(/date\s*:\s*2024/i);
     expect(stderr).toMatch(/genre\s*:\s*Electronic/i);

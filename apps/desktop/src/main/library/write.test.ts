@@ -147,13 +147,20 @@ const pictures = (meta: Awaited<ReturnType<typeof parseFile>>) =>
     Buffer.from(data).toString('base64'),
   ]);
 
-async function seedPictures(path: string) {
+async function seedPictures(
+  path: string,
+  track?: { number: number; total: number },
+) {
   const { ByteVector, File, Picture, PictureType } =
     await import('node-taglib-sharp');
   const fixture = File.createFromPath(path);
   try {
     fixture.removeTags(fixture.tagTypes & ~fixture.tagTypesOnDisk);
     fixture.tag.discCount = 3;
+    if (track) {
+      fixture.tag.track = track.number;
+      fixture.tag.trackCount = track.total;
+    }
     fixture.tag.pictures = [
       Picture.fromFullData(
         ByteVector.fromByteArray(png),
@@ -183,10 +190,26 @@ async function audioBytes(path: string) {
   return stdout;
 }
 
-/** Raw tag records in the four fixture containers, omitting cover records and container padding. */
+function vorbisTagBytes(bytes: Buffer, start: number, omit: RegExp) {
+  const vendorEnd = start + 4 + bytes.readUInt32LE(start);
+  const tags = [bytes.subarray(start, vendorEnd)];
+  const count = bytes.readUInt32LE(vendorEnd);
+  let offset = vendorEnd + 4;
+  for (let i = 0; i < count; i++) {
+    const end = offset + 4 + bytes.readUInt32LE(offset);
+    const name = bytes.toString('utf8', offset + 4, end).split('=', 1)[0]!;
+    if (name !== 'METADATA_BLOCK_PICTURE' && !omit.test(name))
+      tags.push(bytes.subarray(offset, end));
+    offset = end;
+  }
+  return tags;
+}
+
+/** Raw tag records, omitting covers, container padding and the field under edit. */
 function nonPictureTagBytes(
   path: string,
   ext: (typeof formats)[number]['ext'],
+  omit = /^$/,
 ) {
   const bytes = readFileSync(path);
   const tags: Buffer[] = [];
@@ -195,29 +218,14 @@ function nonPictureTagBytes(
     for (;;) {
       const header = bytes.readUInt8(offset);
       const end = offset + 4 + bytes.readUIntBE(offset + 1, 3);
-      if ((header & 0x7f) === 4) tags.push(bytes.subarray(offset + 4, end));
+      if ((header & 0x7f) === 4)
+        tags.push(...vorbisTagBytes(bytes, offset + 4, omit));
       if (header & 0x80) return tags;
       offset = end;
     }
   }
-  if (ext === 'opus') {
-    const start = bytes.indexOf('OpusTags') + 8;
-    const vendorEnd = start + 4 + bytes.readUInt32LE(start);
-    tags.push(bytes.subarray(start, vendorEnd));
-    const count = bytes.readUInt32LE(vendorEnd);
-    let offset = vendorEnd + 4;
-    for (let i = 0; i < count; i++) {
-      const end = offset + 4 + bytes.readUInt32LE(offset);
-      if (
-        !bytes
-          .toString('utf8', offset + 4, end)
-          .startsWith('METADATA_BLOCK_PICTURE=')
-      )
-        tags.push(bytes.subarray(offset, end));
-      offset = end;
-    }
-    return tags;
-  }
+  if (ext === 'opus')
+    return vorbisTagBytes(bytes, bytes.indexOf('OpusTags') + 8, omit);
   if (ext === 'm4a') {
     const start = bytes.indexOf('ilst') - 4;
     const end = start + bytes.readUInt32BE(start);
@@ -225,7 +233,8 @@ function nonPictureTagBytes(
       const next = offset + bytes.readUInt32BE(offset);
       if (next <= offset || next > end)
         throw new Error('Invalid ilst atom size');
-      if (bytes.toString('ascii', offset + 4, offset + 8) !== 'covr')
+      const name = bytes.toString('ascii', offset + 4, offset + 8);
+      if (name !== 'covr' && !omit.test(name))
         tags.push(bytes.subarray(offset, next));
       offset = next;
     }
@@ -243,7 +252,8 @@ function nonPictureTagBytes(
     const size =
       version === 4 ? syncSafe(offset + 4) : bytes.readUInt32BE(offset + 4);
     const next = offset + 10 + size;
-    if (bytes.toString('ascii', offset, offset + 4) !== 'APIC')
+    const name = bytes.toString('ascii', offset, offset + 4);
+    if (name !== 'APIC' && !omit.test(name))
       tags.push(bytes.subarray(offset, next));
     offset = next;
   }
@@ -356,7 +366,25 @@ test.each(formats)('$ext reads back track number 255', async ({ relPath }) => {
   expect((await parseFile(path)).common.trackNumber).toBe(255);
 });
 
-describe.each(formats)('$ext with track 3 of 12', ({ ext }) => {
+describe.each(formats)('$ext with track 3 of 12', ({ ext, relPath }) => {
+  test('changing the track number preserves the total, other tags, pictures, and audio bytes', async () => {
+    const { path } = copyOf(relPath);
+    await seedPictures(path, { number: 3, total: 12 });
+    const before = await parseFile(path);
+    const audio = await audioBytes(path);
+    const trackTag = /^(TRCK|trkn|TRACKNUMBER)$/i;
+    const otherTags = nonPictureTagBytes(path, ext, trackTag);
+    expect(before.common).toMatchObject({ trackNumber: 3, trackTotal: 12 });
+    expect(before.common.picture).toHaveLength(2);
+
+    await writeTags(path, { trackNo: 1 });
+
+    const after = await parseFile(path);
+    expect(after.common).toEqual({ ...before.common, trackNumber: 1 });
+    expect(nonPictureTagBytes(path, ext, trackTag)).toEqual(otherTags);
+    expect(await audioBytes(path)).toEqual(audio);
+  });
+
   test('clearing the track number leaves no track number or total in the file', async () => {
     const { path } = await remux(ext, [
       ...['-map', '0:a', '-c', 'copy', '-metadata', 'track=3/12'],
@@ -505,8 +533,26 @@ describe('parseTagEdit', () => {
     ],
     ['one title for several songs', [1, 2], { title: 'T' }],
     ['one track number for several songs', [1, 2], { trackNo: 1 }],
+    ['renumbering one song', [1], { renumberTracks: true }],
+    [
+      'manual and automatic numbering together',
+      [1, 2],
+      { trackNo: 1, renumberTracks: true },
+    ],
+    [
+      'renumbering more than 255 songs',
+      Array.from({ length: 256 }, (_, i) => i + 1),
+      { renumberTracks: true },
+    ],
   ])('refuses %s', (_name, ids, edit) => {
     expect(() => parseTagEdit(ids, edit)).toThrow(/library:edit-tags/);
+  });
+
+  test('accepts renumbering by itself and keeps the requested song order', () => {
+    expect(parseTagEdit([9, 2, 4], { renumberTracks: true })).toEqual({
+      ids: [9, 2, 4],
+      edit: { renumberTracks: true },
+    });
   });
 
   test('takes track numbers up to 255, the most every format reads back', () => {

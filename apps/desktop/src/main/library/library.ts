@@ -864,11 +864,14 @@ export function openLibrary(
      * without waiting for the watcher. Queued with the scans, which never see a file halfway replaced.
      * Resolves with the songs whose files were left as they were.
      */
-    async editTags(ids: TrackId[], edit: TagEdit): Promise<TagEditError[]> {
+    async editTags(
+      ids: TrackId[],
+      { renumberTracks, ...edit }: TagEdit,
+    ): Promise<TagEditError[]> {
       const errors: TagEditError[] = [];
       await serialize(async () => {
         const changed = new Map<number, { root: Root; dirs: Set<string> }>();
-        for (const id of ids) {
+        for (const [index, id] of ids.entries()) {
           const row = db
             .select({ id: roots.id, path: roots.path, relPath: tracks.relPath })
             .from(tracks)
@@ -882,7 +885,10 @@ export function openLibrary(
           const { relPath, ...root } = row;
           try {
             // oxlint-disable-next-line react-doctor/async-await-in-loop -- one file at a time, as the scans read
-            await writeTags(join(root.path, relPath), edit);
+            await writeTags(
+              join(root.path, relPath),
+              renumberTracks ? { ...edit, trackNo: index + 1 } : edit,
+            );
           } catch (error) {
             errors.push({ id, error: (error as Error).message });
             continue;

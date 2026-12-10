@@ -14,6 +14,8 @@ import { parseFile, type IAudioMetadata } from 'music-metadata';
 import { tagEditRequest, type TagEdit } from '../../preload/bridge.ts';
 import { unscannedTempName } from './scan.ts';
 
+type FileTagEdit = Omit<TagEdit, 'renumberTracks'>;
+
 function shown(meta: IAudioMetadata, name: string) {
   return {
     ...toTrackTags(meta, name),
@@ -39,7 +41,7 @@ function otherPictures<T>(
   return pictures.filter((_, i) => i !== index);
 }
 
-function expected(before: IAudioMetadata, edit: TagEdit, name: string) {
+function expected(before: IAudioMetadata, edit: FileTagEdit, name: string) {
   const { cover, trackNo, discNo, year, genre, ...text } = edit;
   const common = { ...before.common, ...text };
   if (trackNo !== undefined) common.trackNumber = trackNo ?? undefined;
@@ -61,7 +63,11 @@ function expected(before: IAudioMetadata, edit: TagEdit, name: string) {
 
 const loadTaglibOnFirstEdit = () => import('node-taglib-sharp');
 
-async function tag(copy: string, format: AudioFormat | null, edit: TagEdit) {
+async function tag(
+  copy: string,
+  format: AudioFormat | null,
+  edit: FileTagEdit,
+) {
   const { ByteVector, File, Id3v2Settings, Picture, PictureType, TagTypes } =
     await loadTaglibOnFirstEdit();
   // keep genres as the text they were, instead of rewriting them as ID3v1 numbers
@@ -147,7 +153,7 @@ async function replace(from: string, to: string) {
  * Writes `edit` into a copy next to the song, reads the copy back, and only if it shows exactly what was asked
  * (and everything else as before) renames it over the song. On any failure the song is left as it was.
  */
-export async function writeTags(path: string, edit: TagEdit) {
+export async function writeTags(path: string, edit: FileTagEdit) {
   const tmp = join(dirname(path), unscannedTempName());
   const name = basename(path);
   try {
