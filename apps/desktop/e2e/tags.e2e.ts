@@ -157,6 +157,7 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
     await editor
       .getByLabel('アルバムアーティスト')
       .fill(fixtureTrack(0).tags?.album_artist ?? '');
+    if (album === 'Album 1') await editor.getByLabel('ディスク番号').fill('1');
     await editor.getByRole('button', { name: '保存' }).click();
     await editor.waitFor({ state: 'hidden' });
     for (const i of firstAlbum.slice(0, 3)) {
@@ -164,7 +165,9 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
       expect(metadata.common.album).toBe(album);
       expect(metadata.common.genres).toEqual([newTags.genre]);
       expect(metadata.common.year).toBe(newTags.year);
-      expect(metadata.common.discNumber).toBe(newTags.discNo);
+      expect(metadata.common.discNumber).toBe(
+        album === 'Album 1' ? 1 : newTags.discNo,
+      );
     }
   }
 
