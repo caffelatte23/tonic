@@ -211,8 +211,11 @@ async function expectTheme(name, expected) {
   for (let attempt = 0; attempt < 10; attempt++) {
     png = adbBinary('exec-out', 'screencap', '-p');
     const image = decodePng(png);
-    // an empty area: below the settings rows, above the tab bar; empty on the library screen too
-    bg = image.hexAt(image.width >> 1, Math.round(image.height * 0.6));
+    // the left gutter is the screen background in settings and on Home
+    bg = image.hexAt(
+      Math.round(image.width * 0.02),
+      Math.round(image.height * 0.6),
+    );
     if (close(bg, expected.bg)) break;
     await sleep(500);
   }
@@ -251,7 +254,7 @@ console.log(
 let originalChoice;
 try {
   await launch();
-  await tap('設定');
+  await tap('設定を開く');
   originalChoice = checkedThemeLabel();
 
   await tap('端末に合わせる');
@@ -298,7 +301,7 @@ try {
 } finally {
   try {
     if (originalChoice) {
-      await tap('設定');
+      await tap('設定を開く');
       await tap(originalChoice);
       console.log(`restored theme choice: ${originalChoice}`);
     }

@@ -49,7 +49,7 @@ export default function SyncScreen() {
           onCancel={cancel}
           cancelling={cancelling}
           onPair={() => router.push('/pair')}
-          onDone={() => router.navigate('/')}
+          onDone={() => router.navigate('/library')}
         />
       </Screen>
       <PlayerBar />

@@ -15,6 +15,7 @@ import { Paths } from 'expo-file-system';
 import { openDatabaseSync } from 'expo-sqlite';
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { finder, recentAlbums, viewLines } from '@/library/browse';
 import {
   coverIds,
   hasFile,
@@ -27,6 +28,7 @@ import {
   allPlaylists,
   allPlays,
   allSongs,
+  recentAlbumKeys,
   removePlays,
   removeSongs,
   savePlay,
@@ -230,6 +232,155 @@ const stored = (track: SyncTrack) => ({
   ...track,
   pcId,
 });
+
+test('recent albums use the latest play across their songs and reflect sync removals', async () => {
+  const tracks = [
+    {
+      ...song(6001, 'a', 1),
+      album: 'Recent A',
+      artist: 'Solo A',
+      albumArtist: 'Group',
+    },
+    {
+      ...song(6002, 'a', 1),
+      album: 'Recent A',
+      artist: 'Solo B',
+      albumArtist: 'Group',
+    },
+    { ...song(6003, 'a', 1), album: 'Recent A', artist: 'Solo C' },
+    { ...song(6004, 'a', 1), album: 'Recent B', artist: 'Solo A' },
+    { ...song(6005, 'a', 1), album: null },
+  ];
+  const ids = tracks.map(({ id }) => id);
+  const events = tracks.map(({ id: trackId }, index): StoredPlay => ({
+    id: `recent-${trackId}`,
+    trackId,
+    kind: 'play',
+    at: [100, 500, 200, 300, 600][index]!,
+    pcId,
+  }));
+  try {
+    for (const track of tracks) await saveSong(track, pcId);
+    for (const event of events) await savePlay(event);
+    expect(await recentAlbumKeys(2)).toEqual([
+      'Group\0Recent A',
+      'Solo A\0Recent B',
+    ]);
+    expect(await recentAlbumKeys(3)).toEqual([
+      'Group\0Recent A',
+      'Solo A\0Recent B',
+      'Solo C\0Recent A',
+    ]);
+    // The latest played song leaves the phone. Its album survives, using the earlier play.
+    await removeSongs(ids.slice(1, 2));
+    expect(await recentAlbumKeys(3)).toEqual([
+      'Solo A\0Recent B',
+      'Solo C\0Recent A',
+      'Group\0Recent A',
+    ]);
+    await removeSongs(ids.slice(0, 1));
+    expect(await recentAlbumKeys(3)).toEqual([
+      'Solo A\0Recent B',
+      'Solo C\0Recent A',
+    ]);
+  } finally {
+    await removeSongs(ids);
+    await removePlays(events.map(({ id }) => id));
+  }
+});
+
+test.runIf(process.env.TONIC_MEASURE_HOME === '1')(
+  'compares the recent albums query with the library list for 5,064 songs',
+  async ({ onTestFinished }) => {
+    const tracks = Array.from({ length: 5064 }, (_, index) => ({
+      ...song(10_000 + index, 'a', 1),
+      album: `Album ${Math.floor(index / 12)}`,
+      trackNo: (index % 12) + 1,
+    }));
+    onTestFinished(async () => {
+      await removeSongs(tracks.map(({ id }) => id));
+      await savePlaylists([]);
+    });
+    await savePlaylists([
+      {
+        id: 1 as PlaylistId,
+        name: 'Playlist 1',
+        trackIds: tracks.slice(0, 40).map(({ id }) => id),
+      },
+      {
+        id: 2 as PlaylistId,
+        name: 'Playlist 2',
+        trackIds: tracks.slice(-40).map(({ id }) => id),
+      },
+    ]);
+    const db = testDatabase('library.db');
+    for (const track of tracks) await saveSong(track, pcId);
+    const insert = db.prepare(
+      'insert into last_played (trackId, at) values (?, ?)',
+    );
+    db.exec('begin');
+    for (const { id } of tracks) insert.run(id, id);
+    db.exec('commit');
+
+    async function readLibrary() {
+      const [songs, playlists] = await Promise.all([
+        allSongs(),
+        allPlaylists(),
+      ]);
+      return finder(songs, playlists);
+    }
+    const libraryList = async () => viewLines(await readLibrary(), 'albums');
+    async function homeList() {
+      const [find, keys] = await Promise.all([
+        readLibrary(),
+        recentAlbumKeys(10),
+      ]);
+      return {
+        albums: viewLines(find, 'albums'),
+        playlists: viewLines(find, 'playlists'),
+        recent: recentAlbums(find, keys),
+      };
+    }
+    // Warm both paths, then alternate on the same fixture to share system load.
+    expect(await libraryList()).toHaveLength(422);
+    const expected = Array.from(
+      { length: 10 },
+      (_, index) => `Aoi Hoshino\0Album ${421 - index}`,
+    );
+    expect(await recentAlbumKeys(10)).toEqual(expected);
+    expect((await homeList()).recent.map(({ key }) => key)).toEqual(expected);
+    const listMs: number[] = [];
+    const queryMs: number[] = [];
+    const homeMs: number[] = [];
+    for (let run = 0; run < 9; run += 1) {
+      let start = performance.now();
+      const list = await libraryList();
+      listMs.push(performance.now() - start);
+      expect(list).toHaveLength(422);
+
+      start = performance.now();
+      const recent = await recentAlbumKeys(10);
+      queryMs.push(performance.now() - start);
+      expect(recent).toEqual(expected);
+
+      start = performance.now();
+      const home = await homeList();
+      homeMs.push(performance.now() - start);
+      expect(home.albums).toHaveLength(422);
+      expect(home.playlists).toHaveLength(2);
+      expect(home.recent.map(({ key }) => key)).toEqual(expected);
+    }
+    listMs.sort((a, b) => a - b);
+    queryMs.sort((a, b) => a - b);
+    homeMs.sort((a, b) => a - b);
+    const ratio = homeMs[4]! / listMs[4]!;
+    console.log(
+      'Home benchmark',
+      JSON.stringify({ listMs, queryMs, homeMs, ratio }),
+    );
+    expect(ratio).toBeLessThanOrEqual(1.2);
+  },
+);
 
 function fixtureCover(char: string): CoverId {
   const id = char.repeat(64);

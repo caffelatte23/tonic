@@ -92,7 +92,7 @@ const mixedLines = ({ tracks }: SongGroup) =>
     songLine(track, joined(track.artist ?? track.albumArtist, track.album)),
   );
 
-const albumTile = (
+export const albumTile = (
   group: SongGroup,
   sub: string | null | undefined,
 ): GroupLine => ({
@@ -109,6 +109,12 @@ export const artistAlbums = (artist: SongGroup): Line[] =>
   browser(views, artist.tracks)('albums', '').map((album) =>
     albumTile(album, null),
   );
+
+export function recentAlbums(find: Find, keys: readonly string[]): SongGroup[] {
+  if (keys.length === 0) return [];
+  const albums = new Map(find('albums', '').map((album) => [album.key, album]));
+  return keys.flatMap((key) => albums.get(key) ?? []);
+}
 
 /**
  * An artist's most played songs, at most `limit`, each with its album. A song counts the plays the PC knew at the last
@@ -152,6 +158,7 @@ function browseLines(groups: SongGroup[], view: BrowseView): Line[] {
     view,
     key: group.key,
     title: group.label,
+    cover: view === 'playlists' ? group.tracks[0] : undefined,
     sub:
       view === 'artists'
         ? artistText(group)
