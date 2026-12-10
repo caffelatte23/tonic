@@ -22,7 +22,7 @@ import {
 } from '../../../scripts/make-fixture-library.ts';
 import { parseTagEdit, writeTags } from './write.ts';
 
-import type { Cover } from '../../preload/bridge.ts';
+import type { Cover, TagEdit } from '../../preload/bridge.ts';
 
 const fail = vi.hoisted(() => ({ rename: false, readBackDiffers: false }));
 
@@ -147,6 +147,106 @@ const pictures = (meta: Awaited<ReturnType<typeof parseFile>>) =>
     Buffer.from(data).toString('base64'),
   ]);
 
+async function audioBytes(path: string) {
+  const { stdout } = await run(
+    ffmpeg as unknown as string,
+    ['-v', 'error', '-i', path, '-map', '0:a', '-c', 'copy', '-f', 'data', '-'],
+    { encoding: 'buffer' },
+  );
+  return stdout;
+}
+
+const newFields = [
+  {
+    edit: { albumArtist: 'New Album Artist' },
+    clear: { albumArtist: '' },
+    key: 'albumArtist',
+    value: 'New Album Artist',
+    nativeId: /^(TPE2|AART|ALBUM[ _]?ARTIST)$/i,
+  },
+  {
+    edit: { year: 2024 },
+    clear: { year: null },
+    key: 'year',
+    value: 2024,
+    nativeId: /^(TYER|TDRC|©day|DATE)$/i,
+  },
+  {
+    edit: { genre: 'Electronic' },
+    clear: { genre: '' },
+    key: 'genres',
+    value: ['Electronic'],
+    nativeId: /^(TCON|©gen|gnre|GENRE)$/i,
+  },
+  {
+    edit: { discNo: 2 },
+    clear: { discNo: null },
+    key: 'discNumber',
+    value: 2,
+    nativeId: /^(TPOS|disk|DISCNUMBER)$/i,
+  },
+] as const satisfies ReadonlyArray<{
+  edit: TagEdit;
+  clear: TagEdit;
+  key: keyof Awaited<ReturnType<typeof parseFile>>['common'];
+  value: unknown;
+  nativeId: RegExp;
+}>;
+
+describe.each(formats)('$ext', ({ relPath }) => {
+  test('edits and clears each new field without touching the audio, other tags, or artwork', async () => {
+    const { path } = copyOf(relPath);
+    const { ByteVector, File, Picture, PictureType } =
+      await import('node-taglib-sharp');
+    const fixture = File.createFromPath(path);
+    try {
+      fixture.removeTags(fixture.tagTypes & ~fixture.tagTypesOnDisk);
+      fixture.tag.discCount = 3;
+      fixture.tag.pictures = [
+        Picture.fromFullData(
+          ByteVector.fromByteArray(png),
+          PictureType.FrontCover,
+          'image/png',
+          '',
+        ),
+        Picture.fromFullData(
+          ByteVector.fromByteArray(back),
+          PictureType.BackCover,
+          'image/png',
+          '',
+        ),
+      ];
+      fixture.save();
+    } finally {
+      fixture.dispose();
+    }
+    const audio = await audioBytes(path);
+    let before = await parseFile(path);
+    expect(before.common.picture).toHaveLength(2);
+    expect(before.common.discTotal).toBe(3);
+
+    for (const { edit, clear, key, value, nativeId } of newFields) {
+      const untouched = (meta: typeof before) =>
+        Object.values(meta.native)
+          .flat()
+          .filter(({ id }) => !nativeId.test(id));
+      for (const [change, wanted] of [
+        [edit, value],
+        [clear, undefined],
+      ] as const) {
+        await writeTags(path, change);
+        const after = await parseFile(path);
+        expect(after.common[key]).toEqual(wanted);
+        expect(after.common.discTotal).toBe(3);
+        expect(untouched(after)).toEqual(untouched(before));
+        expect(after.common.picture).toEqual(before.common.picture);
+        expect(await audioBytes(path)).toEqual(audio);
+        before = after;
+      }
+    }
+  }, 30_000);
+});
+
 describe.each([
   ['mp3', ['-id3v2_version', '3']],
   ['flac', []],
@@ -235,6 +335,39 @@ describe('an MP3 keeps the kinds of tag it had', () => {
         native[type]!.find(({ id }) => /^(TALB|album)$/i.test(id))?.value,
       ).toBe('New');
   });
+
+  test('an ID3v1-only MP3 can store new fields beyond what ID3v1 supports', async () => {
+    const { path } = await remux('mp3', [...noId3v2, '-write_id3v1', '1']);
+    const { File, TagTypes } = await import('node-taglib-sharp');
+    const fixture = File.createFromPath(path);
+    try {
+      fixture.removeTags(fixture.tagTypes & ~TagTypes.Id3v1);
+      fixture.tag.title = 'Legacy Song';
+      fixture.tag.album = 'Legacy Album';
+      fixture.tag.year = 1990;
+      fixture.save();
+    } finally {
+      fixture.dispose();
+    }
+    const before = await parseFile(path);
+    expect(before.format.tagTypes).toEqual(['ID3v1']);
+    const audio = await audioMd5(path);
+    await writeTags(path, {
+      albumArtist: 'New Album Artist',
+      discNo: 2,
+      genre: 'Custom Genre',
+    });
+    const after = await parseFile(path);
+    expect(after.common).toMatchObject({
+      title: 'Legacy Song',
+      album: 'Legacy Album',
+      year: 1990,
+      albumArtist: 'New Album Artist',
+      discNumber: 2,
+      genres: ['Custom Genre'],
+    });
+    expect(await audioMd5(path)).toBe(audio);
+  });
 });
 
 test('a song whose name is as long as a name can be', async () => {
@@ -290,10 +423,11 @@ describe('parseTagEdit', () => {
     ['a song id that is not one', ['1'], { album: 'A' }],
     ['the same song twice', [1, 1], { album: 'A' }],
     ['nothing to change', [id], {}],
-    ['an unknown field', [id], { genre: 'Jazz' }],
+    ['an unknown field', [id], { discTotal: 3 }],
     ['a field of the wrong type', [id], { artist: 3 }],
     ['a track number below 1', [id], { trackNo: 0 }],
     ['a fractional track number', [id], { trackNo: 1.5 }],
+    ['a fractional year', [id], { year: 2024.5 }],
     [
       'cover bytes that are not bytes',
       [id],
@@ -309,6 +443,28 @@ describe('parseTagEdit', () => {
     expect(parseTagEdit([id], { trackNo: 255 }).edit).toEqual({ trackNo: 255 });
     expect(() => parseTagEdit([id], { trackNo: 256 })).toThrow(
       '曲番号は 1〜255 にしてください',
+    );
+  });
+
+  test('accepts all four new fields in a batch edit and trims text', () => {
+    expect(
+      parseTagEdit([id, 2], {
+        albumArtist: '  Ensemble ',
+        year: 2024,
+        genre: ' Jazz ',
+        discNo: 2,
+      }).edit,
+    ).toEqual({
+      albumArtist: 'Ensemble',
+      year: 2024,
+      genre: 'Jazz',
+      discNo: 2,
+    });
+    expect(() => parseTagEdit([id], { year: 10000 })).toThrow(
+      '年は 1〜9999 にしてください',
+    );
+    expect(() => parseTagEdit([id], { discNo: 256 })).toThrow(
+      'ディスク番号は 1〜255 にしてください',
     );
   });
 
