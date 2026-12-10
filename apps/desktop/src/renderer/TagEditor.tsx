@@ -23,9 +23,11 @@ import {
   type TagEdit,
   type TrackRow,
 } from '../preload/bridge.ts';
+import { Checkbox } from '../ui/checkbox.ts';
 import { Input } from '../ui/input.ts';
 import { Cover as TrackCover } from './Cover.tsx';
-import { ellipsis } from './libraryStyles.ts';
+import { Icon } from './icons.tsx';
+import { ellipsis, focusRing } from './libraryStyles.ts';
 
 const fields = [
   ['title', 'タイトル'],
@@ -89,6 +91,7 @@ export function EditTags({
       ) as Record<Field, string>,
   );
   const [cover, setCover] = useState<TagEdit['cover']>();
+  const [renumberTracks, setRenumberTracks] = useState(false);
   const [readingCover, setReadingCover] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<[id: string, message: string][]>([]);
@@ -121,10 +124,11 @@ export function EditTags({
       })
       .map(([field]) => field),
   );
-  const edit = useMemo(
-    () => toEdit(values, initial, cover),
-    [values, initial, cover],
-  );
+  const edit = useMemo(() => {
+    const next = toEdit(values, initial, cover);
+    if (renumberTracks) next.renumberTracks = true;
+    return next;
+  }, [values, initial, cover, renumberTracks]);
 
   const save = useCallback(
     async (event: FormEvent) => {
@@ -205,7 +209,7 @@ export function EditTags({
         </ul>
         {many && (
           <p className={label}>
-            {tracks.length} 曲 · タイトルと曲番号は1曲ずつ直せます
+            {tracks.length} 曲 · タイトルは1曲ずつ直せます
           </p>
         )}
       </header>
@@ -253,6 +257,14 @@ export function EditTags({
               />
             ))}
           </div>
+          {many && (
+            <RenumberField
+              checked={renumberTracks}
+              saving={saving}
+              overLimit={tracks.length > maxTrackNo}
+              onChange={setRenumberTracks}
+            />
+          )}
           {errors.length > 0 && (
             <ul
               role='alert'
@@ -304,6 +316,77 @@ export function EditTags({
         </div>
       </div>
     </form>
+  );
+}
+
+function RenumberField({
+  checked,
+  saving,
+  overLimit,
+  onChange,
+}: {
+  checked: boolean;
+  saving: boolean;
+  overLimit: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const id = useId();
+  const hintId = useId();
+  const onCheckedChange = useCallback(
+    (state: boolean | 'indeterminate') => onChange(state === true),
+    [onChange],
+  );
+  return (
+    <div className={cx(stack, css({ mt: '6' }))}>
+      <label
+        htmlFor={id}
+        className={css({
+          display: 'flex',
+          alignItems: 'center',
+          gap: '2',
+          cursor: 'pointer',
+          textStyle: 'label',
+        })}
+      >
+        <Checkbox.Root
+          id={id}
+          checked={checked}
+          onCheckedChange={onCheckedChange}
+          disabled={saving || overLimit}
+          aria-describedby={overLimit ? hintId : undefined}
+          className={cx(
+            focusRing,
+            css({
+              flexShrink: 0,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              w: '[18px]',
+              h: '[18px]',
+              borderWidth: '1px',
+              borderColor: 'control',
+              rounded: 'thumb',
+              _checked: {
+                bg: 'accent',
+                borderColor: 'accent',
+                color: 'onAccent',
+              },
+              _disabled: { opacity: 0.4, cursor: 'not-allowed' },
+            }),
+          )}
+        >
+          <Checkbox.Indicator aria-hidden>
+            <Icon name='check' size='inline' />
+          </Checkbox.Indicator>
+        </Checkbox.Root>
+        トラック番号を、選んだ順に1から振り直す
+      </label>
+      {overLimit && (
+        <p id={hintId} className={label}>
+          一度に振り直せるのは{maxTrackNo}曲までです
+        </p>
+      )}
+    </div>
   );
 }
 

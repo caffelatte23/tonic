@@ -239,6 +239,24 @@ test('a tag edit lists the new tags at once, keeps the ids and bumps seq by one 
   }
 });
 
+test('batch edits keep track numbers by default and renumber in request order when selected', async () => {
+  const lib = await open();
+  const titles = ['Song 6', 'Song 2', 'Song 5'];
+  const ids = titles.map(
+    (title) => lib.view().tracks.find((track) => track.title === title)!.id,
+  );
+  const numbers = () =>
+    ids.map(
+      (id) => lib.view().tracks.find((track) => track.id === id)?.trackNo,
+    );
+
+  expect(numbers()).toEqual([6, 2, 5]);
+  expect(await lib.editTags(ids, { year: 2025 })).toEqual([]);
+  expect(numbers()).toEqual([6, 2, 5]);
+  expect(await lib.editTags(ids, { renumberTracks: true })).toEqual([]);
+  expect(numbers()).toEqual([1, 2, 3]);
+});
+
 test('plays are counted per song with the latest time; skips, resent plays and plays of an unknown song are not', async () => {
   let changes = 0;
   library = openLibrary(dbFile, () => changes++);
