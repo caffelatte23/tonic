@@ -126,21 +126,21 @@ function LineHeading({ title, height }: { title: string; height: number }) {
   );
 }
 
-const LineRow = memo(function LineRow({
+export const LineRow = memo(function LineRow({
   line,
   height,
-  ruled,
+  ruled = false,
   cover,
-  searchResults,
-  playing,
+  searchResults = false,
+  playing = false,
   onPress,
 }: {
   line: Exclude<Line, { type: 'heading' }>;
   height: number;
-  ruled: boolean;
+  ruled?: boolean;
   cover?: StoredSong;
-  searchResults: boolean;
-  playing: boolean;
+  searchResults?: boolean;
+  playing?: boolean;
   onPress: () => void;
 }) {
   const { theme } = useAppTheme();

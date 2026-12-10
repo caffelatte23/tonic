@@ -1,4 +1,4 @@
-import { memo, type Ref } from 'react';
+import { memo, type ReactElement, type Ref } from 'react';
 import { FlatList, Pressable, Text } from 'react-native';
 
 import { Cover } from '@/components/cover';
@@ -10,11 +10,15 @@ import type { Line } from '@/library/browse';
 export function CoverGrid({
   lines,
   onOpen,
+  header,
+  initialNumToRender,
   ref,
 }: {
   lines: Line[];
   /** Called with an album's key. */
   onOpen: (key: string) => void;
+  header?: ReactElement;
+  initialNumToRender?: number;
   ref?: Ref<FlatList<Line>>;
 }) {
   const { theme } = useAppTheme();
@@ -31,6 +35,8 @@ export function CoverGrid({
       numColumns={2}
       keyExtractor={({ key }) => key}
       renderItem={renderTile}
+      ListHeaderComponent={header}
+      initialNumToRender={initialNumToRender}
       columnWrapperStyle={{ gap }}
       contentContainerStyle={{
         paddingHorizontal: layout.phonePaddingX,

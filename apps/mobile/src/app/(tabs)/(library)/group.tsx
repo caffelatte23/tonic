@@ -58,7 +58,7 @@ export default function GroupScreen() {
         </Text>
         <Button
           label='ライブラリに戻る'
-          onPress={() => router.dismissTo('/')}
+          onPress={() => router.dismissTo('/library')}
         />
       </View>
     );

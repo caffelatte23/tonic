@@ -172,6 +172,7 @@ export const sizes = {
   rowPc: 52,
   rowPhone: 60,
   thumb: 44, // phone song covers, mini player
+  recentAlbumPhone: 150,
   miniProgress: 2, // phone mini player progress line
   tabUnderline: 2, // phone library view switch
   emptyIcon: 76, // phone empty library

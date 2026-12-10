@@ -10,6 +10,7 @@ export default function TabsLayout() {
   return (
     <LibraryProvider>
       <NativeTabs
+        backBehavior='history'
         backgroundColor={colors.bar}
         disableIndicator
         rippleColor={colors.selected}
@@ -27,6 +28,10 @@ export default function TabsLayout() {
           },
         }}
       >
+        <NativeTabs.Trigger name='(home)'>
+          <NativeTabs.Trigger.Icon md='home' />
+          <NativeTabs.Trigger.Label>ホーム</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
         <NativeTabs.Trigger name='(library)'>
           <NativeTabs.Trigger.Icon md='library_music' />
           <NativeTabs.Trigger.Label>ライブラリ</NativeTabs.Trigger.Label>
@@ -34,10 +39,6 @@ export default function TabsLayout() {
         <NativeTabs.Trigger name='sync'>
           <NativeTabs.Trigger.Icon md='sync' />
           <NativeTabs.Trigger.Label>同期</NativeTabs.Trigger.Label>
-        </NativeTabs.Trigger>
-        <NativeTabs.Trigger name='settings'>
-          <NativeTabs.Trigger.Icon md='settings' />
-          <NativeTabs.Trigger.Label>設定</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
       </NativeTabs>
     </LibraryProvider>

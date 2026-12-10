@@ -1,4 +1,15 @@
-import { asc, count, eq, sql, sum, type Column } from 'drizzle-orm';
+import { albumKey } from '@tonic/core/tags';
+import {
+  asc,
+  count,
+  desc,
+  eq,
+  max,
+  ne,
+  sql,
+  sum,
+  type Column,
+} from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/expo-sqlite';
 import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
 import { openDatabaseSync } from 'expo-sqlite';
@@ -105,7 +116,7 @@ export async function savePlaylists(all: readonly SyncPlaylist[]) {
 
 /** Queues an event for the PC and remembers the latest counted play of the local song. */
 export async function savePlay(play: StoredPlay) {
-  (await library()).transaction((tx) => {
+  const kept = (await library()).transaction((tx) => {
     tx.insert(plays).values(play).run();
     if (play.kind !== 'play') return;
 
@@ -124,7 +135,35 @@ export async function savePlay(play: StoredPlay) {
         set: { at: sql`max(${lastPlayed.at}, excluded.at)` },
       })
       .run();
+    return true;
   });
+  if (kept) for (const refresh of lastPlayListeners) refresh();
+}
+
+const lastPlayListeners = new Set<() => void>();
+
+export function onLastPlay(refresh: () => void) {
+  lastPlayListeners.add(refresh);
+  return () => void lastPlayListeners.delete(refresh);
+}
+
+/** Albums that still have a played song on the phone, by their most recent play. */
+export async function recentAlbumKeys(limit: number): Promise<string[]> {
+  const albumArtist = sql<string>`coalesce(${songs.albumArtist}, ${songs.artist}, '')`;
+  const latest = max(lastPlayed.at);
+  const rows = (await library())
+    .select({ album: songs.album, albumArtist })
+    .from(lastPlayed)
+    .innerJoin(songs, eq(songs.id, lastPlayed.trackId))
+    .where(ne(songs.album, ''))
+    .groupBy(songs.album, albumArtist)
+    .orderBy(desc(latest), asc(songs.album), asc(albumArtist))
+    .limit(limit)
+    .all();
+  return rows.flatMap(
+    ({ album, albumArtist }) =>
+      albumKey({ album, albumArtist, artist: null }) ?? [],
+  );
 }
 
 /** Oldest first. */

@@ -1,6 +1,7 @@
 import { randomUUID } from 'expo-crypto';
 import { Paths } from 'expo-file-system';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
+import Storage from 'expo-sqlite/kv-store';
 import { useCallback, useRef, useState } from 'react';
 
 import {
@@ -91,9 +92,14 @@ function syncNow(
 }
 
 const awakeTag = 'sync';
+const lastSyncKey = 'lastSyncAt';
 
 /** The shared tab state. `onEnd` refreshes the library after each attempt to sync. */
 export function useSync(onEnd: () => void) {
+  const [lastSyncAt, setLastSyncAt] = useState(() => {
+    const time = Number(Storage.getItemSync(lastSyncKey));
+    return Number.isFinite(time) && time > 0 ? time : null;
+  });
   const [view, setView] = useState<SyncView>({ status: 'looking' });
   const busy = useRef(false);
   const active = useRef<AbortController | undefined>(undefined);
@@ -133,6 +139,15 @@ export function useSync(onEnd: () => void) {
             },
             controller.signal,
           );
+          if (result.status === 'done' && result.failed === 0) {
+            const time = Date.now();
+            setLastSyncAt(time);
+            try {
+              Storage.setItemSync(lastSyncKey, String(time));
+            } catch (error) {
+              console.warn('[sync] last sync time not kept', error);
+            }
+          }
           setView(
             result.status === 'changed'
               ? {
@@ -178,5 +193,5 @@ export function useSync(onEnd: () => void) {
     [onEnd],
   );
 
-  return { view, check, cancel, cancelling };
+  return { view, check, cancel, cancelling, lastSyncAt };
 }

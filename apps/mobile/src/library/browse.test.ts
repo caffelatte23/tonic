@@ -239,9 +239,12 @@ function arrive(href: ReturnType<typeof groupHref>) {
         screens: {
           '(library)': {
             path: '(library)',
-            screens: { index: '', group: 'group' },
+            screens: { library: 'library', group: 'group' },
           },
-          settings: 'settings',
+          '(home)': {
+            path: '(home)',
+            screens: { index: '', settings: 'settings' },
+          },
         },
       },
       player: 'player',
