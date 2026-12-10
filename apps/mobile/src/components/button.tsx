@@ -3,7 +3,7 @@ import { Pressable, Text } from 'react-native';
 import { useAppTheme } from '@/theme/app-theme';
 
 /**
- * The phone's text button, as the `button` recipe's touch size: primary is filled, secondary outlined.
+ * The phone's text button. Primary and danger are filled, secondary is outlined.
  * A compact one fits beside a title.
  */
 export function Button({
@@ -15,13 +15,19 @@ export function Button({
 }: {
   label: string;
   onPress: () => void;
-  kind?: 'primary' | 'secondary';
+  kind?: 'primary' | 'secondary' | 'danger';
   compact?: boolean;
   disabled?: boolean;
 }) {
   const { theme } = useAppTheme();
   const { colors, sizes, space } = theme;
-  const primary = kind === 'primary';
+  const fill = kind === 'danger' ? colors.danger : colors.accent;
+  const outlined = kind === 'secondary';
+  const text = {
+    primary: colors.onAccent,
+    secondary: colors.text,
+    danger: colors.onDanger,
+  }[kind];
   return (
     <Pressable
       accessibilityRole='button'
@@ -34,8 +40,8 @@ export function Button({
         paddingHorizontal: compact ? space[4] : space[6],
         borderRadius: theme.radii.pill,
         borderWidth: 1,
-        borderColor: primary ? colors.accent : colors.control,
-        backgroundColor: primary ? colors.accent : 'transparent',
+        borderColor: outlined ? colors.control : fill,
+        backgroundColor: outlined ? 'transparent' : fill,
         alignItems: 'center',
         justifyContent: 'center',
         overflow: 'hidden',
@@ -45,7 +51,7 @@ export function Button({
       <Text
         style={[
           compact ? theme.text.label : theme.text.section,
-          { color: primary ? colors.onAccent : colors.text },
+          { color: text },
         ]}
       >
         {label}

@@ -51,6 +51,7 @@ export type ColorRole =
   | 'mark'
   | 'toastAction' // the button on a toast, whose ground is the text color
   | 'focus'
+  | 'scrim'
   | 'danger'
   | 'onDanger'; // destructive actions only (delete, disconnect)
 
@@ -72,6 +73,7 @@ export const themes: Record<ThemeName, Record<ColorRole, string>> = {
     mark: palette.amber[500],
     toastAction: palette.amber[800],
     focus: palette.sand[100],
+    scrim: '#00000080',
     danger: palette.red[400],
     onDanger: palette.charcoal[950],
   },
@@ -91,6 +93,7 @@ export const themes: Record<ThemeName, Record<ColorRole, string>> = {
     mark: palette.gray[950],
     toastAction: palette.gray[0],
     focus: palette.gray[950],
+    scrim: '#00000080',
     danger: palette.red[700],
     onDanger: palette.gray[0],
   },
@@ -146,6 +149,7 @@ export const radii = {
   control: 4,
   hero: 6,
   toast: 8,
+  dialog: 16,
   pill: 9999,
 } as const;
 

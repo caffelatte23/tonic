@@ -13,7 +13,9 @@ import {
 import { drizzle } from 'drizzle-orm/expo-sqlite';
 import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
 import { openDatabaseSync } from 'expo-sqlite';
+import Storage from 'expo-sqlite/kv-store';
 
+import { keepCovers, keepOnly } from '@/library/files';
 import { lastPlayed, playlists, plays, songs } from '@/library/schema';
 
 import migrations from '../../drizzle/migrations';
@@ -33,15 +35,26 @@ export type StoredPlay = PlayReport['events'][number] & { pcId: PcId | null };
 const inList = (column: Column, ids: readonly (number | string)[]) =>
   sql`${column} in (select value from json_each(${JSON.stringify(ids)}))`;
 
+const downloadDeletionKey = 'deleteDownloadsPending';
+
+export const hasPendingDownloadDeletion = () =>
+  Storage.getItemSync(downloadDeletionKey) !== null;
+
 async function openDb() {
   const db = drizzle(openDatabaseSync('library.db'));
   await migrate(db, migrations);
+  finishDownloadDeletion(db);
   return db;
 }
 
+type LibraryDb = Awaited<ReturnType<typeof openDb>>;
 let opened: ReturnType<typeof openDb> | undefined;
 /** The phone's library, opened and migrated on first use. Only this module writes to it. */
-const library = () => (opened ??= openDb());
+const library = () =>
+  (opened ??= openDb().catch((error: unknown) => {
+    opened = undefined;
+    throw error;
+  }));
 
 export async function allSongs(): Promise<StoredSong[]> {
   return (await library()).select().from(songs);
@@ -79,10 +92,34 @@ export async function saveMetadata(changed: readonly SyncTrack[]) {
 }
 
 export async function removeSongs(ids: readonly TrackId[]) {
-  (await library()).transaction((tx) => {
-    tx.delete(lastPlayed).where(inList(lastPlayed.trackId, ids)).run();
-    tx.delete(songs).where(inList(songs.id, ids)).run();
+  removeSongRows(await library(), ids);
+}
+
+function removeSongRows(db: LibraryDb, ids: readonly TrackId[] | 'all') {
+  db.transaction((tx) => {
+    tx.delete(lastPlayed)
+      .where(ids === 'all' ? undefined : inList(lastPlayed.trackId, ids))
+      .run();
+    tx.delete(songs)
+      .where(ids === 'all' ? undefined : inList(songs.id, ids))
+      .run();
+    if (ids === 'all') tx.delete(playlists).run();
   });
+}
+
+function finishDownloadDeletion(db: LibraryDb) {
+  if (!hasPendingDownloadDeletion()) return;
+  // Commit the rows first so the file sweep can never leave a dangling song row.
+  removeSongRows(db, 'all');
+  keepOnly([]);
+  keepCovers(new Set());
+  Storage.removeItemSync(downloadDeletionKey);
+}
+
+export async function deleteDownloads(stopPlayback: () => void) {
+  Storage.setItemSync(downloadDeletionKey, '1');
+  stopPlayback();
+  finishDownloadDeletion(await library());
 }
 
 /** In the order they were made on the PC, which is the order of their ids. */

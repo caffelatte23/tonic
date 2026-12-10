@@ -29,6 +29,8 @@ function statusMessage(
   view: Exclude<SyncView, { status: 'ready' | 'running' | 'finishing' }>,
 ) {
   switch (view.status) {
+    case 'unchecked':
+      return { title: '同期する内容を確認しましょう', icon: 'sync' } as const;
     case 'looking':
       return { title: 'PCを探しています…', icon: 'desktop_windows' } as const;
     case 'unpaired':
@@ -267,6 +269,8 @@ function nextStep(
   { onPair, onRetry }: { onPair: () => void; onRetry: () => void },
 ) {
   switch (status) {
+    case 'unchecked':
+      return { label: '同期する内容を確認する', onPress: onRetry };
     case 'unpaired':
       return { label: 'PCとつなぐ', onPress: onPair };
     case 'no-permission':

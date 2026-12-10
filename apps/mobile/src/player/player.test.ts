@@ -219,6 +219,40 @@ beforeEach(() => {
   };
 });
 
+test('stopping clears playback, the queue, and controls without undoing counted plays', async () => {
+  const on = await playing(songs(2), 0);
+  const { player, hearFor } = on;
+  hearFor(100_000);
+  expect(on.counted).toEqual(['play 1']);
+
+  player.stop();
+  player.toggle();
+  on.settle();
+
+  expect(player.state().status).toBe('idle');
+  expect(player.positionMs()).toBe(0);
+  expect(on.heard()).toBeNull();
+  expect(on.lockScreen()).toBeNull();
+  expect(on.lists.size).toBe(0);
+  expect(on.counted).toEqual(['play 1']);
+});
+
+test('a play still preparing audio cannot start after stopping', async () => {
+  const on = phone();
+  const ready = Promise.withResolvers<void>();
+  const player = createPlayer(
+    { ...on.ports, prepare: () => ready.promise },
+    on.record,
+  );
+  const start = player.play(songs(1), 0);
+  player.stop();
+  ready.resolve();
+  await start;
+  on.settle();
+  expect(player.state().status).toBe('idle');
+  expect(on.lists.size).toBe(0);
+});
+
 async function playing(
   queue: StoredSong[],
   index: number,

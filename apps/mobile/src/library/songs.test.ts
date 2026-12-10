@@ -14,6 +14,7 @@ import { drizzle } from 'drizzle-orm/expo-sqlite';
 import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
 import { Paths } from 'expo-file-system';
 import { openDatabaseSync } from 'expo-sqlite';
+import Storage from 'expo-sqlite/kv-store';
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { finder, recentAlbums, viewLines } from '@/library/browse';
@@ -29,6 +30,7 @@ import {
   allPlaylists,
   allPlays,
   allSongs,
+  deleteDownloads,
   recentAlbumKeys,
   removePlays,
   removeSongs,
@@ -40,7 +42,12 @@ import {
   type StoredPlay,
 } from '@/library/songs';
 import { forgetPairing, loadPairing } from '@/sync/pc';
-import { runSync, type SyncPorts } from '@/sync/run';
+import { previewSync, runSync, type SyncPorts } from '@/sync/run';
+import {
+  readThemePreference,
+  saveThemePreference,
+  themeKey,
+} from '@/theme/preference';
 
 import migrations from '../../drizzle/migrations';
 
@@ -59,6 +66,23 @@ import type {
 } from '@tonic/core/sync';
 
 const secure = vi.hoisted(() => ({ value: '' }));
+const faults = vi.hoisted(() => ({
+  afterFileDelete: undefined as ((path: string) => void) | undefined,
+  beforeStorageRemove: undefined as (() => void) | undefined,
+}));
+vi.mock('expo-sqlite/kv-store', () => {
+  const entries = new Map<string, string>();
+  return {
+    default: {
+      getItemSync: (key: string) => entries.get(key) ?? null,
+      setItemSync: (key: string, value: string) => entries.set(key, value),
+      removeItemSync: (key: string) => {
+        faults.beforeStorageRemove?.();
+        entries.delete(key);
+      },
+    },
+  };
+});
 vi.mock('expo-secure-store', () => ({
   getItemAsync: async () => secure.value,
   setItemAsync: async (_: string, value: string) => {
@@ -103,6 +127,7 @@ vi.mock('expo-file-system', async () => {
     }
     delete() {
       rmSync(this.path);
+      faults.afterFileDelete?.(this.path);
     }
     async write(bytes: Uint8Array) {
       writeFileSync(this.path, bytes);
@@ -244,6 +269,112 @@ const stored = (track: SyncTrack) => ({
   ...track,
   pcId,
 });
+
+test.each(['none', 'stop', 'rows', 'song file', 'cover file', 'journal'])(
+  'deleting downloads preserves the outbox and pairing after interruption at %s',
+  async (interrupt) => {
+    const track = song(841, 'a', 1);
+    const tracks = [track, song(842, 'b', 1)];
+    const play = {
+      id: 'before-delete',
+      trackId: track.id,
+      kind: 'play',
+      at: 1,
+      pcId,
+    } satisfies StoredPlay;
+    const songDir = join(String(Paths.document), 'songs');
+    const coverDir = join(String(Paths.document), 'covers');
+    const db = testDatabase('library.db');
+    const crash = () => {
+      throw new Error('interrupted');
+    };
+    try {
+      secure.value = JSON.stringify(pc);
+      saveThemePreference(Storage, 'mono');
+      mkdirSync(songDir, { recursive: true });
+      for (const each of tracks) {
+        writeFileSync(
+          join(songDir, `${each.id}.${each.hash}.${each.format}`),
+          'x',
+        );
+        await saveSong(each, pcId);
+      }
+      writeFileSync(join(songDir, 'old.part'), 'x');
+      await saveCover(fixtureCover('e'), Uint8Array.of(1), 1);
+      writeFileSync(join(coverDir, `${fixtureCover('f')}.part`), 'x');
+      await savePlaylists([
+        {
+          id: 1 as PlaylistId,
+          name: 'Saved',
+          trackIds: tracks.map(({ id }) => id),
+        },
+      ]);
+      await savePlay(play);
+
+      if (interrupt === 'rows')
+        db.exec(`
+        CREATE TRIGGER interrupt_delete BEFORE DELETE ON songs
+        BEGIN SELECT RAISE(ABORT, 'interrupted'); END;
+      `);
+      if (interrupt === 'song file' || interrupt === 'cover file') {
+        const dir = interrupt === 'song file' ? songDir : coverDir;
+        faults.afterFileDelete = (path) => {
+          if (path.startsWith(dir)) crash();
+        };
+      }
+      if (interrupt === 'journal') faults.beforeStorageRemove = crash;
+      const result = await deleteDownloads(
+        interrupt === 'stop' ? crash : () => {},
+      ).then(
+        () => 'complete',
+        (error: Error) => error.message,
+      );
+      expect(result).toBe(interrupt === 'none' ? 'complete' : 'interrupted');
+
+      for (const row of await allSongs()) expect(hasFile(row)).toBe(true);
+      expect(await allPlays()).toEqual([play]);
+      db.exec('DROP TRIGGER IF EXISTS interrupt_delete');
+      faults.afterFileDelete = undefined;
+      faults.beforeStorageRemove = undefined;
+
+      vi.resetModules();
+      const restarted = await import('@/library/songs');
+      expect(await restarted.allSongs()).toEqual([]);
+      expect(await restarted.allPlaylists()).toEqual([]);
+      expect(await restarted.recentAlbumKeys(1)).toEqual([]);
+      expect(readdirSync(songDir)).toEqual([]);
+      expect(readdirSync(coverDir)).toEqual([]);
+      expect(await restarted.allPlays()).toEqual([play]);
+      expect(await loadPairing()).toEqual(pc);
+      expect(readThemePreference(Storage)).toBe('mono');
+
+      const plan = await previewSync(pc, {
+        allSongs: restarted.allSongs,
+        hasFile,
+        syncSnapshot: async () => ({ tracks }),
+      });
+      expect(plan.add).toEqual(tracks);
+      expect(plan.transfer).toEqual(tracks);
+      writeFileSync(
+        join(songDir, `${track.id}.${track.hash}.${track.format}`),
+        'x',
+      );
+      await restarted.saveSong(track, pcId);
+      vi.resetModules();
+      expect(await (await import('@/library/songs')).allSongs()).toEqual([
+        stored(track),
+      ]);
+    } finally {
+      db.exec('DROP TRIGGER IF EXISTS interrupt_delete');
+      faults.afterFileDelete = undefined;
+      faults.beforeStorageRemove = undefined;
+      await deleteDownloads(() => {});
+      await removePlays([play.id]);
+      await forgetPairing();
+      Storage.removeItemSync(themeKey);
+    }
+  },
+);
 
 test('unpairing keeps downloaded songs, covers, playlists and both play records', async () => {
   const cover = { id: fixtureCover('e'), color: '#123456' };
