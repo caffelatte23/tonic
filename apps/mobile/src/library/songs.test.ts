@@ -9,7 +9,10 @@ import { join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
 import { isCoverId } from '@tonic/core/sync';
+import { drizzle } from 'drizzle-orm/expo-sqlite';
+import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
 import { Paths } from 'expo-file-system';
+import { openDatabaseSync } from 'expo-sqlite';
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import {
@@ -34,6 +37,8 @@ import {
   type StoredPlay,
 } from '@/library/songs';
 import { runSync, type SyncPorts } from '@/sync/run';
+
+import migrations from '../../drizzle/migrations';
 
 import type {
   ContentHash,
@@ -99,14 +104,25 @@ vi.mock('expo-file-system', async () => {
   };
 });
 
-afterAll(() =>
-  rmSync(String(Paths.document), { recursive: true, force: true }),
-);
+const databases = new Map<string, DatabaseSync>();
+
+function testDatabase(name: string) {
+  const opened = databases.get(name);
+  if (opened) return opened;
+  const db = new DatabaseSync(':memory:');
+  databases.set(name, db);
+  return db;
+}
+
+afterAll(() => {
+  for (const db of databases.values()) db.close();
+  rmSync(String(Paths.document), { recursive: true, force: true });
+});
 
 // expo-sqlite's part that Drizzle calls, on Node's SQLite
 vi.mock('expo-sqlite', () => ({
-  openDatabaseSync() {
-    const db = new DatabaseSync(':memory:');
+  openDatabaseSync(name: string) {
+    const db = testDatabase(name);
     const run = (sql: string, params: SQLInputValue[], arrays: boolean) => {
       const statement = db.prepare(sql);
       statement.setReturnArrays(arrays);
@@ -127,7 +143,14 @@ vi.mock('../../drizzle/migrations', () => {
   const folder = join(import.meta.dirname, '../../drizzle');
   const journal = JSON.parse(
     readFileSync(join(folder, 'meta/_journal.json'), 'utf8'),
-  ) as { entries: { idx: number; tag: string }[] };
+  ) as {
+    entries: {
+      idx: number;
+      tag: string;
+      when: number;
+      breakpoints: boolean;
+    }[];
+  };
   const migrations = Object.fromEntries(
     journal.entries.map(({ idx, tag }) => [
       `m${String(idx).padStart(4, '0')}`,
@@ -416,6 +439,82 @@ describe('plays', () => {
     expect(home.requests).toHaveLength(3);
   });
 
+  test('the latest counted play survives upload and a new file, until sync removes the song', async () => {
+    const original = song(7, 'a', 1);
+    const updated = song(7, 'b', 1);
+    await saveSong(original, pcId);
+    const [earlier, later, skip] = [play(10), play(20), play(21)] as const;
+    await keep([later, earlier, skip]);
+    const home = storingPc();
+    expect(await home.sync()).toMatchObject({ status: 'done' });
+    expect([...home.events.keys()]).toEqual(idsOf([earlier, later, skip]));
+    expect(await allPlays()).toEqual([]);
+
+    const latest = () =>
+      testDatabase('library.db')
+        .prepare('select * from last_played where trackId = ?')
+        .get(original.id);
+    expect(latest()).toEqual({ trackId: original.id, at: 20 });
+
+    const directory = join(String(Paths.document), 'songs');
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(
+      join(directory, `${updated.id}.${updated.hash}.${updated.format}`),
+      'x',
+    );
+    expect(await syncWith({ tracks: [updated] })).toMatchObject({ done: 1 });
+    expect(await allSongs()).toContainEqual(stored(updated));
+    expect(latest()).toEqual({ trackId: original.id, at: 20 });
+
+    expect(
+      await syncWith({
+        tracks: [],
+        removed: [
+          { id: updated.id, hash: updated.hash, reason: 'removed-on-pc' },
+        ],
+      }),
+    ).toMatchObject({ removed: 1 });
+    expect(latest()).toBeUndefined();
+  });
+
+  test('another PC reusing a track ID gets no timestamp from the old song', async () => {
+    const track = song(7, 'a', 1);
+    const previousPlay = play(20);
+    await saveSong(track, pcId);
+    await savePlay(previousPlay);
+    try {
+      await saveSong(track, 'a0af0e61-6231-4db1-ba90-bd74335f0b14' as PcId);
+      await savePlay(play(30));
+      expect(await allPlays()).toHaveLength(2);
+      expect(
+        testDatabase('library.db')
+          .prepare('select * from last_played where trackId = ?')
+          .get(track.id),
+      ).toBeUndefined();
+    } finally {
+      await removeSongs([track.id]);
+    }
+  });
+
+  test('a failed timestamp write also rolls back the queued play', async () => {
+    const track = song(7, 'a', 1);
+    await saveSong(track, pcId);
+    const db = testDatabase('library.db');
+    db.exec(`
+      create temp trigger fail_last_play before insert on last_played
+      begin select raise(abort, 'timestamp write failed'); end;
+    `);
+    try {
+      await expect(savePlay(play(20))).rejects.toThrow(
+        'timestamp write failed',
+      );
+      expect(await allPlays()).toEqual([]);
+    } finally {
+      db.exec('drop trigger fail_last_play');
+      await removeSongs([track.id]);
+    }
+  });
+
   test('cut off before the answer, the same events go again', async () => {
     const plays = [play(1), play(2)];
     await keep(plays);
@@ -652,4 +751,60 @@ test('the additive migration preserves legacy songs, playlists and unsent plays'
   } finally {
     db.close();
   }
+});
+
+test('upgrading a main database keeps its rows and backfills last plays once', async () => {
+  const name = 'before-last-played.db';
+  const raw = testDatabase(name);
+  const db = drizzle(openDatabaseSync(name));
+  await migrate(db, {
+    ...migrations,
+    journal: {
+      entries: migrations.journal.entries.filter(({ idx }) => idx <= 4),
+    },
+  });
+  raw.exec(`
+    insert into songs (id, hash, size, format, title, durationMs, pcId, sampleRate)
+    values (1, 'first', 123, 'flac', 'Song 1', 1000, 'pc', 48000),
+           (2, 'second', 456, 'flac', 'Song 2', 2000, null, null),
+           (3, 'third', 789, 'flac', 'Song 3', 3000, 'pc', null);
+    insert into playlists (id, name, trackIds, smart)
+    values (1, 'Playlist 1', '[2,1]', 1), (2, 'Playlist 2', '[3]', 0);
+    insert into plays (id, trackId, kind, at, pcId)
+    values ('latest', 1, 'play', 20, 'pc'),
+           ('earlier', 1, 'play', 10, 'pc'),
+           ('skip', 1, 'skip', 30, 'pc'),
+           ('legacy', 2, 'play', 40, null),
+           ('another-pc', 1, 'play', 50, 'other-pc'),
+           ('removed-song', 4, 'play', 60, 'pc');
+  `);
+  const libraryRows = () => ({
+    songs: raw.prepare('select * from songs order by id').all(),
+    playlists: raw.prepare('select * from playlists order by id').all(),
+    plays: raw.prepare('select * from plays order by id').all(),
+  });
+  const before = libraryRows();
+  expect(before.songs).toHaveLength(3);
+  expect(before.playlists).toHaveLength(2);
+  expect(before.plays).toHaveLength(6);
+
+  await migrate(db, migrations);
+  expect(libraryRows()).toEqual(before);
+  const latest = raw.prepare('select * from last_played order by trackId');
+  expect(latest.all()).toEqual([
+    { trackId: 1, at: 20 },
+    { trackId: 2, at: 40 },
+  ]);
+
+  raw.exec('update last_played set at = 70 where trackId = 1');
+  const migrated = () => ({
+    ...libraryRows(),
+    lastPlayed: latest.all(),
+    journal: raw
+      .prepare('select * from __drizzle_migrations order by id')
+      .all(),
+  });
+  const after = migrated();
+  await migrate(db, migrations);
+  expect(migrated()).toEqual(after);
 });

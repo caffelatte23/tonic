@@ -51,3 +51,9 @@ export const plays = sqliteTable('plays', {
   /** The song's, so `trackId` is an id of that PC. */
   pcId: text().$type<PcId>(),
 });
+
+/** The latest counted play of each song on this phone. */
+export const lastPlayed = sqliteTable('last_played', {
+  trackId: integer().$type<TrackId>().primaryKey(),
+  at: integer().notNull(),
+});
