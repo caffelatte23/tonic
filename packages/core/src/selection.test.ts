@@ -227,6 +227,34 @@ describe('followAlbums', () => {
   });
 
   test.each([
+    [null, 'Compilation'],
+    ['Compilation', 'New Compilation'],
+    ['Compilation', ''],
+  ])(
+    'keeps songs selected when album artist changes from %s to %j',
+    (before, after) => {
+      const original = tracks.slice(0, 2).map((track) => ({
+        ...track,
+        albumArtist: before,
+      }));
+      const selection = { playlists: [], albums: [albumKey(original[0]!)!] };
+      const edit = { albumArtist: after };
+      const edited = original.map((track) => ({
+        ...track,
+        albumArtist: after || null,
+      }));
+
+      expect([
+        ...selectedTracks(
+          followAlbums(selection, original, edit),
+          { tracks: edited, playlists: [] },
+          now,
+        ),
+      ]).toEqual([1, 2]);
+    },
+  );
+
+  test.each([
     ['songs of an album that is not chosen', tracks.slice(3), { album: 'New' }],
     ['another tag', tracks.slice(0, 3), {}],
     ['the album name removed', tracks.slice(0, 3), { album: '' }],

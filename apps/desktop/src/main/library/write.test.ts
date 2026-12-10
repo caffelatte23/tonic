@@ -183,7 +183,7 @@ const newFields = [
     clear: { discNo: null },
     key: 'discNumber',
     value: 2,
-    nativeId: /^(TPOS|disk|DISCNUMBER)$/i,
+    nativeId: /^(TPOS|disk|DISCNUMBER|DISCTOTAL|TOTALDISCS)$/i,
   },
 ] as const satisfies ReadonlyArray<{
   edit: TagEdit;
@@ -237,7 +237,13 @@ describe.each(formats)('$ext', ({ relPath }) => {
         await writeTags(path, change);
         const after = await parseFile(path);
         expect(after.common[key]).toEqual(wanted);
-        expect(after.common.discTotal).toBe(3);
+        const clearingDisc = key === 'discNumber' && wanted === undefined;
+        expect(
+          Object.values(after.native)
+            .flat()
+            .filter(({ id }) => clearingDisc && nativeId.test(id)),
+        ).toEqual([]);
+        expect(after.common.discTotal).toBe(clearingDisc ? undefined : 3);
         expect(untouched(after)).toEqual(untouched(before));
         expect(after.common.picture).toEqual(before.common.picture);
         expect(await audioBytes(path)).toEqual(audio);

@@ -188,6 +188,21 @@ test('ten songs get a new album and cover at once, still play to the end, and a 
   expect(await editor.getByLabel('ジャンル').getAttribute('placeholder')).toBe(
     '複数の値',
   );
+  const mixedYear = editor.getByLabel('年', { exact: true });
+  expect(await mixedYear.getAttribute('placeholder')).toBe('複数の値');
+  const mixedGenre = editor.getByLabel('ジャンル');
+  const saveTags = editor.getByRole('button', { name: '保存' });
+  await mixedGenre.fill(' ');
+  expect(await saveTags.isDisabled()).toBe(true);
+  await mixedGenre.clear();
+  await mixedYear.fill(' ');
+  expect(await saveTags.isDisabled()).toBe(true);
+  await mixedYear.fill('2025');
+  expect(await saveTags.isEnabled()).toBe(true);
+  await mixedYear.clear();
+  expect(await saveTags.isDisabled()).toBe(true);
+  await editor.getByLabel('アルバム', { exact: true }).clear();
+  expect(await saveTags.isEnabled()).toBe(true);
   await page.keyboard.press('Escape');
   await editor.waitFor({ state: 'hidden' });
 
