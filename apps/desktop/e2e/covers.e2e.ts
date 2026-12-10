@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +9,7 @@ import {
   parsePairResponse,
   parseTrackList,
 } from '@tonic/core/sync';
+import { parseFile } from 'music-metadata';
 import { _electron } from 'playwright-core';
 import { expect, test } from 'vitest';
 
@@ -16,7 +17,7 @@ import { makeFixtureLibrary } from '../scripts/make-fixture-library.ts';
 import { writeTags } from '../src/main/library/write.ts';
 import { importWelcomeFolder } from './welcome.ts';
 
-test('embedded covers are shared, and broken or missing pictures use album artwork', async () => {
+test('embedded covers are shared, and dropping a replacement updates the library and phone', async () => {
   const work = mkdtempSync(join(tmpdir(), 'tonic-e2e-covers-'));
   const packagedApp = process.env.TONIC_E2E_EXECUTABLE;
   const executablePath =
@@ -25,7 +26,7 @@ test('embedded covers are shared, and broken or missing pictures use album artwo
   const music = join(work, 'music');
   const app = await _electron.launch({
     executablePath,
-    args: packagedApp ? [] : [appDir],
+    args: ['--force-device-scale-factor=1', ...(packagedApp ? [] : [appDir])],
     env: {
       ...process.env,
       TONIC_USER_DATA: join(work, 'profile'),
@@ -66,6 +67,7 @@ test('embedded covers are shared, and broken or missing pictures use album artwo
     }, music);
 
     const page = await app.firstWindow();
+    page.setDefaultTimeout(5_000);
     await importWelcomeFolder(page);
     await page.getByText('4 曲', { exact: true }).waitFor();
     const { tracks } = await page.evaluate(() => window.tonic.library());
@@ -120,6 +122,110 @@ test('embedded covers are shared, and broken or missing pictures use album artwo
     );
     console.info(
       `[sync] received one ${downloaded.length}-byte JPEG for two tracks`,
+    );
+
+    const browserWindow = await app.browserWindow(page);
+    await browserWindow.evaluate((win) => win.setContentSize(1440, 900));
+    const png = Buffer.from(
+      await app.evaluate(({ nativeImage }) => [
+        ...nativeImage
+          .createFromBitmap(Buffer.from([235, 151, 20, 255]), {
+            width: 1,
+            height: 1,
+          })
+          .toPNG(),
+      ]),
+    );
+    const replacement = join(work, 'replacement.png');
+    writeFileSync(replacement, png);
+    const oldFile = readFileSync(first);
+    const track = ordered[0]!;
+    const cell = page.getByRole('cell', { name: track.title, exact: true });
+    await page.getByRole('checkbox', { name: `${track.title}を選択` }).click();
+    const edit = page.getByRole('button', { name: 'タグを編集' });
+    await edit.click();
+    const editor = page.getByRole('form', { name: 'タグを編集' });
+    const dropTarget = editor.getByTestId('tag-cover-drop');
+    const cdp = await page.context().newCDPSession(page);
+    const drag = async (
+      type: 'dragEnter' | 'dragOver' | 'drop',
+      files: string[],
+      overCover = true,
+    ) => {
+      const box = (await dropTarget.boundingBox())!;
+      await cdp.send('Input.dispatchDragEvent', {
+        type,
+        x: overCover ? box.x + box.width / 2 : 5,
+        y: overCover ? box.y + box.height / 2 : 5,
+        data: { items: [], files, dragOperationsMask: 1 },
+      });
+    };
+    const beginDrag = async (files: string[]) => {
+      await drag('dragEnter', files);
+      await drag('dragOver', files);
+    };
+    const hint = dropTarget.getByText('画像をドロップ');
+    const alert = editor.getByRole('alert');
+    const save = editor.getByRole('button', { name: '保存', exact: true });
+    const preview = editor.getByRole('img', { name: '新しいジャケット' });
+    for (const files of [[first], [replacement, first], [music]]) {
+      await beginDrag(files);
+      await hint.waitFor();
+      await drag('drop', files);
+      await hint.waitFor({ state: 'hidden' });
+      expect(await alert.textContent()).toBe(
+        'ジャケットは JPEG か PNG の画像にしてください',
+      );
+      expect(await save.isDisabled()).toBe(true);
+      expect(await preview.count()).toBe(0);
+      await editor.getByRole('button', { name: 'キャンセル' }).click();
+      await editor.waitFor({ state: 'hidden' });
+      await edit.click();
+    }
+
+    await beginDrag([replacement]);
+    await hint.waitFor();
+    const screenshotDir = process.env.SCREENSHOT_DIR;
+    await expect
+      .poll(() => page.evaluate(() => [innerWidth, innerHeight]))
+      .toEqual([1440, 900]);
+    if (screenshotDir)
+      await page.screenshot({
+        path: join(screenshotDir, 'd-08c-drag-over-1440x900.png'),
+        scale: 'css',
+      });
+    await drag('dragOver', [replacement], false);
+    await hint.waitFor({ state: 'hidden' });
+    await drag('dragOver', [replacement]);
+    await drag('drop', [replacement]);
+    await expect
+      .poll(() => preview.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBe(1);
+    await alert.waitFor({ state: 'hidden' });
+    expect(readFileSync(first)).toEqual(oldFile);
+    await save.click();
+    await editor.waitFor({ state: 'hidden' });
+    const embedded = (await parseFile(first)).common.picture;
+    expect(embedded).toHaveLength(1);
+    expect(embedded?.[0]?.format).toBe('image/png');
+    expect(Buffer.from(embedded![0]!.data)).toEqual(png);
+    const newId = createHash('sha256').update(png).digest('hex');
+    const libraryCover = cell.locator(`img[src="tonic-cover:${newId}/480"]`);
+    await expect
+      .poll(() =>
+        libraryCover.evaluate((img: HTMLImageElement) => img.naturalWidth),
+      )
+      .toBe(1);
+    const synced = parseTrackList(
+      await (await fetch(`${base}/tracks`, { headers })).json(),
+    );
+    expect(synced?.tracks.find(({ id }) => id === track.id)?.cover?.id).toBe(
+      newId,
+    );
+    const newCover = await fetch(`${base}/covers/${newId}`, { headers });
+    expect(newCover.status).toBe(200);
+    expect(Buffer.from(await newCover.arrayBuffer())).toEqual(
+      readFileSync(join(work, 'profile', 'covers', newId, '480.jpg')),
     );
 
     await page.evaluate(
