@@ -2,7 +2,6 @@ import { router } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 
-import { Button } from '@/components/button';
 import { Icon } from '@/components/icon-button';
 import { Screen } from '@/components/screen';
 import { SearchField } from '@/components/search-field';
@@ -20,11 +19,8 @@ import { useAppTheme } from '@/theme/app-theme';
 
 export default function LibraryScreen() {
   const { songs } = useLibrary();
-  const syncButton = (
-    <Button compact label='同期' onPress={() => router.navigate('/sync')} />
-  );
   return (
-    <Screen title='ライブラリ' action={syncButton}>
+    <Screen title='ライブラリ'>
       {songs.status === 'failed' && (
         <Note text='曲の一覧を読み込めませんでした。アプリを開き直してください。' />
       )}
@@ -48,7 +44,7 @@ function Browse({ find }: { find: Find }) {
       />
       <ViewSwitch view={view} onChange={setView} />
       {lines.length === 0 ? (
-        <Note text='スマホにはまだプレイリストがありません。PCの Tonic の「同期」でプレイリストを選んでから、右上の「同期」を押してください。' />
+        <Note text='スマホにはまだプレイリストがありません。PCの Tonic の「同期」でプレイリストを選んでから、「同期」タブで同期してください。' />
       ) : (
         <View style={{ flex: 1, marginHorizontal: -layout.phonePaddingX }}>
           {view === 'albums' ? (
@@ -108,7 +104,7 @@ function Empty() {
           { color: colors.textSub, textAlign: 'center' },
         ]}
       >
-        PCの Tonic の「同期」で曲を選んでから、右上の「同期」を押してください。
+        PCの Tonic の「同期」で曲を選んでから、「同期」タブで同期してください。
       </Text>
     </View>
   );

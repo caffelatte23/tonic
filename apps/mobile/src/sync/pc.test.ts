@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { parseTrackList } from '@tonic/core/sync';
+import { pairingUrl, parseTrackList } from '@tonic/core/sync';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { saveCover } from '@/library/files';
@@ -14,6 +14,7 @@ import {
   syncSnapshot,
 } from '@/sync/pc';
 import { runSync, type SyncPorts } from '@/sync/run';
+import { pairWithOffer, type PairingState } from '@/sync/use-pairing';
 
 import type {
   CoverId,
@@ -195,6 +196,73 @@ test('pairing with another PC does not transfer permission to remove legacy song
   expect(await loadPairing()).toMatchObject({
     pcId: offer.pcId,
     legacyPcId: pairing.pcId,
+  });
+});
+
+describe('pairing screen', () => {
+  const offer: PairingOffer = {
+    v: 1,
+    pcId: 'acf59572-1910-4db9-a523-598739614069' as PcId,
+    host: '192.168.150.20',
+    port: 41234,
+    code: 'test',
+    expiresAt: Date.now() + 60_000,
+  };
+  const accepts = () =>
+    vi.stubGlobal('fetch', async (url: string) =>
+      String(url).endsWith('/pair')
+        ? Response.json({ pcId: offer.pcId, token: 'new', pcName: 'Other' })
+        : new Response(null, { status: 204 }),
+    );
+  const states = async (url: string) => {
+    const seen: PairingState[] = [];
+    await pairWithOffer(url, (next) => seen.push(next));
+    return seen.map((state) => state.status);
+  };
+
+  test('an unpaired phone ends paired with the PC it scanned', async () => {
+    accepts();
+    expect(await loadPairing()).toBeNull();
+    expect(await states(pairingUrl(offer))).toEqual(['connecting', 'paired']);
+    expect(await loadPairing()).toMatchObject({
+      pcId: offer.pcId,
+      host: offer.host,
+      pcName: 'Other',
+    });
+  });
+
+  test.each([
+    [
+      'the PC refuses the code',
+      async () => new Response(null, { status: 403 }),
+    ],
+    [
+      'another PC answers',
+      async () =>
+        Response.json({ pcId: pairing.pcId, token: 'x', pcName: 'X' }),
+    ],
+    [
+      'the PC cannot be reached',
+      async () => {
+        throw new TypeError('Network request failed');
+      },
+    ],
+  ])('a failed re-pairing keeps the saved PC: %s', async (_, fetch) => {
+    secure.json = JSON.stringify(pairing);
+    vi.stubGlobal('fetch', fetch);
+    expect(await states(pairingUrl(offer))).toEqual(['connecting', 'failed']);
+    expect(await loadPairing()).toEqual(pairing);
+  });
+
+  test('an expired or foreign code keeps the saved PC and asks the PC nothing', async () => {
+    secure.json = JSON.stringify(pairing);
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    vi.stubGlobal('fetch', fetch);
+    const expired = pairingUrl({ ...offer, expiresAt: Date.now() - 1 });
+    expect(await states(expired)).toEqual(['failed']);
+    expect(await states('https://example.com/')).toEqual(['failed']);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await loadPairing()).toEqual(pairing);
   });
 });
 

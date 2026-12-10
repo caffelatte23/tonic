@@ -175,6 +175,9 @@ export const sizes = {
   miniProgress: 2, // phone mini player progress line
   tabUnderline: 2, // phone library view switch
   emptyIcon: 76, // phone empty library
+  scanFrame: 200, // phone pairing: the square the QR code goes in
+  scanCorner: 40, // its corner marks
+  scanStroke: 3,
   thumbPc: 36,
   playerCoverPc: 56,
   playPc: 40,

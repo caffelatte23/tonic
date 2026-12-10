@@ -2,6 +2,7 @@ import { bytes } from '@tonic/core/sync';
 import {
   ActivityIndicator,
   FlatList,
+  Linking,
   ScrollView,
   Text,
   View,
@@ -32,9 +33,9 @@ function statusMessage(
       return { title: 'PCを探しています…', icon: 'desktop_windows' } as const;
     case 'unpaired':
       return {
-        title: 'PCと未接続',
-        icon: 'link_off',
-        text: '設定の「PC」からペアリングしてください。',
+        title: 'PCとつなぎましょう',
+        icon: 'link',
+        text: 'PCのTonicで「スマホをつなぐ」を開き、表示されたQRコードを読み取ります。',
       } as const;
     case 'no-pc':
       return {
@@ -46,7 +47,7 @@ function statusMessage(
       return {
         title: stopped,
         icon: 'sync_problem',
-        text: '設定の「PC」からローカルネットワークへのアクセスを許可してください。',
+        text: 'PCとつなぐには、ローカルネットワークへのアクセスの許可が必要です。設定から許可してください。',
       } as const;
     case 'no-room':
       return {
@@ -98,7 +99,7 @@ export function SyncLine({
   onRetry,
   onCancel,
   cancelling,
-  onSettings,
+  onPair,
   onDone,
 }: {
   view: SyncView;
@@ -106,19 +107,14 @@ export function SyncLine({
   onRetry: () => void;
   onCancel: () => void;
   cancelling: boolean;
-  onSettings: () => void;
+  onPair: () => void;
   onDone: () => void;
 }) {
   if (view.status === 'ready') return <Preview view={view} onStart={onStart} />;
   if (view.status === 'running' || view.status === 'finishing')
     return <Running view={view} onCancel={onCancel} cancelling={cancelling} />;
   return (
-    <Result
-      view={view}
-      onRetry={onRetry}
-      onSettings={onSettings}
-      onDone={onDone}
-    />
+    <Result view={view} onRetry={onRetry} onPair={onPair} onDone={onDone} />
   );
 }
 
@@ -265,22 +261,41 @@ function Running({
   );
 }
 
+/** The main button under a result: what gets the sync going again from there. */
+function nextStep(
+  status: SyncView['status'],
+  { onPair, onRetry }: { onPair: () => void; onRetry: () => void },
+) {
+  switch (status) {
+    case 'unpaired':
+      return { label: 'PCとつなぐ', onPress: onPair };
+    case 'no-permission':
+      return {
+        label: '設定を開く',
+        onPress: () => void Linking.openSettings(),
+      };
+    case 'no-pc':
+      return { label: 'もう一度探す', onPress: onRetry };
+    default:
+      return { label: 'もう一度確認する', onPress: onRetry };
+  }
+}
+
 function Result({
   view,
   onRetry,
-  onSettings,
+  onPair,
   onDone,
 }: {
   view: Exclude<SyncView, { status: 'ready' | 'running' | 'finishing' }>;
   onRetry: () => void;
-  onSettings: () => void;
+  onPair: () => void;
   onDone: () => void;
 }) {
   const { theme } = useAppTheme();
   const { colors, space } = theme;
   const status = statusMessage(view);
-  const settings =
-    view.status === 'unpaired' || view.status === 'no-permission';
+  const unpaired = view.status === 'unpaired';
   const offline = view.status === 'no-pc';
   const done = view.status === 'done' && view.failed === 0;
   return (
@@ -328,19 +343,20 @@ function Result({
         (done ? (
           <Button label='ライブラリへ' onPress={onDone} kind='secondary' />
         ) : (
-          <Button
-            label={
-              settings
-                ? '設定を開く'
-                : offline
-                  ? 'もう一度探す'
-                  : 'もう一度確認する'
-            }
-            onPress={settings ? onSettings : onRetry}
-          />
+          <Button {...nextStep(view.status, { onPair, onRetry })} />
         ))}
+      {unpaired && (
+        <Text
+          style={[
+            theme.text.caption,
+            { color: colors.textSub, textAlign: 'center' },
+          ]}
+        >
+          スマホとPCを同じWi-Fiにつないでおいてください
+        </Text>
+      )}
       {offline && (
-        <Button label='PCの設定を開く' onPress={onSettings} kind='secondary' />
+        <Button label='PCとつなぎ直す' onPress={onPair} kind='secondary' />
       )}
     </View>
   );

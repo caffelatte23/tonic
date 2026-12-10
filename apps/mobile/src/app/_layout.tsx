@@ -53,6 +53,10 @@ export default function RootLayout() {
             name='player'
             options={{ animation: 'slide_from_bottom', headerShown: false }}
           />
+          <Stack.Screen
+            name='pair'
+            options={{ animation: 'slide_from_bottom', headerShown: false }}
+          />
         </Stack>
       </ThemeProvider>
     </AppThemeContext>

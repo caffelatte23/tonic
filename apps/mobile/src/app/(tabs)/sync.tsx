@@ -63,7 +63,7 @@ export default function SyncScreen() {
           onRetry={() => void check()}
           onCancel={cancel}
           cancelling={cancelling}
-          onSettings={() => router.navigate('/settings')}
+          onPair={() => router.push('/pair')}
           onDone={() => router.navigate('/')}
         />
       </Screen>
