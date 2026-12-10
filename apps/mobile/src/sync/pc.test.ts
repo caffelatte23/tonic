@@ -7,6 +7,7 @@ import { saveCover } from '@/library/files';
 import {
   downloadCover,
   findPc,
+  forgetPairing,
   loadPairing,
   pair,
   reportStorage,
@@ -233,6 +234,20 @@ describe('pairing screen', () => {
       pcId: offer.pcId,
       host: offer.host,
       pcName: 'Other',
+    });
+  });
+
+  test('a phone can pair again after forgetting its PC and remembers the owner of legacy songs and plays', async () => {
+    secure.json = JSON.stringify(pairing);
+    await forgetPairing();
+    expect(await loadPairing()).toBeNull();
+    expect(JSON.parse(secure.json)).toEqual({ legacyPcId: pairing.pcId });
+
+    accepts();
+    expect(await states(pairingUrl(offer))).toEqual(['connecting', 'paired']);
+    expect(await loadPairing()).toMatchObject({
+      pcId: offer.pcId,
+      legacyPcId: pairing.pcId,
     });
   });
 

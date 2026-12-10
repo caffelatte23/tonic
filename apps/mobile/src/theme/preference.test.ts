@@ -31,6 +31,15 @@ test('a saved theme reads back', () => {
   expect(readThemePreference(store)).toBe('dark');
 });
 
+test.each(['system', 'dark', 'mono'])(
+  'keeps the existing %s setting',
+  (value) => {
+    const store = memoryStore();
+    store.setItemSync('theme', value);
+    expect(readThemePreference(store)).toBe(value);
+  },
+);
+
 test('a store that throws reads as system', () => {
   const store: KeyValueStore = {
     getItemSync: () => {
