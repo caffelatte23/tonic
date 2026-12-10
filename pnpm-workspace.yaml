@@ -1,15 +1,6 @@
 packages:
   - apps/*
   - packages/*
-onlyBuiltDependencies:
-  - '@parcel/watcher'
-  - ffmpeg-static
-  - lefthook
-# better-sqlite3 ships N-API prebuilds that load in both Node and Electron; its node-gyp build must not run
-# esbuild (drizzle-kit) gets its binary from the optional platform package; the postinstall only verifies it
-ignoredBuiltDependencies:
-  - better-sqlite3
-  - esbuild
 # React Native's Android C++ builds break on Windows when paths pass 260 chars;
 # the isolated .pnpm/<name>@<version>_<hash>/node_modules/ segment pushes them over.
 nodeLinker: hoisted
@@ -24,3 +15,21 @@ overrides:
 # apps/mobile builds expo-audio from source for this. Drop both when a release has the fix.
 patchedDependencies:
   expo-audio: patches/expo-audio.patch
+# packages that ship agent skills: not installed
+permissions:
+  '@pandacss/dev':
+    skills: false
+  '@ui-sdk/core':
+    skills: false
+  expo-sqlite:
+    skills: false
+# better-sqlite3 ships N-API prebuilds that load in both Node and Electron; its node-gyp build must not run
+# esbuild (drizzle-kit) gets its binary from the optional platform package; the postinstall only verifies it
+# electron-winstaller is only for Squirrel installers, which electron-builder.yml does not build
+allowBuilds:
+  '@parcel/watcher': true
+  better-sqlite3: false
+  electron-winstaller: false
+  esbuild: false
+  ffmpeg-static: true
+  lefthook: true
