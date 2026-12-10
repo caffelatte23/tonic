@@ -100,7 +100,10 @@ const config: ExpoConfig = {
         image: './assets/images/splash-icon.png',
         imageWidth: 76,
         backgroundColor: themes.mono.bg,
-        dark: { backgroundColor: themes.dark.bg },
+        dark: {
+          image: './assets/images/splash-icon-dark.png',
+          backgroundColor: themes.dark.bg,
+        },
       },
     ],
   ],
