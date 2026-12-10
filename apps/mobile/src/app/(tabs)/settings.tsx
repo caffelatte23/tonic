@@ -2,7 +2,6 @@ import { Pressable, Text, View } from 'react-native';
 
 import { Screen } from '@/components/screen';
 import { PlayerBar } from '@/player/player-bar';
-import { PcSection } from '@/sync/pc-section';
 import { useAppTheme } from '@/theme/app-theme';
 
 import type { ThemePreference } from '@tonic/tokens';
@@ -19,7 +18,6 @@ export default function SettingsScreen() {
   return (
     <View style={{ flex: 1 }}>
       <Screen title='設定'>
-        <PcSection />
         <View style={{ gap: space[1] }}>
           <Text
             accessibilityRole='header'

@@ -35,8 +35,11 @@ export async function loadPairing(): Promise<Pairing | null> {
 }
 
 /** Android 17 (API 37) asks before an app reaches devices on the LAN; earlier versions always allow it. */
+export const asksForLocalNetwork =
+  Platform.OS === 'android' && Platform.Version >= 37;
+
 export async function allowLocalNetwork() {
-  if (Platform.OS !== 'android' || Platform.Version < 37) return true;
+  if (!asksForLocalNetwork) return true;
   const result = await PermissionsAndroid.request(
     PermissionsAndroid.PERMISSIONS.ACCESS_LOCAL_NETWORK,
   );

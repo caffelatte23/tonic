@@ -50,7 +50,7 @@ test('the preview reports files to receive and song info to update', () => {
     onRetry: () => {},
     onCancel: () => {},
     cancelling: false,
-    onSettings: () => {},
+    onPair: () => {},
     onDone: () => {},
   });
   const renderPreview = preview.type as (props: unknown) => ReactElement;
