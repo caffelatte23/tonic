@@ -19,10 +19,11 @@ export function lastSync(run: SyncRun | undefined, now: number) {
   const when = dateTime.format(run.at);
   const missed = failed > 0 ? `${failed} 曲は送れませんでした。` : '';
   if (run.state === 'done') return `前回は${when}に同期しました。${missed}`;
-  // the phone reports 'stopped' only when the songs do not fit (apps/mobile/src/sync/run.ts); a silent run lost the PC
   const reason =
-    run.state === 'stopped'
-      ? 'スマホの空きが足りなかったためです。'
-      : 'スマホとの接続が切れたためです。';
+    run.state === 'cancelled'
+      ? 'スマホで中止しました。'
+      : run.state === 'stopped'
+        ? 'スマホの空きが足りなかったためです。'
+        : 'スマホとの接続が切れたためです。';
   return `前回の同期は${when}に ${done} / ${total} 曲で止まりました。${reason}${missed}`;
 }

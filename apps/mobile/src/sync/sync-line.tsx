@@ -244,14 +244,16 @@ function Running({
         >
           {view.status === 'running' &&
             (view.title ? `「${view.title}」を受け取っています。\n` : '') +
-              '削除する曲は、受け取りが終わってから消します。'}
+              (view.cancellable
+                ? '削除する曲は、受け取りが終わってから消します。'
+                : '受け取りに必要な空き容量を確保してから同期します。')}
         </Status>
         <Progress
           share={share}
           text={`${view.done} / ${view.total} 曲・${bytes(view.bytes)} / ${bytes(view.totalBytes)}`}
         />
       </ScrollView>
-      {view.status === 'running' && (
+      {view.status === 'running' && view.cancellable && (
         <Button
           label={cancelling ? '中止しています…' : '中止する'}
           kind='secondary'

@@ -38,12 +38,23 @@ export const hashPart = (track: Version) => partFile(track).digest('SHA-256');
 export const finishPart = (track: Version) =>
   partFile(track).move(songFile(track), { overwrite: true });
 
+function filesOutside(tracks: readonly Version[]) {
+  if (!folder.exists) return [];
+  const names = new Set(tracks.map(nameOf));
+  return folder
+    .list()
+    .filter(
+      (entry): entry is File => entry instanceof File && !names.has(entry.name),
+    );
+}
+
+export function reclaimableBytes(tracks: readonly Version[]) {
+  return filesOutside(tracks).reduce((sum, file) => sum + file.size, 0);
+}
+
 /** Deletes every file that is not one of `tracks`: old versions and unfinished parts. Nothing else deletes songs. */
 export function keepOnly(tracks: readonly Version[]) {
-  if (!folder.exists) return;
-  const names = new Set(tracks.map(nameOf));
-  for (const entry of folder.list())
-    if (entry instanceof File && !names.has(entry.name)) entry.delete();
+  for (const file of filesOutside(tracks)) file.delete();
 }
 
 export const coverFile = (id: CoverId) => new File(covers, `${id}.jpg`);

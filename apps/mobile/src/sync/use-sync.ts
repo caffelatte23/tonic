@@ -11,6 +11,7 @@ import {
   hashPart,
   keepCovers,
   keepOnly,
+  reclaimableBytes,
 } from '@/library/files';
 import {
   allPlays,
@@ -64,6 +65,7 @@ function syncNow(
       reportStorage,
       newRun: randomUUID,
       freeBytes: () => Paths.availableDiskSpace,
+      reclaimableBytes,
       hasFile,
       downloadPart: (pc, track, onBytes, signal) =>
         downloadPart(track, songRequest(pc, track.id), onBytes, signal),
@@ -122,7 +124,11 @@ export function useSync(onEnd: () => void) {
             pairing,
             confirmed,
             (state) => {
-              if (state.status === 'finishing') active.current = undefined;
+              if (
+                state.status === 'finishing' ||
+                (state.status === 'running' && !state.cancellable)
+              )
+                active.current = undefined;
               setView(state);
             },
             controller.signal,

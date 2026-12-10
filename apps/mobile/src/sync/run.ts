@@ -22,6 +22,7 @@ export type SyncPorts = {
   newRun(): string;
 
   freeBytes(): number;
+  reclaimableBytes(tracks: readonly SyncTrack[]): number;
   hasFile(track: SyncTrack): boolean;
   /** Downloads into the song's part file, from the start; `onBytes` hears how much is there. */
   downloadPart(
@@ -74,7 +75,7 @@ export type SyncResult =
   | { status: 'no-room'; needBytes: number; freeBytes: number };
 export type SyncState =
   | { status: 'looking' }
-  | ({ status: 'running'; title?: string } & Counts)
+  | ({ status: 'running'; cancellable: boolean; title?: string } & Counts)
   | ({ status: 'finishing' } & Counts);
 
 const playsPerRequest = 500;
@@ -108,7 +109,7 @@ export async function runSync(
   let run: string | undefined;
   let committing = false;
   const checkCancelled = () => {
-    if (signal?.aborted) throw new Error('sync cancelled');
+    if (!committing && signal?.aborted) throw new Error('sync cancelled');
   };
   const counts: Counts = {
     done: 0,
@@ -127,19 +128,25 @@ export async function runSync(
   };
   let reportedAt = -Infinity;
   const progress = (title?: string) => {
-    if (signal?.aborted) return;
-    onProgress({ status: 'running', title, ...counts });
+    if (!committing && signal?.aborted) return;
+    onProgress({
+      status: 'running',
+      cancellable: !committing,
+      title,
+      ...counts,
+    });
     if (Date.now() - reportedAt < 1000) return;
     reportedAt = Date.now();
     void report('running');
   };
-  const end = async (state: 'done' | 'stopped') => {
+  const end = async (state: Exclude<SyncProgress['state'], 'running'>) => {
     await report(state);
     if (pc) await ports.reportStorage(pc);
   };
   const stop = async (): Promise<SyncResult> => {
-    await end('stopped');
-    return signal?.aborted
+    const cancelled = !committing && signal?.aborted;
+    await end(cancelled ? 'cancelled' : 'stopped');
+    return cancelled
       ? { status: 'stopped', cancelled: true, ...counts }
       : { status: 'stopped', ...counts };
   };
@@ -189,11 +196,24 @@ export async function runSync(
     counts.total = songs.length;
     counts.totalBytes = needBytes;
     run = ports.newRun();
-    const freeBytes = ports.freeBytes();
+    let freeBytes = ports.freeBytes();
     checkCancelled();
+    const ids = new Set(remove.map(({ song }) => song.id));
+    if (needBytes > freeBytes) {
+      // Keep reachable files and completed downloads that the retry can reuse.
+      const keep = [...stored.filter(({ id }) => !ids.has(id)), ...wanted];
+      if (needBytes <= freeBytes + ports.reclaimableBytes(keep)) {
+        checkCancelled();
+        committing = true;
+        progress();
+        // Drop rows first so a crash can only leave unreferenced files.
+        if (ids.size) await ports.removeSongs([...ids]);
+        ports.keepOnly(keep);
+        freeBytes = ports.freeBytes();
+      }
+    }
     if (needBytes > freeBytes) {
       await end('stopped');
-      checkCancelled();
       return { status: 'no-room', needBytes, freeBytes };
     }
 
@@ -213,7 +233,7 @@ export async function runSync(
             progress(track.title);
           },
           checkCancelled,
-          signal,
+          committing ? undefined : signal,
         );
         counts.done++;
       } catch (error) {
@@ -239,11 +259,11 @@ export async function runSync(
       songs.length || changed.length ? await ports.allSongs() : stored;
     // The last cancellation check must precede removal of songs and files.
     checkCancelled();
+    const removedEarly = committing;
     committing = true;
     onProgress({ status: 'finishing', ...counts });
-    const ids = new Set(remove.map(({ song }) => song.id));
     // Drop rows first so a crash can only leave unreferenced files.
-    if (ids.size) await ports.removeSongs([...ids]);
+    if (!removedEarly && ids.size) await ports.removeSongs([...ids]);
     const kept = current.filter(({ id }) => !ids.has(id));
     ports.keepOnly(kept);
     if (counts.failed === 0 && coversComplete)
