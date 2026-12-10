@@ -1,88 +1,96 @@
+<img src="apps/desktop/resources/icon/icon.png" width="72" alt="">
+
 # Tonic
 
-Windows の PC を母艦にして、Android のスマホへ同じ LAN の中で曲を同期する、個人用の音楽プレイヤーです。スマホはオフラインで再生し、聴いた回数は次の同期で PC に戻ります。
+曲は PC に、聴くのはどこでも。
 
-A personal music player: a Windows PC holds the library, and an Android phone syncs songs from it over the home network, plays them offline, and sends play counts back on the next sync.
+Tonic は、Windows の PC を母艦にして、Android のスマホへ家の LAN の中で曲を同期する音楽プレイヤーです。スマホはオフラインで再生し、聴いた回数は次の同期で PC に戻ります。アカウントやクラウドは使いません。
 
-<p align="center"><img src="apps/desktop/resources/icon/icon.png" alt="Tonic" width="128"></p>
+個人で使うために作っているアプリで、ストアでは配布していません。使うには、自分でビルドします。
 
 ## できること
 
-**PC（Windows）**
+**集める（PC）**
 
-- 指定したフォルダを見張って取り込む（FLAC / MP3 / M4A / Opus）
-- 曲・アルバム・アーティストで一覧、検索
-- ギャップレス再生、キュー、シャッフル、リピート、出力先の切り替え（再生は mpv）
-- プレイリストとスマートプレイリスト（再生回数・最終再生日・追加日・ジャンルなどの条件）
-- タグ編集：1曲ずつ・まとめて。ジャケットの差し替え（ドロップ可）、トラック番号の振り直し
-- スマホへ送るプレイリスト・アルバムの選択と、スマホの空き容量に対する使用量の表示
+- 指定したフォルダを見張り、曲を取り込む（FLAC・MP3・M4A・Opus）
+- 曲・アルバム・アーティストでの一覧と検索
+- タグの編集。1 曲ずつでも、まとめてでも。ジャケットはドロップで差し替え、トラック番号は選んだ順に振り直せる
 
-**スマホ（Android）**
+**聴く**
 
-- ホーム（最近再生したアルバム、プレイリスト、アルバム）、ライブラリ、検索
-- バックグラウンド再生、通知・ロック画面・Bluetooth からの操作
-- 同期：始める前に、受け取る曲・消える曲とその理由を表示。途中で中止でき、次の同期で続きから受け取る
-- 再生とスキップを追記型の記録として残し、PC へ送る（回数の上書きで食い違わない）
+- PC：ギャップレス再生、キュー、シャッフル、リピート、音の出力先の切り替え
+- スマホ：バックグラウンド再生。通知・ロック画面・Bluetooth からも操作できる
+- スマホのホームに、最近再生したアルバムとプレイリスト
+- プレイリストと、再生回数・最後に聴いた日・追加した日・ジャンルなどで絞り込むスマートプレイリスト
 
-**両方**：テーマ（端末の設定に合わせる / ダーク / 白黒）
+**同期する**
 
-## しくみ
+- 最初に一度だけ、PC の画面の QR コードをスマホで読み取ってペアリング
+- スマホへ送るプレイリストとアルバムを PC で選び、スマホの空き容量に対する使用量を確かめられる
+- 始める前に、受け取る曲・消える曲とその理由を表示。途中で中止しても、次の同期で続きから受け取る
+- 再生とスキップはスマホに記録として残し、同期のときに PC へ送る。回数は PC が数えるので食い違わない
+- PC が Wi-Fi から有線 LAN に変わっても、スマホは前に聞いたアドレスから PC を見つける
 
-1. 最初に一度だけペアリングする。PC の画面の QR コードをスマホで読み取る
-2. PC のアプリが LAN の中で待ち受け、スマホのアプリが見つけて差分を受け取る
-3. 曲は、同期に選んだ一覧と比べて、足りない分だけ受け取り、外れた分を消す
-4. 再生の記録はスマホから PC へ送られ、PC が回数を数える
+テーマは、端末の設定に合わせる・ダーク・白黒から選べます。
 
-アカウント、クラウド、外出先からのストリーミングはありません。PC とスマホは同じルーターにつないでください。
+## 自分の環境で動かす
 
-## 動かす
+### 必要なもの
 
-必要なもの：Node.js 26、pnpm 12。スマホのビルドには Android SDK と JDK 21（Expo SDK 58）。
+- Windows の PC
+- Android の端末と Android SDK、JDK 21（スマホのアプリを作る場合）
+- Node.js 26 と pnpm 12
+
+PC とスマホは、同じルーターにつないでください。
+
+### 1. 依存パッケージを入れる
 
 ```sh
+git clone https://github.com/caffelatte23/tonic.git
+cd tonic
 pnpm install
 ```
 
-**PC アプリ**
+### 2. PC のアプリを動かす
+
+再生に使う [mpv](https://mpv.io/) の Windows 版を取ってきてから起動します。`fetch-mpv` は、取ってきたファイルのハッシュを確かめて `apps/desktop/resources/mpv/` に置きます。
 
 ```sh
 cd apps/desktop
-pnpm fetch-mpv   # mpv（Windows 版）を取ってきて、ハッシュを確かめて resources/mpv に置く
-pnpm dev         # 開発用に起動
-pnpm package     # release/ にアプリを作る
+pnpm fetch-mpv
+pnpm dev
 ```
 
-**スマホアプリ**
+配布用のアプリを作る場合は、`pnpm dev` の代わりに `pnpm package` を実行します。アプリは `apps/desktop/release/` にできます。
+
+### 3. スマホのアプリを入れる
+
+端末をつないで、ビルドしてインストールします。
 
 ```sh
 cd apps/mobile
-pnpm android     # 端末かエミュレーターでビルドして起動（expo run:android）
+pnpm android
 ```
 
-## 開発
+スマホのアプリを開き、「同期」タブから PC の画面の QR コードを読み取るとペアリングできます。
 
-| コマンド                      | 内容                                     |
-| ----------------------------- | ---------------------------------------- |
-| `pnpm test`                   | 単体テスト（vitest）                     |
-| `pnpm typecheck`              | 型チェック                               |
-| `pnpm lint`                   | oxlint                                   |
-| `pnpm fmt` / `pnpm fmt:check` | oxfmt                                    |
-| `pnpm tokens:check`           | デザインの値（`packages/tokens`）の確認  |
-| `pnpm e2e`（`apps/desktop`）  | PC アプリを Electron で動かす E2E テスト |
+## 構成
 
-コミットの前に lefthook が format・lint・typecheck・関係するテストを走らせます。
+| ディレクトリ       | 内容                                                              |
+| ------------------ | ----------------------------------------------------------------- |
+| `apps/desktop/`    | PC のアプリ（Electron・React・PandaCSS・SQLite。再生は mpv）      |
+| `apps/mobile/`     | スマホのアプリ（Expo・expo-audio・SQLite）                        |
+| `packages/core/`   | PC とスマホで共有する型、同期のプロトコル、再生回数の数え方       |
+| `packages/tokens/` | 色・余白・文字などのデザインの値。PC とスマホの両方がここから読む |
 
-### 構成
+PC とスマホは LAN の中で HTTP で通信し、ペアリングのときに PC が発行したトークンで相手を確かめます。
 
-```
-apps/desktop    PC アプリ（Electron + React + PandaCSS、再生は mpv、DB は SQLite）
-apps/mobile     スマホアプリ（Expo + expo-audio、DB は SQLite）
-packages/core   PC とスマホで共有する型、同期のプロトコル、再生の数え方
-packages/tokens デザインの値（色・余白・文字など）。PC とスマホの両方がここから読む
-```
+`pnpm test`・`pnpm typecheck`・`pnpm lint` で、単体テスト・型チェック・静的解析を実行できます。PC のアプリを実際に動かす E2E テストは、`apps/desktop` で `pnpm e2e` です。
 
 ## ライセンス
 
-[MIT](LICENSE)
+[MIT License](LICENSE)
 
-PC アプリのパッケージには [mpv](https://mpv.io/) の Windows 版を同梱します。mpv は GPL-2.0-or-later（ビルドによっては LGPL）で、このリポジトリには含めていません（`pnpm fetch-mpv` で取得）。パッケージを配るときは mpv のライセンスに従ってください。
+PC のアプリのパッケージには mpv の Windows 版が入ります。mpv は [GPL-2.0-or-later](https://github.com/mpv-player/mpv/blob/master/Copyright) で、このリポジトリには含めていません。パッケージを配るときは mpv のライセンスに従ってください。
+
+アプリに入る IBM Plex のフォントは [SIL Open Font License 1.1](https://openfontlicense.org/)、スマホのアプリのアイコンに使う Material Symbols は [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) です。
