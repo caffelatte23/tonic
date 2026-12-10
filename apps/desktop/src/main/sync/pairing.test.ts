@@ -166,6 +166,7 @@ describe('the server', () => {
       expect(ok.status).toBe(200);
       expect(await ok.json()).toEqual({
         protocol: 1,
+        pcId,
         proofs: [sha256(`${nonce}.${sha256(token)}`)],
       });
     }

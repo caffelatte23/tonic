@@ -43,7 +43,7 @@ function statusMessage(
       return {
         title: 'PCが見つかりません',
         icon: 'desktop_access_disabled',
-        text: 'スマホの曲はそのまま聴けます。次の点を確かめて、もう一度探してください。',
+        text: '次の点を確かめて、もう一度探してください。PCの接続先や接続方法が変わったときは、「PCとつなぎ直す」からペアリング画面を開いてください。',
       } as const;
     case 'no-permission':
       return {
@@ -323,7 +323,7 @@ function Result({
           <View>
             {[
               'PCでTonicが起動している',
-              'スマホとPCが同じWi-Fiにつながっている',
+              'スマホとPCが同じネットワークにつながっている',
               'このアプリにローカルネットワークへのアクセスが許可されている',
             ].map((line) => (
               <Text

@@ -1,6 +1,26 @@
 import { createSocket } from 'node:dgram';
+import { networkInterfaces } from 'node:os';
 
 import multicastDns from 'multicast-dns';
+
+export function lanAddresses(): string[] {
+  const virtual =
+    /vethernet|hyper-v|virtual|vmware|wsl|vpn|wireguard|tailscale|zerotier|wintun|loopback|docker|\b(?:tap|tun)\d*\b/i;
+  const addresses = new Set<string>();
+  for (const [name, entries] of Object.entries(networkInterfaces())) {
+    if (virtual.test(name)) continue;
+    for (const { address, family, internal } of entries ?? []) {
+      if (
+        family === 'IPv4' &&
+        !internal &&
+        !address.startsWith('127.') &&
+        !address.startsWith('169.254.')
+      )
+        addresses.add(address);
+    }
+  }
+  return [...addresses];
+}
 
 /** This PC's address on the interface that reaches `peer`. */
 export function addressFacing(peer: string) {

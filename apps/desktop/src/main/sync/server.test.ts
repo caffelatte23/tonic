@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createAdaptorServer } from '@hono/node-server';
@@ -37,6 +37,7 @@ import type { AddressInfo } from 'node:net';
 
 // the real thing, recorded: the close test asks the handle it gave out
 vi.mock('node:fs/promises', { spy: true });
+vi.mock('node:os', { spy: true });
 
 const work = mkdtempSync(join(tmpdir(), 'tonic-server-'));
 const music = join(work, 'music');
@@ -155,6 +156,33 @@ test('serves only known cover IDs, with JPEG size and bytes', async () => {
 });
 
 describe('GET /v1/tracks', () => {
+  test('advertises current LAN addresses even if no music is selected', async () => {
+    const { snapshot } = setup();
+    const ipv4 = (address: string, internal = false) => ({
+      address,
+      internal,
+      family: 'IPv4' as const,
+      netmask: '255.255.255.0',
+      cidr: `${address}/24`,
+      mac: '00:00:00:00:00:00',
+    });
+    vi.mocked(networkInterfaces).mockReturnValueOnce({
+      'Wi-Fi': [ipv4('192.168.1.2')],
+      Ethernet: [ipv4('192.168.1.3'), ipv4('169.254.1.3')],
+      Loopback: [ipv4('127.0.0.1', true)],
+      'vEthernet (WSL)': [ipv4('172.16.1.1')],
+      'Work VPN': [ipv4('10.1.1.1')],
+    });
+    expect(await snapshot()).toMatchObject({
+      tracks: [],
+      lanAddresses: ['192.168.1.2', '192.168.1.3'],
+    });
+    vi.mocked(networkInterfaces).mockReturnValueOnce({
+      Ethernet: [ipv4('192.168.1.3')],
+    });
+    expect((await snapshot()).lanAddresses).toEqual(['192.168.1.3']);
+  });
+
   test('sends explicit removals and withdraws them when the album is selected again', async () => {
     const { snapshot, list } = setup();
     selection = { playlists: [], albums: [album(2)] };
@@ -196,14 +224,14 @@ describe('GET /v1/tracks', () => {
   test('sends no removals for an unreadable selection or an unavailable library root', async () => {
     const { snapshot } = setup();
     selection = null;
-    expect(await snapshot()).toEqual({ tracks: [], removed: [] });
+    expect(await snapshot()).toMatchObject({ tracks: [], removed: [] });
     selection = emptySelection;
     const db = new Database(dbFile);
     const rename = db.prepare('update roots set path = ? where path = ?');
     const unavailable = join(work, 'unavailable');
     rename.run(unavailable, music);
     try {
-      expect(await snapshot()).toEqual({
+      expect(await snapshot()).toMatchObject({
         tracks: [],
         removed: [],
         playlists: [],

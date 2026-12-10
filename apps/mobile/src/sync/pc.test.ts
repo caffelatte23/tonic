@@ -10,6 +10,7 @@ import {
   forgetPairing,
   loadPairing,
   pair,
+  rememberPcAddresses,
   reportStorage,
   sendPlays,
   syncSnapshot,
@@ -180,8 +181,36 @@ test('a stalled track list body observes the snapshot deadline', async () => {
   ]);
 });
 
-test('pairing with another PC does not transfer permission to remove legacy songs', async () => {
+test('keeps the last eight LAN addresses across snapshots from both old and new PCs', async () => {
   secure.json = JSON.stringify(pairing);
+  const ethernet = '192.168.1.20';
+  const previous = Array.from({ length: 7 }, (_, i) => `192.168.2.${i + 1}`);
+  const remember = async (pc: Pairing, lanAddresses?: string[]) => {
+    vi.stubGlobal('fetch', async () =>
+      Response.json({ tracks: [], lanAddresses }),
+    );
+    const snapshot = await syncSnapshot(pc);
+    await rememberPcAddresses(pc, snapshot.lanAddresses);
+  };
+  await remember(pairing, [pairing.host, ...previous]);
+  const wired = { ...pairing, host: ethernet };
+  await remember(wired, [previous[0]!, ethernet, ethernet]);
+  const expected = {
+    ...pairing,
+    lanAddresses: [
+      ethernet,
+      previous[0],
+      pairing.host,
+      ...previous.slice(1, 6),
+    ],
+  };
+  expect(await loadPairing()).toEqual(expected);
+  await remember(wired);
+  expect(await loadPairing()).toEqual(expected);
+});
+
+test('pairing with another PC does not transfer permission to remove legacy songs', async () => {
+  secure.json = JSON.stringify({ ...pairing, lanAddresses: [pairing.host] });
   const offer: PairingOffer = {
     v: 1,
     pcId: 'acf59572-1910-4db9-a523-598739614069' as PcId,
@@ -202,6 +231,31 @@ test('pairing with another PC does not transfer permission to remove legacy song
   expect(await loadPairing()).toMatchObject({
     pcId: offer.pcId,
     legacyPcId: pairing.pcId,
+  });
+  expect((await loadPairing())?.lanAddresses).toBeUndefined();
+});
+
+test('pairing again on a new network keeps addresses learned for the same PC', async () => {
+  secure.json = JSON.stringify({ ...pairing, lanAddresses: [pairing.host] });
+  const host = '192.168.1.20';
+  vi.stubGlobal('fetch', async () =>
+    Response.json({
+      pcId: pairing.pcId,
+      token: 'new-token',
+      pcName: pairing.pcName,
+    }),
+  );
+  await pair({
+    v: 1,
+    pcId: pairing.pcId,
+    host,
+    port: pairing.port,
+    code: 'test',
+    expiresAt: Date.now() + 1000,
+  });
+  expect(await loadPairing()).toMatchObject({
+    host,
+    lanAddresses: [pairing.host],
   });
 });
 
@@ -359,13 +413,20 @@ test('plays count as sent only when the PC says so', async () => {
 describe('findPc', () => {
   const name = 'tonic-0b7e2c4a-1f3d-4e5f-8a9b-0c1d2e3f4a5b.local';
   /** A LAN where each host answers hello as a PC that gave a phone that token; other hosts do not answer. */
-  const lan = (tokens: Record<string, string>) => {
+  const lan = (
+    tokens: Record<string, string>,
+    ids: Record<string, PcId> = {},
+  ) => {
     const get = vi.fn<typeof fetch>(async (input) => {
       const url = new URL(String(input));
       const token = tokens[url.hostname];
       if (!token) throw new TypeError('Network request failed');
       const proof = sha256(`${url.searchParams.get('nonce')}.${sha256(token)}`);
-      return Response.json({ protocol: 1, proofs: ['other phone', proof] });
+      return Response.json({
+        protocol: 1,
+        pcId: ids[url.hostname],
+        proofs: ['other phone', proof],
+      });
     });
     vi.stubGlobal('fetch', get);
     vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -385,6 +446,49 @@ describe('findPc', () => {
   test('passes over another PC that took the old address', async () => {
     lan({ [pairing.host]: 'another', [name]: pairing.token });
     expect((await findPc(pairing))?.host).toBe(name);
+  });
+
+  test('finds the PC at a remembered address after the paired address and mDNS stop working', async () => {
+    const wired = '192.168.1.20';
+    const known = { ...pairing, lanAddresses: [wired] };
+    lan({ [wired]: pairing.token }, { [wired]: pairing.pcId });
+    expect(await findPc(known)).toEqual({ ...known, host: wired });
+  });
+
+  test('rejects a different PC id even with a valid proof and forgets that cached address', async () => {
+    const other = '192.168.1.20';
+    const known = { ...pairing, lanAddresses: [other] };
+    secure.json = JSON.stringify(known);
+    lan(
+      { [other]: pairing.token },
+      { [other]: 'acf59572-1910-4db9-a523-598739614069' as PcId },
+    );
+    expect(await findPc(known)).toBeNull();
+    await vi.waitFor(async () =>
+      expect((await loadPairing())?.lanAddresses).toEqual([]),
+    );
+  });
+
+  test('returns the first verified reply while the other addresses stall', async () => {
+    vi.useFakeTimers();
+    const wired = '192.168.1.20';
+    const known = {
+      ...pairing,
+      lanAddresses: [wired, '192.168.1.21', '192.168.1.22', '192.168.1.23'],
+    };
+    const reply = lan({ [wired]: pairing.token });
+    vi.stubGlobal('fetch', async (input: RequestInfo) => {
+      if (new URL(String(input)).hostname !== wired)
+        return new Promise<Response>(() => {});
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return reply(input);
+    });
+    const found = vi.fn<(pc: Pairing | null) => void>();
+    const lookup = findPc(known).then(found);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(found).toHaveBeenCalledWith({ ...known, host: wired });
+    await vi.advanceTimersByTimeAsync(4950);
+    await lookup;
   });
 
   test('finds nothing when only other PCs answer, and never shows them the token', async () => {

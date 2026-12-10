@@ -17,6 +17,10 @@ export type SyncPorts = {
   /** The PC at the address where it answers now, or null. */
   findPc(): Promise<Pairing | null>;
   syncSnapshot(pc: Pairing): Promise<TrackList>;
+  rememberPcAddresses?(
+    pc: Pairing,
+    addresses: TrackList['lanAddresses'],
+  ): Promise<void>;
   report(pc: Pairing, progress: SyncProgress): Promise<void>;
   reportStorage(pc: Pairing): Promise<void>;
   newRun(): string;
@@ -174,6 +178,7 @@ export async function runSync(
     const stored = await ports.allSongs();
     checkCancelled();
     const snapshotStarted = performance.now();
+    const snapshotPc = pc;
     // oxlint-disable-next-line react-doctor/server-sequential-independent-await -- read the selection after the local DB is ready
     const snapshot = await ports.syncSnapshot(pc);
     checkCancelled();
@@ -281,6 +286,8 @@ export async function runSync(
         new Set(kept.flatMap(({ cover }) => (cover ? [cover.id] : []))),
       );
     await end('done');
+    if (counts.failed === 0)
+      await ports.rememberPcAddresses?.(snapshotPc, snapshot.lanAddresses);
     return {
       status: 'done',
       ...counts,
