@@ -7,12 +7,15 @@ import {
   useMemo,
   useRef,
   useState,
+  type DragEvent,
   type FormEvent,
 } from 'react';
 
 import { css, cx } from '../../styled-system/css';
 import { button, input } from '../../styled-system/recipes';
 import {
+  coverOf,
+  invalidCover,
   maxDiscNo,
   maxTrackNo,
   maxYear,
@@ -86,6 +89,7 @@ export function EditTags({
       ) as Record<Field, string>,
   );
   const [cover, setCover] = useState<TagEdit['cover']>();
+  const [readingCover, setReadingCover] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errors, setErrors] = useState<[id: string, message: string][]>([]);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -125,6 +129,7 @@ export function EditTags({
   const save = useCallback(
     async (event: FormEvent) => {
       event.preventDefault();
+      if (readingCover || saving) return;
       setSaving(true);
       setErrors([]);
       try {
@@ -146,7 +151,7 @@ export function EditTags({
         setSaving(false);
       }
     },
-    [edit, tracks, onDone],
+    [edit, tracks, onDone, readingCover, saving],
   );
 
   return (
@@ -216,8 +221,9 @@ export function EditTags({
         <CoverField
           track={tracks[0]!}
           cover={cover}
-          disabled={saving}
+          disabled={saving || readingCover}
           onChange={setCover}
+          onReading={setReadingCover}
         />
         <div
           className={css({
@@ -287,6 +293,7 @@ export function EditTags({
               disabled={
                 Object.keys(edit).length === 0 ||
                 invalidFields.size > 0 ||
+                readingCover ||
                 saving
               }
               className={button({ kind: 'primary' })}
@@ -361,31 +368,76 @@ function CoverField({
   cover,
   disabled,
   onChange,
+  onReading,
 }: {
   track: TrackRow;
   cover: Cover | null | undefined;
   disabled: boolean;
   onChange: (cover: Cover | null | undefined) => void;
+  onReading: (reading: boolean) => void;
 }) {
   const [preview, setPreview] = useState<string>();
   const [refused, setRefused] = useState<string>();
+  const [dragging, setDragging] = useState(false);
   const removed = cover === null;
   const artwork = useMemo(
     () => (removed ? { ...track, cover: null } : track),
     [removed, track],
   );
-  const pick = useCallback(async () => {
-    const picked = await window.tonic.pickCover();
-    if (!picked) return;
-    if (typeof picked === 'string') return setRefused(picked);
-    setRefused(undefined);
-    const reader = new FileReader();
-    reader.onload = () => setPreview(reader.result as string);
-    reader.readAsDataURL(
-      new Blob([picked.data as Uint8Array<ArrayBuffer>], { type: picked.mime }),
-    );
-    onChange(picked);
-  }, [onChange]);
+  const stage = useCallback(
+    async (read: () => Promise<Cover | string | null>) => {
+      onReading(true);
+      try {
+        const next = await read();
+        if (!next) return;
+        if (typeof next === 'string') return setRefused(next);
+        const preview = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as string);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(
+            new Blob([next.data as Uint8Array<ArrayBuffer>], {
+              type: next.mime,
+            }),
+          );
+        });
+        setPreview(preview);
+        setRefused(undefined);
+        onChange(next);
+      } catch {
+        setRefused(invalidCover);
+      } finally {
+        onReading(false);
+      }
+    },
+    [onChange, onReading],
+  );
+  const pick = useCallback(() => stage(window.tonic.pickCover), [stage]);
+  const dragOver = useCallback(
+    (event: DragEvent) => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = disabled ? 'none' : 'copy';
+      if (!disabled) setDragging(true);
+    },
+    [disabled],
+  );
+  const dragLeave = useCallback(() => setDragging(false), []);
+  const drop = useCallback(
+    (event: DragEvent) => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      setDragging(false);
+      if (disabled) return;
+      const { files } = event.dataTransfer;
+      if (files.length !== 1) return setRefused(invalidCover);
+      const file = files[0]!;
+      return stage(async () =>
+        coverOf(new Uint8Array(await file.arrayBuffer())),
+      );
+    },
+    [disabled, stage],
+  );
   const remove = useCallback(() => {
     setPreview(undefined);
     setRefused(undefined);
@@ -406,20 +458,51 @@ function CoverField({
         maxW: 'full',
       })}
     >
-      {preview ? (
-        <img
-          src={preview}
-          alt='新しいジャケット'
-          className={css({
-            w: 'full',
-            aspectRatio: '[1]',
-            objectFit: 'cover',
-            rounded: 'control',
-          })}
-        />
-      ) : (
-        <TrackCover track={artwork} />
-      )}
+      <div
+        data-testid='tag-cover-drop'
+        onDragOver={dragOver}
+        onDragLeave={dragLeave}
+        onDrop={drop}
+        className={css({ position: 'relative' })}
+      >
+        <div className={css({ pointerEvents: 'none' })}>
+          {preview ? (
+            <img
+              src={preview}
+              alt='新しいジャケット'
+              className={css({
+                display: 'block',
+                w: 'full',
+                aspectRatio: '[1]',
+                objectFit: 'cover',
+                rounded: 'control',
+              })}
+            />
+          ) : (
+            <TrackCover track={artwork} />
+          )}
+        </div>
+        {dragging && !disabled && (
+          <span
+            className={css({
+              position: 'absolute',
+              inset: '[0]',
+              display: 'grid',
+              placeItems: 'center',
+              pointerEvents: 'none',
+              bg: 'surface',
+              borderWidth: '2px',
+              borderStyle: 'dashed',
+              borderColor: 'accent',
+              rounded: 'control',
+              color: 'accent',
+              textStyle: 'label',
+            })}
+          >
+            画像をドロップ
+          </span>
+        )}
+      </div>
       <div className={css({ display: 'flex', flexWrap: 'wrap', gap: '2' })}>
         <button
           type='button'
@@ -440,7 +523,10 @@ function CoverField({
       </div>
       {cover === null && <p className={label}>ジャケットを削除する</p>}
       {refused && (
-        <p className={css({ color: 'danger', textStyle: 'caption' })}>
+        <p
+          role='alert'
+          className={css({ color: 'danger', textStyle: 'caption' })}
+        >
           {refused}
         </p>
       )}

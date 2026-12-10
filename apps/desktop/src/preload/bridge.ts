@@ -82,12 +82,14 @@ export const maxYear = 9999;
 const starts = (data: Uint8Array, magic: number[]) =>
   magic.every((byte, i) => data[i] === byte);
 
+export const invalidCover = 'ジャケットは JPEG か PNG の画像にしてください';
+
 /** A JPEG or PNG cover told by its bytes, whatever type it claims; throws the message the user sees otherwise. */
 export function coverOf(data: Uint8Array): Cover {
   if (starts(data, [0xff, 0xd8, 0xff])) return { mime: 'image/jpeg', data };
   if (starts(data, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
     return { mime: 'image/png', data };
-  throw new Error('ジャケットは JPEG か PNG の画像にしてください');
+  throw new Error(invalidCover);
 }
 
 const invalid = (what: string) => `library:edit-tags: ${what}`;

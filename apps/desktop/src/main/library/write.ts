@@ -24,9 +24,20 @@ function shown(meta: IAudioMetadata, name: string) {
   };
 }
 
-// MP4 pictures have no type: each one is a front cover
+// MP4 pictures have no type: the first is the displayed cover.
 const isFront = (type: string | undefined) =>
   type === undefined || type === 'Cover (front)';
+
+/** Replacement changes the first front cover. Removal clears all front covers. */
+function otherPictures<T>(
+  pictures: T[],
+  front: (picture: T) => boolean,
+  replacing: boolean,
+) {
+  if (!replacing) return pictures.filter((picture) => !front(picture));
+  const index = pictures.findIndex(front);
+  return pictures.filter((_, i) => i !== index);
+}
 
 function expected(before: IAudioMetadata, edit: TagEdit, name: string) {
   const { cover, trackNo, discNo, year, genre, ...text } = edit;
@@ -36,7 +47,11 @@ function expected(before: IAudioMetadata, edit: TagEdit, name: string) {
   if (year !== undefined) common.year = year ?? undefined;
   if (genre !== undefined) common.genres = genre ? [genre] : [];
   if (cover !== undefined) {
-    const others = (common.picture ?? []).filter((p) => !isFront(p.type));
+    const others = otherPictures(
+      common.picture ?? [],
+      (p) => isFront(p.type),
+      cover !== null,
+    );
     common.picture = cover
       ? [{ format: cover.mime, data: cover.data }, ...others]
       : others;
@@ -84,8 +99,10 @@ async function tag(copy: string, format: AudioFormat | null, edit: TagEdit) {
       if (edit.trackNo === null) tag.trackCount = 0;
     }
     if (edit.cover !== undefined) {
-      const others = tag.pictures.filter(
-        (p) => p.type !== PictureType.FrontCover,
+      const others = otherPictures(
+        tag.pictures,
+        (p) => p.type === PictureType.FrontCover,
+        edit.cover !== null,
       );
       tag.pictures = edit.cover
         ? [

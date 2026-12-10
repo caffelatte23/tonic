@@ -147,6 +147,33 @@ const pictures = (meta: Awaited<ReturnType<typeof parseFile>>) =>
     Buffer.from(data).toString('base64'),
   ]);
 
+async function seedPictures(path: string) {
+  const { ByteVector, File, Picture, PictureType } =
+    await import('node-taglib-sharp');
+  const fixture = File.createFromPath(path);
+  try {
+    fixture.removeTags(fixture.tagTypes & ~fixture.tagTypesOnDisk);
+    fixture.tag.discCount = 3;
+    fixture.tag.pictures = [
+      Picture.fromFullData(
+        ByteVector.fromByteArray(png),
+        PictureType.FrontCover,
+        'image/png',
+        '',
+      ),
+      Picture.fromFullData(
+        ByteVector.fromByteArray(back),
+        PictureType.BackCover,
+        'image/png',
+        '',
+      ),
+    ];
+    fixture.save();
+  } finally {
+    fixture.dispose();
+  }
+}
+
 async function audioBytes(path: string) {
   const { stdout } = await run(
     ffmpeg as unknown as string,
@@ -154,6 +181,73 @@ async function audioBytes(path: string) {
     { encoding: 'buffer' },
   );
   return stdout;
+}
+
+/** Raw tag records in the four fixture containers, omitting cover records and container padding. */
+function nonPictureTagBytes(
+  path: string,
+  ext: (typeof formats)[number]['ext'],
+) {
+  const bytes = readFileSync(path);
+  const tags: Buffer[] = [];
+  if (ext === 'flac') {
+    let offset = 4;
+    for (;;) {
+      const header = bytes.readUInt8(offset);
+      const end = offset + 4 + bytes.readUIntBE(offset + 1, 3);
+      if ((header & 0x7f) === 4) tags.push(bytes.subarray(offset + 4, end));
+      if (header & 0x80) return tags;
+      offset = end;
+    }
+  }
+  if (ext === 'opus') {
+    const start = bytes.indexOf('OpusTags') + 8;
+    const vendorEnd = start + 4 + bytes.readUInt32LE(start);
+    tags.push(bytes.subarray(start, vendorEnd));
+    const count = bytes.readUInt32LE(vendorEnd);
+    let offset = vendorEnd + 4;
+    for (let i = 0; i < count; i++) {
+      const end = offset + 4 + bytes.readUInt32LE(offset);
+      if (
+        !bytes
+          .toString('utf8', offset + 4, end)
+          .startsWith('METADATA_BLOCK_PICTURE=')
+      )
+        tags.push(bytes.subarray(offset, end));
+      offset = end;
+    }
+    return tags;
+  }
+  if (ext === 'm4a') {
+    const start = bytes.indexOf('ilst') - 4;
+    const end = start + bytes.readUInt32BE(start);
+    for (let offset = start + 8; offset < end;) {
+      const next = offset + bytes.readUInt32BE(offset);
+      if (next <= offset || next > end)
+        throw new Error('Invalid ilst atom size');
+      if (bytes.toString('ascii', offset + 4, offset + 8) !== 'covr')
+        tags.push(bytes.subarray(offset, next));
+      offset = next;
+    }
+    return tags;
+  }
+  const version = bytes.readUInt8(3);
+  expect([3, 4]).toContain(version);
+  expect(bytes.toString('ascii', 0, 3)).toBe('ID3');
+  const syncSafe = (offset: number) =>
+    bytes
+      .subarray(offset, offset + 4)
+      .reduce((size, byte) => size * 128 + byte, 0);
+  const end = 10 + syncSafe(6);
+  for (let offset = 10; offset < end && bytes[offset] !== 0;) {
+    const size =
+      version === 4 ? syncSafe(offset + 4) : bytes.readUInt32BE(offset + 4);
+    const next = offset + 10 + size;
+    if (bytes.toString('ascii', offset, offset + 4) !== 'APIC')
+      tags.push(bytes.subarray(offset, next));
+    offset = next;
+  }
+  return tags;
 }
 
 const newFields = [
@@ -193,33 +287,10 @@ const newFields = [
   nativeId: RegExp;
 }>;
 
-describe.each(formats)('$ext', ({ relPath }) => {
+describe.each(formats)('$ext', ({ relPath, ext }) => {
   test('edits and clears each new field without touching the audio, other tags, or artwork', async () => {
     const { path } = copyOf(relPath);
-    const { ByteVector, File, Picture, PictureType } =
-      await import('node-taglib-sharp');
-    const fixture = File.createFromPath(path);
-    try {
-      fixture.removeTags(fixture.tagTypes & ~fixture.tagTypesOnDisk);
-      fixture.tag.discCount = 3;
-      fixture.tag.pictures = [
-        Picture.fromFullData(
-          ByteVector.fromByteArray(png),
-          PictureType.FrontCover,
-          'image/png',
-          '',
-        ),
-        Picture.fromFullData(
-          ByteVector.fromByteArray(back),
-          PictureType.BackCover,
-          'image/png',
-          '',
-        ),
-      ];
-      fixture.save();
-    } finally {
-      fixture.dispose();
-    }
+    await seedPictures(path);
     const audio = await audioBytes(path);
     let before = await parseFile(path);
     expect(before.common.picture).toHaveLength(2);
@@ -251,38 +322,31 @@ describe.each(formats)('$ext', ({ relPath }) => {
       }
     }
   }, 30_000);
-});
-
-describe.each([
-  ['mp3', ['-id3v2_version', '3']],
-  ['flac', []],
-])('%s with a front and a back cover', (ext, extra) => {
-  test('a new cover replaces only the front one, and removing it keeps the back one', async () => {
-    writeFileSync(join(work, 'front.png'), png);
-    writeFileSync(join(work, 'back.png'), back);
-    const { path } = await remux(ext, [
-      ...['-i', join(work, 'front.png'), '-i', join(work, 'back.png')],
-      ...['-map', '0:a', '-map', '1', '-map', '2', '-c', 'copy'],
-      ...['-disposition:v', 'attached_pic'],
-      ...['-metadata:s:v:0', 'comment=Cover (front)'],
-      ...['-metadata:s:v:1', 'comment=Cover (back)', ...extra],
-    ]);
-    expect(pictures(await parseFile(path))).toEqual([
-      ['Cover (front)', png.toString('base64')],
-      ['Cover (back)', back.toString('base64')],
-    ]);
+  test('replaces the front cover and preserves the other picture, tags, and audio bytes', async () => {
+    const { path } = copyOf(relPath);
+    await seedPictures(path);
+    const before = await parseFile(path);
+    const audio = await audioBytes(path);
+    const tags = nonPictureTagBytes(path, ext);
+    expect(tags.length).toBeGreaterThan(0);
+    const [frontPicture, backPicture] = pictures(before);
+    expect(frontPicture?.[1]).toBe(png.toString('base64'));
+    expect(backPicture?.[1]).toBe(back.toString('base64'));
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 
     await writeTags(path, { cover: { mime: 'image/jpeg', data: jpeg } });
-    expect(pictures(await parseFile(path))).toEqual([
-      ['Cover (front)', jpeg.toString('base64')],
-      ['Cover (back)', back.toString('base64')],
+    const after = await parseFile(path);
+    expect(pictures(after)).toEqual([
+      [frontPicture?.[0], jpeg.toString('base64')],
+      backPicture,
     ]);
+    expect(nonPictureTagBytes(path, ext)).toEqual(tags);
+    expect(await audioBytes(path)).toEqual(audio);
 
     await writeTags(path, { cover: null });
-    expect(pictures(await parseFile(path))).toEqual([
-      ['Cover (back)', back.toString('base64')],
-    ]);
+    expect(pictures(await parseFile(path))).toEqual(
+      ext === 'm4a' ? [] : [backPicture],
+    );
   });
 });
 
