@@ -2,11 +2,12 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
 import { isCoverId } from '@tonic/core/sync';
@@ -27,13 +28,16 @@ import {
   saveCover,
 } from '@/library/files';
 import {
+  allDeletedSongs,
   allPlaylists,
   allPlays,
   allSongs,
   deleteDownloads,
+  deleteSongs,
   recentAlbumKeys,
   removePlays,
   removeSongs,
+  restoreDeletedSongs,
   savePlay,
   savePlaylists,
   saveMetadata,
@@ -42,7 +46,12 @@ import {
   type StoredPlay,
 } from '@/library/songs';
 import { forgetPairing, loadPairing } from '@/sync/pc';
-import { previewSync, runSync, type SyncPorts } from '@/sync/run';
+import {
+  previewSync,
+  runSync,
+  withoutDeleted,
+  type SyncPorts,
+} from '@/sync/run';
 import {
   readThemePreference,
   saveThemePreference,
@@ -1227,4 +1236,248 @@ test('upgrading a main database keeps its rows and backfills last plays once', a
   const after = migrated();
   await migrate(db, migrations);
   expect(migrated()).toEqual(after);
+});
+
+describe('deleting songs', () => {
+  const otherPcId = 'a0af0e61-6231-4db1-ba90-bd74335f0b14' as PcId;
+  const folder = join(String(Paths.document), 'songs');
+  const pathOf = ({ id, hash, format }: SyncTrack) =>
+    join(folder, `${id}.${hash}.${format}`);
+  const [unwanted, kept] = [song(1, 'a', 1), song(2, 'b', 1)] as const;
+  const both = [unwanted, kept];
+  const idsOf = (tracks: readonly SyncTrack[]) => tracks.map(({ id }) => id);
+  const idsHeld = async () => idsOf(await allSongs());
+
+  /** As the app syncs with a PC that lists `tracks`: what the preview says is new, then what the run brought. */
+  async function syncSongs(
+    tracks: SyncTrack[],
+    from: Pairing = pc,
+    change: Partial<SyncPorts> = {},
+  ) {
+    const syncSnapshot = async () =>
+      withoutDeleted(from, { tracks }, await allDeletedSongs());
+    const { add, transfer } = await previewSync(from, {
+      allSongs,
+      hasFile,
+      syncSnapshot,
+    });
+    const brought: TrackId[] = [];
+    const result = await syncWith(
+      { tracks },
+      {
+        findPc: async () => from,
+        syncSnapshot,
+        freeBytes: () => 1000,
+        downloadPart: async (_, track) => {
+          brought.push(track.id);
+          writeFileSync(`${pathOf(track)}.part`, 'x');
+        },
+        hashPart: async ({ hash }) => hash,
+        finishPart: async (track) =>
+          renameSync(`${pathOf(track)}.part`, pathOf(track)),
+        ...change,
+      },
+    );
+    expect(result).toMatchObject({ status: 'done', failed: 0 });
+    expect(idsOf(transfer)).toEqual(brought);
+    return { added: idsOf(add), brought };
+  }
+
+  /** The song as a phone from before songs knew their PC has it. */
+  const forgetPc = (id: TrackId) =>
+    testDatabase('library.db')
+      .prepare('update songs set pcId = null where id = ?')
+      .run(id);
+
+  beforeEach(async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const reset = async () => {
+      faults.beforeFileDelete = undefined;
+      await deleteDownloads(() => {});
+      await removePlays((await allPlays()).map(({ id }) => id));
+      await restoreDeletedSongs();
+    };
+    await reset();
+    mkdirSync(folder, { recursive: true });
+    for (const track of both) {
+      writeFileSync(pathOf(track), 'x');
+      await saveSong(track, pcId);
+    }
+    return async () => {
+      vi.restoreAllMocks();
+      await reset();
+    };
+  });
+
+  test('a deleted song stays away until it is restored, and the rest stays as it is', async () => {
+    const plays = both.map(({ id: trackId }): StoredPlay => ({
+      id: `of-${trackId}`,
+      trackId,
+      kind: 'play',
+      at: trackId,
+      pcId,
+    }));
+    for (const play of plays) await savePlay(play);
+    const playlist = {
+      id: 1 as PlaylistId,
+      name: 'Both',
+      trackIds: idsOf(both),
+      smart: null,
+    };
+    await savePlaylists([playlist]);
+
+    const atStop: unknown[] = [];
+    for (let attempt = 0; attempt < 2; attempt++)
+      await deleteSongs([unwanted.id], () =>
+        atStop.push(readdirSync(folder).length),
+      );
+    // playback lets go of the file before it goes
+    expect(atStop).toEqual([2, 1]);
+    expect(await allSongs()).toEqual([stored(kept)]);
+    expect(readdirSync(folder)).toEqual([basename(pathOf(kept))]);
+    expect(await allPlays()).toEqual(plays);
+    expect(
+      testDatabase('library.db')
+        .prepare('select trackId from last_played')
+        .all(),
+    ).toEqual([{ trackId: kept.id }]);
+    expect(await allPlaylists()).toEqual([playlist]);
+
+    const sent: PlayReport['events'] = [];
+    const sendPlays: SyncPorts['sendPlays'] = async (_, { events }) =>
+      void sent.push(...events);
+    const none = { added: [], brought: [] };
+    expect(await syncSongs(both, pc, { sendPlays })).toEqual(none);
+    expect(sent.map(({ trackId }) => trackId)).toEqual(idsOf(both));
+    // a new version of it is still the same song
+    expect(await syncSongs([song(1, 'c', 1), kept])).toEqual(none);
+    expect(await idsHeld()).toEqual([kept.id]);
+
+    await deleteDownloads(() => {});
+    expect(await syncSongs(both)).toEqual({
+      added: [kept.id],
+      brought: [kept.id],
+    });
+
+    expect(await allDeletedSongs()).toHaveLength(1);
+    await restoreDeletedSongs();
+    expect(await allDeletedSongs()).toEqual([]);
+    expect(await syncSongs(both)).toEqual({
+      added: [unwanted.id],
+      brought: [unwanted.id],
+    });
+    expect(await idsHeld()).toEqual(idsOf(both));
+  });
+
+  test('another PC’s song with the same id still comes', async () => {
+    await deleteSongs([unwanted.id], () => {});
+    const other = { ...pc, pcId: otherPcId };
+    expect(await syncSongs([unwanted], other)).toMatchObject({
+      brought: [unwanted.id],
+    });
+    expect((await allSongs()).map((held) => [held.id, held.pcId])).toEqual([
+      [unwanted.id, otherPcId],
+      [kept.id, pcId],
+    ]);
+
+    // each PC's own deletion is kept
+    await deleteSongs([unwanted.id], () => {});
+    expect(await allDeletedSongs()).toHaveLength(2);
+    expect(await syncSongs([unwanted], other)).toMatchObject({ brought: [] });
+    expect(await syncSongs(both)).toMatchObject({ brought: [] });
+  });
+
+  test.each([
+    { owner: 'this PC', legacyPcId: undefined, brought: [] },
+    { owner: 'this PC again', legacyPcId: pcId, brought: [] },
+    { owner: 'another PC', legacyPcId: otherPcId, brought: [unwanted.id] },
+    { owner: 'no known PC', legacyPcId: null, brought: [unwanted.id] },
+  ])(
+    'a song from before songs knew their PC belongs to $owner',
+    async ({ legacyPcId, brought }) => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await saveSong(unwanted, pcId);
+        forgetPc(unwanted.id);
+        await deleteSongs([unwanted.id], () => {});
+      }
+      expect(await allDeletedSongs()).toEqual([
+        { trackId: unwanted.id, pcId: null },
+      ]);
+      expect(await syncSongs(both, { ...pc, legacyPcId })).toMatchObject({
+        brought,
+      });
+    },
+  );
+
+  test('a file that cannot be deleted goes at the next sync', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let refusals = 1;
+    faults.beforeFileDelete = () => {
+      if (refusals-- > 0) throw new Error('storage error');
+    };
+    const third = song(3, 'c', 1);
+    writeFileSync(pathOf(third), 'x');
+    await saveSong(third, pcId);
+    await deleteSongs([unwanted.id, third.id], () => {});
+    expect(warn).toHaveBeenCalledOnce();
+    expect(await idsHeld()).toEqual([kept.id]);
+    expect(readdirSync(folder).toSorted()).toEqual(
+      [unwanted, kept].map((track) => basename(pathOf(track))),
+    );
+
+    await syncSongs([...both, third]);
+    expect(await idsHeld()).toEqual([kept.id]);
+    expect(readdirSync(folder)).toEqual([basename(pathOf(kept))]);
+  });
+
+  test('a deletion that fails changes nothing', async () => {
+    const db = testDatabase('library.db');
+    db.exec(`
+      create temp trigger fail_delete before delete on songs
+      begin select raise(abort, 'interrupted'); end;
+    `);
+    const stopPlaying = vi.fn<() => void>();
+    try {
+      await expect(deleteSongs([unwanted.id], stopPlaying)).rejects.toThrow(
+        'interrupted',
+      );
+    } finally {
+      db.exec('drop trigger fail_delete');
+    }
+    expect(stopPlaying).not.toHaveBeenCalled();
+    expect(await idsHeld()).toEqual(idsOf(both));
+    expect(both.every(hasFile)).toBe(true);
+    expect(await allDeletedSongs()).toEqual([]);
+  });
+
+  test('upgrading a database from before keeps its rows, with no song deleted', async () => {
+    const name = 'before-deleted-songs.db';
+    const raw = testDatabase(name);
+    const db = drizzle(openDatabaseSync(name));
+    await migrate(db, {
+      ...migrations,
+      journal: {
+        entries: migrations.journal.entries.filter(({ idx }) => idx <= 5),
+      },
+    });
+    raw.exec(`
+      insert into songs (id, hash, size, format, title, durationMs, pcId)
+      values (1, 'first', 123, 'flac', 'Song 1', 1000, 'pc'),
+             (2, 'second', 456, 'flac', 'Song 2', 2000, null);
+      insert into playlists (id, name, trackIds) values (1, 'Playlist', '[2,1]');
+      insert into plays values ('unsent', 1, 'play', 20, 'pc');
+      insert into last_played values (1, 20);
+    `);
+    const rows = () =>
+      ['songs', 'playlists', 'plays', 'last_played'].map((table) =>
+        raw.prepare(`select * from ${table} order by 1`).all(),
+      );
+    const before = rows();
+    expect(before.map(({ length }) => length)).toEqual([2, 1, 1, 1]);
+    for (let launch = 0; launch < 2; launch++) {
+      await migrate(db, migrations);
+      expect(rows()).toEqual(before);
+      expect(raw.prepare('select * from deleted_songs').all()).toEqual([]);
+    }
+  });
 });

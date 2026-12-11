@@ -1,4 +1,4 @@
-import type { StoredPlay, StoredSong } from '@/library/songs';
+import type { DeletedSong, StoredPlay, StoredSong } from '@/library/songs';
 import type {
   CoverId,
   Pairing,
@@ -386,6 +386,20 @@ async function syncCovers(
 /** Whether what the phone stored with `pcId` came from this PC; null is from before that was kept. */
 const isFrom = ({ pcId: id, legacyPcId = id }: Pairing, pcId: PcId | null) =>
   (pcId ?? legacyPcId) === id;
+
+/** What the PC lists, without the songs deleted on the phone. Playlists still name them. */
+export function withoutDeleted(
+  pc: Pairing,
+  list: TrackList,
+  deleted: readonly DeletedSong[],
+): TrackList {
+  const ids = new Set(
+    deleted
+      .filter(({ pcId }) => isFrom(pc, pcId))
+      .map(({ trackId }) => trackId),
+  );
+  return { ...list, tracks: list.tracks.filter(({ id }) => !ids.has(id)) };
+}
 
 /**
  * Sends what was played on the phone. The phone forgets it only after the PC confirmed it, and the PC counts an event
