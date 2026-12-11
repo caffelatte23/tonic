@@ -11,6 +11,7 @@ import {
 
 import { Button } from '@/components/button';
 import { Sheet } from '@/components/sheet';
+import { allDeletedSongs } from '@/library/songs';
 import { useLibrary } from '@/library/use-library';
 import { loadPairing } from '@/sync/pc';
 import { useAppTheme } from '@/theme/app-theme';
@@ -26,9 +27,10 @@ const themeOptions: [ThemePreference, string][] = [
 export default function SettingsScreen() {
   const { theme, pref, choose } = useAppTheme();
   const { colors, space, sizes, radii, layout } = theme;
-  const { unpair, clearDownloads } = useLibrary().sync;
+  const { unpair, clearDownloads, restoreSongs } = useLibrary().sync;
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pcName, setPcName] = useState<string | null>();
+  const [deletedCount, setDeletedCount] = useState(0);
   useFocusEffect(
     useCallback(() => {
       let focused = true;
@@ -40,6 +42,13 @@ export default function SettingsScreen() {
         () => {
           if (focused) Alert.alert('PCの接続情報を読み込めませんでした');
         },
+      );
+      void allDeletedSongs().then(
+        (songs) => {
+          if (focused) setDeletedCount(songs.length);
+        },
+        (error: unknown) =>
+          console.warn('[library] deleted songs not read', error),
       );
       return () => {
         focused = false;
@@ -87,6 +96,15 @@ export default function SettingsScreen() {
         if (!deleted) Alert.alert('同期の処理が終わってから削除してください');
       },
       () => Alert.alert('スマホの曲を削除できませんでした'),
+    );
+  };
+  const restoreDeleted = () => {
+    void restoreSongs().then(
+      (restored) => {
+        if (restored) setDeletedCount(0);
+        else Alert.alert('同期の処理が終わってから戻してください');
+      },
+      () => Alert.alert('削除した曲を戻せませんでした'),
     );
   };
   return (
@@ -204,6 +222,19 @@ export default function SettingsScreen() {
         <Text style={caption}>
           削除する前に確認します。次の同期で、また受け取れます。
         </Text>
+        {deletedCount > 0 && (
+          <>
+            <Pressable
+              accessibilityRole='button'
+              onPress={restoreDeleted}
+              android_ripple={{ color: colors.selected }}
+              style={row}
+            >
+              <Text style={body}>削除した曲を戻す（{deletedCount}曲）</Text>
+            </Pressable>
+            <Text style={caption}>次の同期で、また受け取ります。</Text>
+          </>
+        )}
       </View>
       <Sheet
         title='スマホに入れた曲をすべて削除しますか？'

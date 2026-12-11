@@ -15,12 +15,15 @@ import {
   reclaimableBytes,
 } from '@/library/files';
 import {
+  allDeletedSongs,
   allPlays,
   allSongs,
   deleteDownloads,
+  deleteSongs as deleteStoredSongs,
   hasPendingDownloadDeletion,
   removePlays,
   removeSongs,
+  restoreDeletedSongs,
   saveMetadata,
   savePlaylists,
   saveSong,
@@ -37,17 +40,18 @@ import {
   reportStorage,
   sendPlays,
   songRequest,
-  syncSnapshot,
+  syncSnapshot as pcSnapshot,
 } from '@/sync/pc';
 import {
   previewSync,
   runSync,
+  withoutDeleted,
   type PreparedSync,
   type SyncResult,
   type SyncState,
 } from '@/sync/run';
 
-import type { Pairing } from '@tonic/core/sync';
+import type { Pairing, TrackId } from '@tonic/core/sync';
 
 export type SyncView =
   | SyncState
@@ -57,6 +61,9 @@ export type SyncView =
   | { status: 'unpaired' }
   | { status: 'no-permission' }
   | { status: 'failed' };
+
+const syncSnapshot = async (pc: Pairing) =>
+  withoutDeleted(pc, await pcSnapshot(pc), await allDeletedSongs());
 
 function syncNow(
   pairing: Pairing,
@@ -130,11 +137,12 @@ export function useSync(onEnd: () => void) {
     }
   };
 
-  const clearDownloads = async () => {
+  /** Not while something syncs, and what was checked before has to be checked again. */
+  const changeSongs = async (change: () => Promise<void>) => {
     if (busy.current) return false;
     busy.current = true;
     try {
-      await deleteDownloads(player.stop);
+      await change();
       return true;
     } finally {
       setView({ status: 'unchecked' });
@@ -142,6 +150,10 @@ export function useSync(onEnd: () => void) {
       busy.current = false;
     }
   };
+  const clearDownloads = () => changeSongs(() => deleteDownloads(player.stop));
+  const deleteSongs = (ids: readonly TrackId[]) =>
+    changeSongs(() => deleteStoredSongs(ids, () => player.removeDeleted(ids)));
+  const restoreSongs = () => changeSongs(restoreDeletedSongs);
 
   const check = useCallback(
     async (confirmed?: Extract<SyncView, { status: 'ready' }>) => {
@@ -237,5 +249,7 @@ export function useSync(onEnd: () => void) {
     lastSyncAt,
     unpair,
     clearDownloads,
+    deleteSongs,
+    restoreSongs,
   };
 }

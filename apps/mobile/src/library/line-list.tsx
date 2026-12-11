@@ -1,4 +1,4 @@
-import { memo, type ReactElement, type Ref } from 'react';
+import { memo, useState, type ReactElement, type Ref } from 'react';
 import {
   FlatList,
   Keyboard,
@@ -11,6 +11,7 @@ import {
 
 import { Cover } from '@/components/cover';
 import { queueFrom, type GroupView, type Line } from '@/library/browse';
+import { SongSheet } from '@/library/song-sheet';
 import { currentSong } from '@/player/player';
 import { player, usePlayer } from '@/player/use-player';
 import { useAppTheme, useRowHeight } from '@/theme/app-theme';
@@ -30,7 +31,7 @@ function playNext(track: StoredSong) {
 }
 
 /**
- * Songs, groups and headings, edge to edge. A song plays the list from there; a long press puts it next in the queue.
+ * Songs, groups and headings, edge to edge. A song plays the list from there; a long press opens a sheet with the rest.
  * Fixed-height rows. The song that plays is in the accent color; `ruled`
  * draws a line above each song, and `covers` shows song and album covers.
  */
@@ -57,6 +58,15 @@ export function LineList({
   const state = usePlayer();
   const playingKey =
     state.status === 'idle' ? null : String(currentSong(state).id);
+  const [chosen, setChosen] = useState<{
+    track: StoredSong;
+    /** Deleting it is chosen, and has to be confirmed. */
+    confirm: boolean;
+  } | null>(null);
+  const onChoose = (track: StoredSong, confirm = false) => {
+    Keyboard.dismiss();
+    setChosen({ track, confirm });
+  };
   const onPlay = (key: string) => {
     // the keyboard of the search would cover the player bar
     Keyboard.dismiss();
@@ -81,26 +91,37 @@ export function LineList({
             ? () => onPlay(item.key)
             : () => onOpen?.(item.key, item.view)
         }
+        onChoose={onChoose}
       />
     );
   return (
-    <FlatList
-      ref={ref}
-      data={lines}
-      keyExtractor={keyOf}
-      renderItem={renderLine}
-      getItemLayout={(_, index) => ({
-        length: height,
-        offset: height * index,
-        index,
-      })}
-      extraData={playingKey}
-      ListHeaderComponent={header}
-      ListFooterComponent={footer}
-      keyboardShouldPersistTaps='handled'
-      keyboardDismissMode='on-drag'
-      style={{ flex: 1 }}
-    />
+    <>
+      <FlatList
+        ref={ref}
+        data={lines}
+        keyExtractor={keyOf}
+        renderItem={renderLine}
+        getItemLayout={(_, index) => ({
+          length: height,
+          offset: height * index,
+          index,
+        })}
+        extraData={playingKey}
+        ListHeaderComponent={header}
+        ListFooterComponent={footer}
+        keyboardShouldPersistTaps='handled'
+        keyboardDismissMode='on-drag'
+        style={{ flex: 1 }}
+      />
+      {chosen && (
+        <SongSheet
+          {...chosen}
+          onPlayNext={playNext}
+          onConfirm={() => onChoose(chosen.track, true)}
+          onClose={() => setChosen(null)}
+        />
+      )}
+    </>
   );
 }
 
@@ -134,6 +155,7 @@ export const LineRow = memo(function LineRow({
   searchResults = false,
   playing = false,
   onPress,
+  onChoose,
 }: {
   line: Exclude<Line, { type: 'heading' }>;
   height: number;
@@ -142,6 +164,7 @@ export const LineRow = memo(function LineRow({
   searchResults?: boolean;
   playing?: boolean;
   onPress: () => void;
+  onChoose?: (track: StoredSong, confirm?: boolean) => void;
 }) {
   const { theme } = useAppTheme();
   const { colors, space } = theme;
@@ -187,9 +210,15 @@ export const LineRow = memo(function LineRow({
       accessibilityRole='button'
       onPress={onPress}
       {...(line.type === 'song' && {
-        onLongPress: () => playNext(line.track),
-        accessibilityActions: [{ name: 'playNext', label: '次に再生' }],
-        onAccessibilityAction: () => playNext(line.track),
+        onLongPress: () => onChoose?.(line.track),
+        accessibilityActions: [
+          { name: 'playNext', label: '次に再生' },
+          { name: 'delete', label: 'スマホから削除' },
+        ],
+        onAccessibilityAction: ({ nativeEvent: { actionName } }) => {
+          if (actionName === 'delete') onChoose?.(line.track, true);
+          else playNext(line.track);
+        },
       })}
       android_ripple={{ color: colors.selected }}
       style={[row, rule]}
