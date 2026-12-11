@@ -92,6 +92,13 @@ export function LineList({
   if (listed !== lines) {
     setListed(lines);
     if (selection) setSelection(stillListed(selection, lines));
+    // the sheet must not stay open for a song whose id may be another song's now
+    if (
+      chosen &&
+      chosen !== 'selection' &&
+      stillListed(toggled(new Map(), chosen.track), lines).size === 0
+    )
+      setChosen(null);
   }
   useFocusEffect(
     useCallback(() => {
