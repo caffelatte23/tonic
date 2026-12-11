@@ -1182,6 +1182,141 @@ describe('plays and skips', () => {
   });
 });
 
+describe('deleting songs', () => {
+  const remove = (
+    on: Awaited<ReturnType<typeof playing>>,
+    ...ids: number[]
+  ) => {
+    on.player.removeDeleted(ids as TrackId[]);
+    on.settle();
+  };
+
+  test('other songs leave the queue, each time they are in it, and the one that plays goes on', async () => {
+    const on = await playing(songs(6), 2);
+    on.player.playNext(song(5));
+    on.hearFor(20_000);
+    const list = on.list();
+    remove(on, 1, 5, 99);
+    expect(on.queued()).toEqual([2, 3, 4, 6]);
+    expect(on.list()).toBe(list);
+    expect(on.heard()).toBe('Song 3');
+    expect(list.positionMs()).toBe(20_000);
+    expect(on.counted).toEqual([]);
+    expect(on.heardNext(2)).toEqual(titles(4, 6));
+    on.player.previous();
+    on.player.previous();
+    on.player.previous();
+    on.settle();
+    expect(on.heard()).toBe('Song 2');
+  });
+
+  test('the song that plays gives way to the next one left, as a skip', async () => {
+    const on = await playing(songs(5), 1);
+    on.player.playNext(song(2));
+    on.hearFor(20_000);
+    remove(on, 2, 3);
+    expect(on.queued()).toEqual([1, 4, 5]);
+    expect(on.now()).toEqual({ title: 'Song 4', playing: true, failed: null });
+    expect(on.heard()).toBe('Song 4');
+    expect(on.player.positionMs()).toBe(0);
+    expect(on.lockScreen()?.title).toBe('Song 4');
+    expect(on.counted).toEqual(['skip 2']);
+    on.player.previous();
+    on.settle();
+    expect(on.heard()).toBe('Song 1');
+  });
+
+  test('while paused it stays paused, at the next one', async () => {
+    const on = await playing(songs(3), 0);
+    on.player.toggle();
+    on.settle();
+    remove(on, 1);
+    expect(on.now()).toEqual({ title: 'Song 2', playing: false, failed: null });
+    expect(on.heard()).toBeNull();
+    on.player.toggle();
+    on.settle();
+    expect(on.heard()).toBe('Song 2');
+  });
+
+  test.each([
+    { repeat: 'off', heard: null },
+    { repeat: 'all', heard: 'Song 1' },
+    { repeat: 'one', heard: 'Song 1' },
+  ] as const)(
+    'after the last song comes the first, with repeat $repeat',
+    async ({ repeat, heard }) => {
+      const on = await playing(songs(3), 2);
+      on.player.setRepeat(repeat);
+      remove(on, 3);
+      expect(on.queued()).toEqual([1, 2]);
+      expect(on.now()).toMatchObject({
+        title: 'Song 1',
+        playing: heard !== null,
+      });
+      expect(on.heard()).toBe(heard);
+    },
+  );
+
+  test('with no song left playback stops, and what was heard counts', async () => {
+    const on = await playing(songs(2), 0);
+    on.hearFor(89_500);
+    vi.advanceTimersByTime(750);
+    on.list().tick(750);
+    remove(on, 1, 2);
+    expect(on.player.state().status).toBe('idle');
+    expect(on.lists.size).toBe(0);
+    expect(on.lockScreen()).toBeNull();
+    expect(on.counted).toEqual(['play 1']);
+
+    const skipped = await playing(songs(1), 0);
+    skipped.hearFor(20_000);
+    remove(skipped, 1);
+    expect(skipped.player.state().status).toBe('idle');
+    expect(skipped.counted).toEqual(['skip 1']);
+  });
+
+  test('shuffled, they are gone from the order that shuffle off goes back to too', async () => {
+    const on = await playing(songs(8), 2, [], (before) =>
+      before.setShuffle(true),
+    );
+    const order = on.queued();
+    const [current, next, after] = order as [number, number, number];
+    remove(on, current, after);
+    const left = order.filter((id) => id !== current && id !== after);
+    expect(on.queued()).toEqual(left);
+    expect(on.heard()).toBe(`Song ${next}`);
+    on.player.setShuffle(false);
+    expect(on.queued()).toEqual(left.toSorted((a, b) => a - b));
+    expect(on.now().title).toBe(`Song ${next}`);
+  });
+
+  test('undo does not bring them back after clear', async () => {
+    const on = await playing(songs(4), 1);
+    on.player.clear();
+    remove(on, 3);
+    on.player.undo();
+    expect(on.queued()).not.toContain(3);
+    expect(on.heard()).toBe('Song 2');
+
+    const alone = await playing(songs(4), 1);
+    alone.player.clear();
+    remove(alone, 2);
+    alone.player.undo();
+    expect(alone.player.state().status).toBe('idle');
+  });
+
+  test('a song it stopped at because none could be played gives way to the next', async () => {
+    const on = await playing(songs(2), 0, [1, 2]);
+    expect(on.now()).toMatchObject({ title: 'Song 2', playing: false });
+    on.broken.clear();
+    remove(on, 2);
+    expect(on.now()).toEqual({ title: 'Song 1', playing: false, failed: null });
+    on.player.toggle();
+    on.settle();
+    expect(on.heard()).toBe('Song 1');
+  });
+});
+
 test('progressOf stays between 0 and 1, and is 0 without a length', () => {
   expect(progressOf(30_000, 120_000)).toBe(0.25);
   expect(progressOf(130_000, 120_000)).toBe(1);

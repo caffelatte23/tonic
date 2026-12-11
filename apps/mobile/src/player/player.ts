@@ -14,7 +14,7 @@ import {
 import { countPlays } from '@/player/plays';
 
 import type { StoredPlay, StoredSong } from '@/library/songs';
-import type { CoverId, SyncTrack } from '@tonic/core/sync';
+import type { CoverId, SyncTrack, TrackId } from '@tonic/core/sync';
 
 /** What the lock screen and the notification say about a song. */
 export type SongInfo = {
@@ -417,6 +417,21 @@ export function createPlayer(
     opened.list.seek(ms);
   }
 
+  /** `endPass` says what becomes of the song that plays. */
+  function close(endPass: () => void) {
+    stopCount++;
+    if (opened) {
+      look(opened);
+      opened.list.close();
+    }
+    opened = null;
+    endPass();
+    closeReplaced();
+    const { repeat, shuffle } = state;
+    setPosition(0);
+    setState({ status: 'idle', repeat, shuffle });
+  }
+
   return {
     state: () => state,
     positionMs: () => positionMs,
@@ -501,18 +516,39 @@ export function createPlayer(
       opened?.list.repeatOne(repeat === 'one');
     },
 
-    stop() {
-      stopCount++;
-      if (opened) {
-        look(opened);
-        opened.list.close();
+    stop: () => close(plays.drop),
+
+    /**
+     * Takes songs that are being deleted out of the queue, and ends undo, which would bring them back. If the current
+     * one is among them, the next one left takes over; after the last one, the first, as at the end of the queue.
+     */
+    removeDeleted(ids: readonly TrackId[]) {
+      if (opened) follow(opened);
+      if (state.status === 'idle') return;
+      const gone = new Set(ids);
+      const stays = ({ id }: StoredSong) => !gone.has(id);
+      const { list, index, unshuffled } = state.order;
+      const left = list.filter(stays);
+      if (left.length === 0) return close(plays.leave);
+      const place = list.slice(0, index).filter(stays).length;
+      const atEnd = place === left.length;
+      const next: Active = {
+        ...state,
+        order: {
+          list: left,
+          index: atEnd ? 0 : place,
+          unshuffled: unshuffled && unshuffled.filter(stays),
+        },
+        cleared: null,
+      };
+      if (stays(currentSong(state))) {
+        setState(next);
+        if (opened) fill(opened, next);
+        return;
       }
-      opened = null;
-      plays.drop();
-      closeReplaced();
-      const { repeat, shuffle } = state;
-      setPosition(0);
-      setState({ status: 'idle', repeat, shuffle });
+      plays.leave();
+      const playing = next.playing && !(atEnd && next.repeat === 'off');
+      open({ ...next, playing, failed: null });
     },
 
     /** After a sync: the queue's songs as they are now. What is playing plays on, and its new file comes if the old one breaks off. */
