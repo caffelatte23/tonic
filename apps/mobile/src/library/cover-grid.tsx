@@ -2,6 +2,7 @@ import { memo, type ReactElement, type Ref } from 'react';
 import { FlatList, Pressable, Text } from 'react-native';
 
 import { Cover } from '@/components/cover';
+import { useAlbumSheet } from '@/library/use-album-sheet';
 import { useAppTheme, useTileWidth } from '@/theme/app-theme';
 
 import type { Line } from '@/library/browse';
@@ -60,33 +61,40 @@ export const Tile = memo(function Tile({
 }) {
   const { theme } = useAppTheme();
   const { colors, space } = theme;
+  const album = useAlbumSheet(line);
   if (line.type !== 'group') return null;
   return (
-    <Pressable
-      accessibilityRole='button'
-      accessibilityLabel={line.sub ? `${line.title}、${line.sub}` : line.title}
-      onPress={() => onOpen(line.key)}
-      android_ripple={{ color: colors.selected, foreground: true }}
-      style={{ width }}
-    >
-      {line.cover && <Cover track={line.cover} style={{ width }} />}
-      <Text
-        numberOfLines={1}
-        style={[
-          theme.text.section,
-          { color: colors.text, marginTop: space[2] },
-        ]}
+    <>
+      <Pressable
+        accessibilityRole='button'
+        accessibilityLabel={
+          line.sub ? `${line.title}、${line.sub}` : line.title
+        }
+        onPress={() => onOpen(line.key)}
+        {...album.actions}
+        android_ripple={{ color: colors.selected, foreground: true }}
+        style={{ width }}
       >
-        {line.title}
-      </Text>
-      {line.sub !== '' && (
+        {line.cover && <Cover track={line.cover} style={{ width }} />}
         <Text
           numberOfLines={1}
-          style={[theme.text.caption, { color: colors.textSub }]}
+          style={[
+            theme.text.section,
+            { color: colors.text, marginTop: space[2] },
+          ]}
         >
-          {line.sub}
+          {line.title}
         </Text>
-      )}
-    </Pressable>
+        {line.sub !== '' && (
+          <Text
+            numberOfLines={1}
+            style={[theme.text.caption, { color: colors.textSub }]}
+          >
+            {line.sub}
+          </Text>
+        )}
+      </Pressable>
+      {album.sheet}
+    </>
   );
 });

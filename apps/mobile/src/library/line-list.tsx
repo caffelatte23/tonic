@@ -12,6 +12,7 @@ import {
 import { Cover } from '@/components/cover';
 import { queueFrom, type GroupView, type Line } from '@/library/browse';
 import { SongSheet } from '@/library/song-sheet';
+import { useAlbumSheet } from '@/library/use-album-sheet';
 import { currentSong } from '@/player/player';
 import { player, usePlayer } from '@/player/use-player';
 import { useAppTheme, useRowHeight } from '@/theme/app-theme';
@@ -168,6 +169,7 @@ export const LineRow = memo(function LineRow({
 }) {
   const { theme } = useAppTheme();
   const { colors, space } = theme;
+  const album = useAlbumSheet(line);
   const row = {
     height,
     flexDirection: 'row',
@@ -206,51 +208,56 @@ export const LineRow = memo(function LineRow({
       borderColor: colors.line,
     };
   return (
-    <Pressable
-      accessibilityRole='button'
-      onPress={onPress}
-      {...(line.type === 'song' && {
-        onLongPress: () => onChoose?.(line.track),
-        accessibilityActions: [
-          { name: 'playNext', label: '次に再生' },
-          { name: 'delete', label: 'スマホから削除' },
-        ],
-        onAccessibilityAction: ({ nativeEvent: { actionName } }) => {
-          if (actionName === 'delete') onChoose?.(line.track, true);
-          else playNext(line.track);
-        },
-      })}
-      android_ripple={{ color: colors.selected }}
-      style={[row, rule]}
-    >
-      {line.type === 'song' && line.no !== undefined && (
-        <Text
-          style={[
-            data,
-            { minWidth: space[6] },
-            playing && { color: colors.accent },
-          ]}
-        >
-          {line.no}
-        </Text>
-      )}
-      {cover && <Cover track={cover} style={{ width: theme.sizes.thumb }} />}
-      {texts}
-      {line.type === 'song' && !searchResults && (
-        <Text style={data}>{line.time}</Text>
-      )}
-      {searchResults && (
-        <View
-          style={{
-            position: 'absolute',
-            bottom: 0,
-            left: theme.layout.phonePaddingX,
-            right: theme.layout.phonePaddingX,
-            height: StyleSheet.hairlineWidth,
-            backgroundColor: colors.line,
-          }}
-        />
-      )}
-    </Pressable>
+    <>
+      <Pressable
+        accessibilityRole='button'
+        onPress={onPress}
+        {...(line.type === 'song'
+          ? {
+              onLongPress: () => onChoose?.(line.track),
+              accessibilityActions: [
+                { name: 'playNext', label: '次に再生' },
+                { name: 'delete', label: 'スマホから削除' },
+              ],
+              onAccessibilityAction: ({ nativeEvent: { actionName } }) => {
+                if (actionName === 'delete') onChoose?.(line.track, true);
+                else playNext(line.track);
+              },
+            }
+          : album.actions)}
+        android_ripple={{ color: colors.selected }}
+        style={[row, rule]}
+      >
+        {line.type === 'song' && line.no !== undefined && (
+          <Text
+            style={[
+              data,
+              { minWidth: space[6] },
+              playing && { color: colors.accent },
+            ]}
+          >
+            {line.no}
+          </Text>
+        )}
+        {cover && <Cover track={cover} style={{ width: theme.sizes.thumb }} />}
+        {texts}
+        {line.type === 'song' && !searchResults && (
+          <Text style={data}>{line.time}</Text>
+        )}
+        {searchResults && (
+          <View
+            style={{
+              position: 'absolute',
+              bottom: 0,
+              left: theme.layout.phonePaddingX,
+              right: theme.layout.phonePaddingX,
+              height: StyleSheet.hairlineWidth,
+              backgroundColor: colors.line,
+            }}
+          />
+        )}
+      </Pressable>
+      {album.sheet}
+    </>
   );
 });
