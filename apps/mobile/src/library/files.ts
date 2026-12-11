@@ -52,7 +52,12 @@ export function reclaimableBytes(tracks: readonly Version[]) {
   return filesOutside(tracks).reduce((sum, file) => sum + file.size, 0);
 }
 
-/** Deletes every file that is not one of `tracks`: old versions and unfinished parts. Nothing else deletes songs. */
+export function deleteFile(track: Version) {
+  const file = songFile(track);
+  if (file.exists) file.delete();
+}
+
+/** Deletes every file that is not one of `tracks`: old versions, unfinished parts and what `deleteFile` left. */
 export function keepOnly(tracks: readonly Version[]) {
   for (const file of filesOutside(tracks)) file.delete();
 }

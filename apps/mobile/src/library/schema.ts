@@ -1,4 +1,10 @@
-import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { sql } from 'drizzle-orm';
+import {
+  integer,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
 
 import type {
   ContentHash,
@@ -57,3 +63,20 @@ export const lastPlayed = sqliteTable('last_played', {
   trackId: integer().$type<TrackId>().primaryKey(),
   at: integer().notNull(),
 });
+
+/** The songs deleted on this phone, which it does not take from their PC again. */
+export const deletedSongs = sqliteTable(
+  'deleted_songs',
+  {
+    trackId: integer().$type<TrackId>().notNull(),
+    /** The song's, so `trackId` is an id of that PC. */
+    pcId: text().$type<PcId>(),
+  },
+  ({ trackId, pcId }) => [
+    uniqueIndex('deleted_songs_song').on(trackId, pcId),
+    // nulls are all different to the index above
+    uniqueIndex('deleted_songs_legacy_song')
+      .on(trackId)
+      .where(sql`${pcId} is null`),
+  ],
+);

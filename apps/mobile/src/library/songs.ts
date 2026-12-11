@@ -15,8 +15,14 @@ import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
 import { openDatabaseSync } from 'expo-sqlite';
 import Storage from 'expo-sqlite/kv-store';
 
-import { keepCovers, keepOnly } from '@/library/files';
-import { lastPlayed, playlists, plays, songs } from '@/library/schema';
+import { deleteFile, keepCovers, keepOnly } from '@/library/files';
+import {
+  deletedSongs,
+  lastPlayed,
+  playlists,
+  plays,
+  songs,
+} from '@/library/schema';
 
 import migrations from '../../drizzle/migrations';
 
@@ -30,6 +36,7 @@ import type {
 
 export type StoredSong = SyncTrack & { pcId: PcId | null };
 export type StoredPlay = PlayReport['events'][number] & { pcId: PcId | null };
+export type DeletedSong = typeof deletedSongs.$inferSelect;
 
 // one parameter, because SQLite limits how many a statement can have
 const inList = (column: Column, ids: readonly (number | string)[]) =>
@@ -95,7 +102,10 @@ export async function removeSongs(ids: readonly TrackId[]) {
   removeSongRows(await library(), ids);
 }
 
-function removeSongRows(db: LibraryDb, ids: readonly TrackId[] | 'all') {
+function removeSongRows(
+  db: Pick<LibraryDb, 'transaction'>,
+  ids: readonly TrackId[] | 'all',
+) {
   db.transaction((tx) => {
     tx.delete(lastPlayed)
       .where(ids === 'all' ? undefined : inList(lastPlayed.trackId, ids))
@@ -126,6 +136,41 @@ export async function deleteDownloads(stopPlayback: () => void) {
   Storage.setItemSync(downloadDeletionKey, '1');
   stopPlayback();
   finishDownloadDeletion(await library());
+}
+
+/** Deletes the songs, and later syncs leave them out. `stopPlaying` is called before their files go. */
+export async function deleteSongs(
+  ids: readonly TrackId[],
+  stopPlaying: () => void,
+) {
+  // Commit the rows first so a crash can only leave files for the next sync to sweep.
+  const deleted = (await library()).transaction((tx) => {
+    const rows = tx.select().from(songs).where(inList(songs.id, ids)).all();
+    for (const { id: trackId, pcId } of rows)
+      tx.insert(deletedSongs)
+        .values({ trackId, pcId })
+        .onConflictDoNothing()
+        .run();
+    removeSongRows(tx, ids);
+    return rows;
+  });
+  stopPlaying();
+  for (const song of deleted) {
+    try {
+      deleteFile(song);
+    } catch (error) {
+      console.warn(`[library] file of song ${song.id} not deleted`, error);
+    }
+  }
+}
+
+export async function allDeletedSongs(): Promise<DeletedSong[]> {
+  return (await library()).select().from(deletedSongs);
+}
+
+/** The next sync brings them again. */
+export async function restoreDeletedSongs() {
+  await (await library()).delete(deletedSongs);
 }
 
 /** In the order they were made on the PC, which is the order of their ids. */
