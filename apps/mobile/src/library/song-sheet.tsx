@@ -9,12 +9,14 @@ export function SongSheet({
   track,
   confirm,
   onPlayNext,
+  onSelect,
   onConfirm,
   onClose,
 }: {
   track: StoredSong;
   confirm: boolean;
   onPlayNext: (track: StoredSong) => void;
+  onSelect: () => void;
   onConfirm: () => void;
   onClose: () => void;
 }) {
@@ -28,6 +30,7 @@ export function SongSheet({
           onPlayNext(track);
         }}
       />
+      <Button label='選択' kind='secondary' onPress={onSelect} />
       <Button label='スマホから削除' kind='danger' onPress={onConfirm} />
       <Button label='キャンセル' kind='secondary' onPress={onClose} />
     </Sheet>
