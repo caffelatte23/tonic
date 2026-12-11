@@ -2,16 +2,15 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
   Alert,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/button';
+import { Sheet } from '@/components/sheet';
 import { useLibrary } from '@/library/use-library';
 import { loadPairing } from '@/sync/pc';
 import { useAppTheme } from '@/theme/app-theme';
@@ -206,60 +205,15 @@ export default function SettingsScreen() {
           削除する前に確認します。次の同期で、また受け取れます。
         </Text>
       </View>
-      <Modal
-        transparent
-        statusBarTranslucent
-        navigationBarTranslucent
+      <Sheet
+        title='スマホに入れた曲をすべて削除しますか？'
+        text='PCの曲は消えません。次の同期で、また受け取れます。'
         visible={confirmDelete}
-        onRequestClose={dismissDelete}
+        onClose={dismissDelete}
       >
-        <SafeAreaView style={{ flex: 1, backgroundColor: colors.scrim }}>
-          <ScrollView
-            contentContainerStyle={{
-              flexGrow: 1,
-              justifyContent: 'flex-end',
-              padding: space[2],
-            }}
-          >
-            <View
-              accessibilityViewIsModal
-              style={{
-                backgroundColor: colors.surface,
-                borderRadius: radii.dialog,
-                padding: space[5],
-                gap: space[3],
-              }}
-            >
-              <Text
-                accessibilityRole='header'
-                style={[theme.text.sheetTitle, { color: colors.text }]}
-              >
-                スマホに入れた曲をすべて削除しますか？
-              </Text>
-              <Text
-                style={[
-                  theme.text.body,
-                  { color: colors.textSub, marginBottom: space[3] },
-                ]}
-              >
-                PCの曲は消えません。次の同期で、また受け取れます。
-              </Text>
-              <View style={{ gap: space[2] }}>
-                <Button
-                  label='すべて削除する'
-                  kind='danger'
-                  onPress={deleteAll}
-                />
-                <Button
-                  label='キャンセル'
-                  kind='secondary'
-                  onPress={dismissDelete}
-                />
-              </View>
-            </View>
-          </ScrollView>
-        </SafeAreaView>
-      </Modal>
+        <Button label='すべて削除する' kind='danger' onPress={deleteAll} />
+        <Button label='キャンセル' kind='secondary' onPress={dismissDelete} />
+      </Sheet>
     </ScrollView>
   );
 }
