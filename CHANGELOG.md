@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-12-11
+
+- 曲の削除（スマホ）: 要らない曲を、1 曲ずつ・選んでまとめて・アルバムごとに削除。PC の曲は消えず、次の同期でも戻らない。設定の「削除した曲を戻す」で、また受け取れる
+- 変更（スマホ）: 曲の長押しは、「次に再生」「選択」「スマホから削除」を選ぶシートを開く（これまでは、すぐ「次に再生」）
+
 ## [1.0.0] — 2026-12-10
 
 最初のリリース。
@@ -16,5 +21,6 @@
 - PC の接続が Wi-Fi から有線 LAN に変わっても、スマホが PC を見つける
 - テーマ: 端末の設定に合わせる・ダーク・白黒
 
-[Unreleased]: https://github.com/caffelatte23/tonic/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/caffelatte23/tonic/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/caffelatte23/tonic/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/caffelatte23/tonic/releases/tag/v1.0.0
