@@ -54,7 +54,7 @@ export default function GroupScreen() {
     return (
       <View style={{ gap: space[6], padding: layout.phonePaddingX }}>
         <Text style={[theme.text.body, { color: colors.textSub }]}>
-          この一覧は、もうありません。同期で変わったか、なくなったのかもしれません。
+          この一覧は、もうありません。曲を削除したか、同期で変わったためです。
         </Text>
         <Button
           label='ライブラリに戻る'

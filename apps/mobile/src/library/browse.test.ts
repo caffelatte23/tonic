@@ -3,11 +3,13 @@ import { resolveHref } from 'expo-router/build/link/href';
 import { expect, test } from 'vitest';
 
 import {
+  albumSongs,
   artistAlbums,
   finder,
   groupFacts,
   groupHref,
   groupLines,
+  isAlbum,
   mostPlayed,
   openedGroup,
   pcOnlyCount,
@@ -121,6 +123,50 @@ test('an album shows the cover of one of its songs that has one', () => {
     line.type === 'group' ? line.cover?.title : null,
   );
   expect(covers).toEqual(['2', '3']);
+});
+
+test('deleting an album takes its songs on the phone, and no other album’s', () => {
+  const blue = (title: string, tags: Partial<StoredSong>) =>
+    song({ album: 'Blue', title, ...tags });
+  const songs = [
+    blue('Joni 2', { albumArtist: 'Joni', artist: 'Joni', trackNo: 2 }),
+    blue('Joni 1', { albumArtist: 'Joni', artist: 'Guest', trackNo: 1 }),
+    blue('Other', { albumArtist: 'Other', artist: 'Joni' }),
+    blue('Nobody', {}),
+    song({ title: 'Loose', artist: 'Joni' }),
+  ];
+  const held = finder(songs, [playlist(1, 'Blue', songs[0]!.id)]);
+  const titlesOf = (line: Line) =>
+    albumSongs(held, line.key).map(({ title }) => title);
+
+  // the same album, from every place that shows it
+  const joni = held('artists', '').find(({ label }) => label === 'Joni')!;
+  const shown = [
+    ...viewLines(held, 'albums'),
+    ...artistAlbums(joni),
+    ...searchLines(held, 'joni 1'),
+  ];
+  expect(
+    shown.filter((line) => isAlbum(line) && line.sub === 'Joni').map(titlesOf),
+  ).toEqual([
+    ['Joni 1', 'Joni 2'],
+    ['Joni 1', 'Joni 2'],
+  ]);
+  expect(artistAlbums(joni).filter(isAlbum).map(titlesOf)).toEqual([
+    ['Joni 1', 'Joni 2'],
+  ]);
+
+  // only what is called an album is one
+  expect(
+    viewLines(held, 'albums')
+      .filter((line) => !isAlbum(line))
+      .map(({ title }) => title),
+  ).toEqual(['不明なアルバム']);
+  for (const view of ['artists', 'songs', 'playlists'] as const)
+    expect(viewLines(held, view).filter(isAlbum)).toEqual([]);
+
+  // it went in the meantime
+  expect(albumSongs(finder([], []), 'Joni\u0000Blue')).toEqual([]);
 });
 
 test('a search keeps the matching lines, and a group still counts all of its songs', () => {

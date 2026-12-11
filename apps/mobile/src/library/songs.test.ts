@@ -18,7 +18,7 @@ import { openDatabaseSync } from 'expo-sqlite';
 import Storage from 'expo-sqlite/kv-store';
 import { afterAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { finder, recentAlbums, viewLines } from '@/library/browse';
+import { albumSongs, finder, recentAlbums, viewLines } from '@/library/browse';
 import {
   coverIds,
   hasFile,
@@ -1367,6 +1367,36 @@ describe('deleting songs', () => {
       brought: [unwanted.id],
     });
     expect(await idsHeld()).toEqual(idsOf(both));
+  });
+
+  test('a big album goes in one go, and one of the same name by another artist stays', async () => {
+    const box = Array.from({ length: 600 }, (_, index) => ({
+      ...song(index + 10, 'c', 1),
+      album: 'Box',
+      albumArtist: 'Aoi',
+    }));
+    const other = { ...song(1000, 'd', 1), album: 'Box', albumArtist: 'Ken' };
+    for (const track of [...box, other]) {
+      writeFileSync(pathOf(track), 'x');
+      await saveSong(track, pcId);
+    }
+
+    const find = finder(await allSongs(), []);
+    const { key } = find('albums', '').find(({ sub }) => sub === 'Aoi')!;
+    const atStop: unknown[] = [];
+    await deleteSongs(
+      albumSongs(find, key).map(({ id }) => id),
+      () => atStop.push(readdirSync(folder).length),
+    );
+    expect(atStop).toEqual([603]);
+    expect(await idsHeld()).toEqual(idsOf([...both, other]));
+    expect(readdirSync(folder).toSorted()).toEqual(
+      [...both, other].map((track) => basename(pathOf(track))).toSorted(),
+    );
+    expect(await syncSongs([...both, ...box, other])).toEqual({
+      added: [],
+      brought: [],
+    });
   });
 
   test('another PC’s song with the same id still comes', async () => {

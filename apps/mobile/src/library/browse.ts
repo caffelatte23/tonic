@@ -110,6 +110,16 @@ export const artistAlbums = (artist: SongGroup): Line[] =>
     albumTile(album, null),
   );
 
+export type AlbumLine = GroupLine & { view: 'albums' };
+
+/** The songs without an album are listed as one, but come from anywhere. */
+export const isAlbum = (line: Line): line is AlbumLine =>
+  line.type === 'group' && line.view === 'albums' && line.key !== '';
+
+/** The songs on the phone of the album with this key. */
+export const albumSongs = (find: Find, key: string): StoredSong[] =>
+  find('albums', '').find((album) => album.key === key)?.tracks ?? [];
+
 export function recentAlbums(find: Find, keys: readonly string[]): SongGroup[] {
   if (keys.length === 0) return [];
   const albums = new Map(find('albums', '').map((album) => [album.key, album]));
