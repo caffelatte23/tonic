@@ -11,11 +11,13 @@ export function DeleteSheet({
   ids,
   album,
   onClose,
+  onDeleted,
 }: {
   ids: readonly TrackId[];
   /** The album's title, if the songs are all of an album. */
   album?: string;
   onClose: () => void;
+  onDeleted?: () => void;
 }) {
   const { deleteSongs } = useLibrary().sync;
   const what =
@@ -37,8 +39,8 @@ export function DeleteSheet({
           onClose();
           void deleteSongs(ids).then(
             (deleted) => {
-              if (!deleted)
-                Alert.alert('同期の処理が終わってから削除してください');
+              if (deleted) onDeleted?.();
+              else Alert.alert('同期の処理が終わってから削除してください');
             },
             () => Alert.alert('曲を削除できませんでした'),
           );
