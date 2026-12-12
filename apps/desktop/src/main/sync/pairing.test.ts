@@ -23,7 +23,6 @@ const host: SyncHost = {
   library: {
     view: () => ({ lastCheckedAt: null, roots: [], tracks: [], playlists: [] }),
     syncTracks: () => [],
-    syncRemovals: () => [],
     pathOf: () => undefined,
     hasCover: () => false,
     record: () => {},
@@ -165,7 +164,7 @@ describe('the server', () => {
       const ok = await app.request(`/v1/hello?nonce=${nonce}`);
       expect(ok.status).toBe(200);
       expect(await ok.json()).toEqual({
-        protocol: 1,
+        protocol: 2,
         pcId,
         proofs: [sha256(`${nonce}.${sha256(token)}`)],
       });

@@ -121,14 +121,16 @@ async function pairPhone(page: Page) {
   ).json()) as PairResponse;
   const headers = { authorization: `Bearer ${token}` };
   const get = (path: string) => fetch(`${base}/${path}`, { headers });
-  const post = (path: string, body: unknown) =>
+  const send = (path: string, body: unknown) =>
     fetch(`${base}/${path}`, {
       method: 'POST',
       headers: { ...headers, ...json },
       body: JSON.stringify(body),
-    }).then((r) => r.status);
-  const snapshot = async () =>
-    parseTrackList(await (await get('tracks')).json())!;
+    });
+  const post = (path: string, body: unknown) =>
+    send(path, body).then((r) => r.status);
+  const snapshot = async (heldTrackIds: TrackId[] = []) =>
+    parseTrackList(await (await send('tracks', { heldTrackIds })).json())!;
   return {
     snapshot,
     tracks: async () => (await snapshot()).tracks,
@@ -140,7 +142,7 @@ async function pairPhone(page: Page) {
         songBytes,
       } satisfies Partial<PhoneStorage>),
     progress: (progress: SyncProgress) => post('progress', progress),
-    status: async () => (await get('tracks')).status,
+    status: () => post('tracks', { heldTrackIds: [] }),
   };
 }
 
@@ -409,8 +411,8 @@ test('two albums and a playlist that overlaps one count each song once, against 
   expect(readFileSync(join(userData, 'sync-selection.json'))).toEqual(saved);
 }, 90_000);
 
-test('unchecking an album sends removals, and checking it again withdraws them', async () => {
-  const page = await launch(join(work, 'removals'));
+test('unchecking an album keeps held songs eligible for tag updates', async () => {
+  const page = await launch(join(work, 'deselected'));
   await addMusic(page);
   // paired before 「スマホ」 opens, whose own code would replace this one
   const phone = await pairPhone(page);
@@ -419,24 +421,35 @@ test('unchecking an album sends removals, and checking it again withdraws them',
   await first.click();
   await expect.poll(async () => (await phone.tracks()).length).toBe(10);
   const songs = await phone.tracks();
+  const held = songs[0]!;
+  const heldTrackIds = [held.id];
   await first.click();
   await expect
-    .poll(async () => (await phone.snapshot()).removed?.length)
-    .toBe(30);
-  expect((await phone.snapshot()).removed).toEqual(
-    expect.arrayContaining(
-      songs.map(({ id, hash }) => ({ id, hash, reason: 'deselected' })),
-    ),
-  );
+    .poll(async () => (await phone.snapshot(heldTrackIds)).tracks)
+    .toEqual([]);
+  expect((await phone.snapshot(heldTrackIds)).metadataOnly).toEqual([held]);
+  const edit = (title: string) =>
+    page.evaluate(
+      ([id, name]) => window.tonic.editTags([id], { title: name }),
+      [held.id, title] as const,
+    );
+  expect(await edit('Edited while deselected')).toEqual([]);
+  try {
+    const changed = await phone.snapshot(heldTrackIds);
+    expect(changed.tracks).toEqual([]);
+    expect(changed.metadataOnly).toMatchObject([
+      { id: held.id, title: 'Edited while deselected' },
+    ]);
+    expect(changed.metadataOnly?.[0]?.hash).not.toBe(held.hash);
+  } finally {
+    await edit(held.title);
+  }
   await first.click();
   await expect.poll(async () => (await phone.tracks()).length).toBe(10);
-  const selected = new Set(songs.map(({ id }) => id));
-  expect(
-    (await phone.snapshot()).removed?.filter(({ id }) => selected.has(id)),
-  ).toEqual([]);
+  expect((await phone.snapshot(heldTrackIds)).metadataOnly).toEqual([]);
 });
 
-test('the songs of a deleted playlist stay on the phone until they are unchecked', async () => {
+test('the songs of a deleted playlist stay selected until they are unchecked', async () => {
   const page = await launch(join(work, 'deleted'));
   await addMusic(page);
   await page.evaluate(async () => {
@@ -460,9 +473,9 @@ test('the songs of a deleted playlist stay on the phone until they are unchecked
     .getByRole('button', { name: '削除', exact: true })
     .click();
   await expect.poll(async () => (await phone.snapshot()).playlists).toEqual([]);
-  const { tracks, removed } = await phone.snapshot();
+  const { tracks, metadataOnly } = await phone.snapshot(ids);
   expect(tracks.map(({ id }) => id)).toEqual(ids);
-  expect(removed?.filter(({ id }) => ids.includes(id))).toEqual([]);
+  expect(metadataOnly).toEqual([]);
 
   await openSync(page);
   const kept = page.getByRole('checkbox', {
@@ -471,6 +484,9 @@ test('the songs of a deleted playlist stay on the phone until they are unchecked
   await shoot(page, 'pr16-sync-kept.png');
   await kept.click();
   await expect.poll(async () => (await phone.tracks()).length).toBe(0);
+  expect((await phone.snapshot(ids)).metadataOnly?.map(({ id }) => id)).toEqual(
+    ids,
+  );
   await kept.click();
   await expect.poll(async () => (await phone.tracks()).length).toBe(3);
 });
@@ -491,8 +507,6 @@ test('a chosen album stays on the phone when its name is edited', async () => {
     );
   expect(await edit('Album 1 renamed')).toEqual([]);
   try {
-    const { removed } = await phone.snapshot();
-    expect(removed?.filter(({ id }) => ids.includes(id))).toEqual([]);
     await expect
       .poll(async () => (await phone.tracks()).map((track) => track.album), {
         timeout: 15_000,
@@ -633,9 +647,8 @@ test('unpairing in 設定 and pairing again leaves the sync choice as it was, an
   expect(await album(page, 'Album 1').getAttribute('aria-checked')).toBe(
     'true',
   );
-  const { tracks, removed } = await second.snapshot();
+  const { tracks } = await second.snapshot();
   expect(tracks.map(({ id }) => id).toSorted()).toEqual(ids.toSorted());
-  expect(removed?.filter(({ id }) => ids.includes(id)) ?? []).toEqual([]);
   await nav(page).getByRole('button', { name: '曲', exact: true }).click();
   // a round trip after any write the screens could have sent
   await page.evaluate(() => window.tonic.syncSelection());

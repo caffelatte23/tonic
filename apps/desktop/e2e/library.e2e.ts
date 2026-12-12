@@ -182,8 +182,8 @@ test('removing the folder leaves its files as they were; adding it again brings 
   }
   await folder.getByRole('button', { name: '外す' }).click();
   const dialog = page.getByRole('alertdialog');
-  await dialog.getByText('プレイリストからも消え').waitFor();
-  await dialog.getByText('スマホからも消えます').waitFor();
+  await dialog.getByText('PCのライブラリとプレイリストから外します').waitFor();
+  await dialog.getByText('スマホにコピーした曲はそのまま残ります').waitFor();
   for (const [width, height] of sizes) {
     await resize(width, height);
     await screenshot(page, `remove-folder-confirm-${width}x${height}`);

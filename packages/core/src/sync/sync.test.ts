@@ -19,7 +19,7 @@ import {
 
 const now = 1_800_000_000_000;
 const offer: PairingOffer = {
-  v: 1,
+  v: 2,
   pcId: '0b7e2c4a-1f3d-4e5f-8a9b-0c1d2e3f4a5b' as PcId,
   host: '192.168.150.102',
   port: 41234,
@@ -37,7 +37,7 @@ describe('parsePairingOffer', () => {
   test('accepts the parameters in any order, and a host name', () => {
     expect(
       parsePairingOffer(
-        `tonic://pair?code=${offer.code}&exp=${offer.expiresAt}&port=80&host=my-pc.local&pc=${offer.pcId}&v=1`,
+        `tonic://pair?code=${offer.code}&exp=${offer.expiresAt}&port=80&host=my-pc.local&pc=${offer.pcId}&v=2`,
         now,
       ),
     ).toEqual({ ...offer, host: 'my-pc.local', port: 80 });
@@ -46,8 +46,8 @@ describe('parsePairingOffer', () => {
   test.each([
     ['another scheme', url.replace('tonic:', 'https:')],
     ['another route', url.replace('//pair', '//play')],
-    ['another version', url.replace('v=1', 'v=2')],
-    ['no version', url.replace('v=1&', '')],
+    ['another version', url.replace('v=2', 'v=1')],
+    ['no version', url.replace('v=2&', '')],
     ['a bad pc id', url.replace(offer.pcId, 'not-a-uuid')],
     ['no host', url.replace(`host=${offer.host}`, 'host=')],
     ['a host with a path', url.replace(offer.host, 'evil.com/x')],
@@ -79,9 +79,9 @@ describe('responses from the PC', () => {
   });
 
   test('parseHello takes only protocol 1', () => {
-    const hello = { protocol: 1, proofs: ['ab12'] };
+    const hello = { protocol: 2, proofs: ['ab12'] };
     expect(parseHello(hello)).toEqual(hello);
-    expect(parseHello({ ...hello, protocol: 2 })).toBeNull();
+    expect(parseHello({ ...hello, protocol: 1 })).toBeNull();
     expect(parseHello({ ...hello, proofs: 'ab12' })).toBeNull();
     expect(parseHello('nope')).toBeNull();
   });
@@ -168,14 +168,10 @@ describe('parseTrackList', () => {
     expect(parseTrackList({ tracks: [] })).toEqual({ tracks: [] });
   });
 
-  test('accepts explicit removals with and without a known hash', () => {
-    const { id, hash } = song(1);
+  test('reads metadata for unselected songs separately from songs to copy', () => {
     const list = {
       tracks: [],
-      removed: [
-        { id, hash },
-        { id: 2, hash: null },
-      ],
+      metadataOnly: [song(1)],
     };
     expect(parseTrackList(list)).toEqual(list);
   });
@@ -206,11 +202,9 @@ describe('parseTrackList', () => {
       { tracks: [], playlists: [{ id: 1, name: 'A', trackIds: ['x'] }] },
     ],
     ['no list', {}],
-    ['invalid removal id', { tracks: [], removed: [{ id: 0, hash: null }] }],
-    ['invalid removal hash', { tracks: [], removed: [{ id: 1, hash: 'abc' }] }],
     [
-      'invalid removal reason',
-      { tracks: [], removed: [{ id: 1, hash: null, reason: 'unknown' }] },
+      'invalid metadata-only song',
+      { tracks: [], metadataOnly: [{ ...song(1), id: 0 }] },
     ],
     ['id 0', { tracks: [{ ...song(1), id: 0 }] }],
     ['a short hash', { tracks: [{ ...song(1), hash: 'abc' }] }],

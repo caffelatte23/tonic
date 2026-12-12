@@ -23,9 +23,11 @@ import {
   playReport,
   protocolVersion,
   syncProgress,
+  trackListRequest,
   type Hello,
   type PairResponse,
   type SyncProgress,
+  type SyncTrack,
   type TrackList,
 } from '@tonic/core/sync';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
@@ -42,7 +44,7 @@ import type { AddressInfo } from 'node:net';
 export type SyncHost = {
   library: Pick<
     Library,
-    'view' | 'syncTracks' | 'syncRemovals' | 'pathOf' | 'hasCover' | 'record'
+    'view' | 'syncTracks' | 'pathOf' | 'hasCover' | 'record'
   >;
   coverPath(id: CoverId): string;
   selection(): SyncSelection | null;
@@ -62,6 +64,8 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
     c.json({ error: 'wants a sync progress' }, 400);
   const refusePlays = (c: Context) =>
     c.json({ error: 'wants plays and skips' }, 400);
+  const refuseTracks = (c: Context) =>
+    c.json({ error: 'wants held track IDs' }, 400);
 
   app.post(
     '/v1/pair',
@@ -116,62 +120,75 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
     },
   );
 
-  app.get('/v1/tracks', (c) => {
-    c.header('cache-control', 'no-store');
-    const addresses = lanAddresses();
-    const selection = host.selection();
-    if (!selection)
-      return c.json({
-        tracks: [],
-        removed: [],
-        lanAddresses: addresses,
-      } satisfies TrackList);
-    const library = host.library.view();
-    const now = Date.now();
-    const chosen = selectedTracks(selection, library, now);
-    const playlistIds = new Set(selection.playlists);
-    const unreadablePlaylist = library.playlists.some(
-      ({ smart, rule, id }) => smart && !rule && playlistIds.has(id),
-    );
-    const albumCounts = new Map<string, number>();
-    const metadata = new Map(
-      library.tracks.map((track) => {
-        const key = albumKey(track);
-        if (key !== null) albumCounts.set(key, (albumCounts.get(key) ?? 0) + 1);
-        return [
-          track.id,
-          { key, cover: track.cover, playCount: track.playCount },
-        ];
-      }),
-    );
-    const tracks = host.library.syncTracks(chosen).map((track) => {
-      const info = metadata.get(track.id);
-      return info
-        ? {
-            ...track,
-            cover: info.cover,
-            playCount: info.playCount,
-            albumTrackCount:
-              info.key === null ? null : albumCounts.get(info.key),
-          }
-        : track;
-    });
-    if (unreadablePlaylist)
+  app.post(
+    '/v1/tracks',
+    notJson(refuseTracks),
+    sValidator('json', trackListRequest, (result, c) =>
+      result.success ? undefined : refuseTracks(c),
+    ),
+    (c) => {
+      c.header('cache-control', 'no-store');
+      const addresses = lanAddresses();
+      const selection = host.selection();
+      const library = host.library.view();
+      const now = Date.now();
+      const chosen = selection
+        ? selectedTracks(selection, library, now)
+        : new Set<TrackId>();
+      const playlistIds = new Set(selection?.playlists);
+      const unreadablePlaylist = library.playlists.some(
+        ({ smart, rule, id }) => smart && !rule && playlistIds.has(id),
+      );
+      const albumCounts = new Map<string, number>();
+      const metadata = new Map(
+        library.tracks.map((track) => {
+          const key = albumKey(track);
+          if (key !== null)
+            albumCounts.set(key, (albumCounts.get(key) ?? 0) + 1);
+          return [
+            track.id,
+            { key, cover: track.cover, playCount: track.playCount },
+          ];
+        }),
+      );
+      const { heldTrackIds } = c.req.valid('json');
+      const tracks: SyncTrack[] = [];
+      const metadataOnly: SyncTrack[] = [];
+      for (const track of host.library.syncTracks(
+        new Set([...chosen, ...heldTrackIds]),
+      )) {
+        const info = metadata.get(track.id);
+        const listed = info
+          ? {
+              ...track,
+              cover: info.cover,
+              playCount: info.playCount,
+              albumTrackCount:
+                info.key === null ? null : albumCounts.get(info.key),
+            }
+          : track;
+        (chosen.has(track.id) ? tracks : metadataOnly).push(listed);
+      }
+      if (!selection || unreadablePlaylist)
+        return c.json({
+          tracks,
+          metadataOnly,
+          lanAddresses: addresses,
+        } satisfies TrackList);
       return c.json({
         tracks,
-        removed: [],
         lanAddresses: addresses,
+        metadataOnly,
+        playlists: selectedPlaylists(selection, library, now).map(
+          (playlist) => ({
+            ...playlist,
+            smart: library.playlists.find(({ id }) => id === playlist.id)
+              ?.smart,
+          }),
+        ),
       } satisfies TrackList);
-    return c.json({
-      tracks,
-      lanAddresses: addresses,
-      removed: host.library.syncRemovals(chosen),
-      playlists: selectedPlaylists(selection, library, now).map((playlist) => ({
-        ...playlist,
-        smart: library.playlists.find(({ id }) => id === playlist.id)?.smart,
-      })),
-    } satisfies TrackList);
-  });
+    },
+  );
 
   app.get('/v1/files/:id{[0-9]+}', async (c) => {
     const id = Number(c.req.param('id')) as TrackId;

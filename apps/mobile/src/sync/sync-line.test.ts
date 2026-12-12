@@ -8,7 +8,6 @@ import type { PcId, SyncTrack } from '@tonic/core/sync';
 import type { ReactElement } from 'react';
 
 vi.mock('react-native', () => ({
-  FlatList: 'FlatList',
   ScrollView: 'ScrollView',
   Text: 'Text',
   View: 'View',
@@ -28,7 +27,6 @@ function textOf(node: ReactNode): string {
       if (
         !isValidElement<{
           children?: ReactNode;
-          ListHeaderComponent?: ReactNode;
         }>(child)
       )
         return '';
@@ -36,7 +34,7 @@ function textOf(node: ReactNode): string {
         const render = child.type as (props: unknown) => ReactElement;
         return textOf(render(child.props));
       }
-      return textOf(child.props.ListHeaderComponent ?? child.props.children);
+      return textOf(child.props.children);
     })?.join('') ?? ''
   );
 }
@@ -52,7 +50,6 @@ test('the preview reports files to receive and song info to update', () => {
         add: [],
         transfer: tracks.slice(0, 2),
         metadata: tracks.slice(2),
-        remove: [],
       },
     },
     onStart: () => {},
@@ -63,8 +60,9 @@ test('the preview reports files to receive and song info to update', () => {
     onDone: () => {},
   });
   const text = textOf(preview);
-  expect(text).toContain('2 曲を受け取り');
+  expect(text).toContain('2 曲を受け取ります（新規 0 曲）。');
   expect(text).toContain('1 曲の情報を更新します。');
+  expect(text).not.toContain('削除');
 });
 
 test('the status names the PC the phone is connected to', () => {
@@ -73,7 +71,7 @@ test('the status names the PC the phone is connected to', () => {
       status: 'ready',
       pcId: 'test-pc' as PcId,
       pcName: 'Desk',
-      plan: { add: [], transfer: [], metadata: [], remove: [] },
+      plan: { add: [], transfer: [], metadata: [] },
     }),
   ).toBe('Desk に接続済み');
   expect(syncCaption({ status: 'unpaired' })).toBe('未接続');
@@ -83,11 +81,7 @@ test.each([
   ['nothing changed', {}, '新しい曲や変わった曲はありません。'],
   ['only song info updated', { updated: 10 }, '10 曲の情報を更新しました。'],
   ['only plays sent', { playsSent: 3 }, '再生履歴を 3 件 PCへ送りました。'],
-  [
-    'songs received and removed',
-    { done: 2, total: 2, removed: 1 },
-    '2 曲を受け取りました。\n1 曲を削除しました。',
-  ],
+  ['songs received', { done: 2, total: 2 }, '2 曲を受け取りました。'],
 ] as const)('done reports %s', (_, changes, message) => {
   const view = {
     status: 'done' as const,
@@ -96,7 +90,6 @@ test.each([
     failed: 0,
     bytes: 0,
     totalBytes: 0,
-    removed: 0,
     updated: 0,
     playsSent: 0,
     ...changes,

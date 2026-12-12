@@ -36,7 +36,6 @@ import {
   deleteSongs,
   recentAlbumKeys,
   removePlays,
-  removeSongs,
   restoreDeletedSongs,
   savePlay,
   savePlaylists,
@@ -260,7 +259,6 @@ function syncWith(list: TrackList, change: Partial<SyncPorts> = {}) {
       allSongs,
       saveSong,
       saveMetadata,
-      removeSongs,
       savePlaylists,
       allPlays,
       sendPlays: async () => {},
@@ -280,6 +278,11 @@ const stored = (track: SyncTrack) => ({
   ...track,
   pcId,
 });
+
+async function removeSongs(ids: readonly TrackId[]) {
+  await deleteSongs(ids, () => {});
+  await restoreDeletedSongs();
+}
 
 test.each(['none', 'stop', 'rows', 'song file', 'cover file', 'journal'])(
   'deleting downloads preserves the outbox and pairing after interruption at %s',
@@ -465,12 +468,11 @@ test('unpairing keeps downloaded songs, covers, playlists and both play records'
     await removeSongs([track.id]);
     await savePlaylists([]);
     keepCovers(new Set());
-    rmSync(path);
     rmdirSync(directory);
   }
 });
 
-test('recent albums use the latest play across their songs and reflect sync removals', async () => {
+test('recent albums use the latest play across their songs and reflect deletion on the phone', async () => {
   const tracks = [
     {
       ...song(6001, 'a', 1),
@@ -643,7 +645,7 @@ test('a song reads back as the PC listed it, and a new version replaces the old 
   expect(await songTotals()).toEqual({ count: 1, bytes: 3_000_000_000 });
 });
 
-test('removes 500 songs from SQLite and their files in under ten seconds on the host', async () => {
+test('deleting 500 songs on the phone keeps the other song and its file', async () => {
   const selected = song(7, 'a', 3_000_000_000);
   await saveSong(selected, pcId);
   const directory = join(String(Paths.document), 'songs');
@@ -659,16 +661,9 @@ test('removes 500 songs from SQLite and their files in under ten seconds on the 
   }
   expect(await songTotals()).toMatchObject({ count: 501 });
   expect(readdirSync(directory)).toHaveLength(501);
-  const start = performance.now();
-  const result = await syncWith({ tracks: [], removed });
-  const elapsed = performance.now() - start;
-  expect(result).toMatchObject({ status: 'done', total: 0, failed: 0 });
+  await removeSongs(removed.map(({ id }) => id));
   expect(await allSongs()).toEqual([stored(selected)]);
   expect(readdirSync(directory)).toEqual([name(selected)]);
-  expect(elapsed).toBeLessThan(10_000);
-  console.info(
-    `500 removals in ${elapsed.toFixed(1)} ms (Node SQLite, host filesystem)`,
-  );
 });
 
 describe('playlists', () => {
@@ -699,19 +694,19 @@ describe('playlists', () => {
   test('a rename, a new order and a delete on the PC are the same on the phone, and every song stays', async () => {
     const after = [playlist(2, '夜', 2, 3, 99), playlist(11, 'Empty', 1)];
     for (let attempt = 0; attempt < 2; attempt++) {
-      expect(
-        await syncWith({ tracks: [], removed: [], playlists: after }),
-      ).toMatchObject({ status: 'done' });
+      expect(await syncWith({ tracks: [], playlists: after })).toMatchObject({
+        status: 'done',
+      });
       expect(await allPlaylists()).toEqual(after);
       expect(await allSongs()).toEqual(held.map(stored));
     }
-    await syncWith({ tracks: [], removed: [], playlists: [] });
+    await syncWith({ tracks: [], playlists: [] });
     expect(await allPlaylists()).toEqual([]);
     expect(await allSongs()).toHaveLength(held.length);
   });
 
   test('a PC that says nothing about them changes none', async () => {
-    await syncWith({ tracks: [], removed: [] });
+    await syncWith({ tracks: [] });
     expect(await allPlaylists()).toEqual(before);
   });
 
@@ -828,7 +823,7 @@ describe('plays', () => {
     expect(home.requests).toHaveLength(3);
   });
 
-  test('the latest counted play survives upload and a new file, until sync removes the song', async () => {
+  test('the latest counted play survives upload, a new file and removal on the PC', async () => {
     const original = song(7, 'a', 1);
     const updated = song(7, 'b', 1);
     await saveSong(original, pcId);
@@ -855,14 +850,9 @@ describe('plays', () => {
     expect(await allSongs()).toContainEqual(stored(updated));
     expect(latest()).toEqual({ trackId: original.id, at: 20 });
 
-    expect(
-      await syncWith({
-        tracks: [],
-        removed: [
-          { id: updated.id, hash: updated.hash, reason: 'removed-on-pc' },
-        ],
-      }),
-    ).toMatchObject({ removed: 1 });
+    expect(await syncWith({ tracks: [] })).toMatchObject({ status: 'done' });
+    expect(latest()).toEqual({ trackId: original.id, at: 20 });
+    await removeSongs([updated.id]);
     expect(latest()).toBeUndefined();
   });
 
@@ -886,11 +876,11 @@ describe('plays', () => {
   });
 
   test.each([
-    { owner: 'the same PC', legacyPcId: pcId, expectedAt: 20 },
-    { owner: 'another PC', legacyPcId: otherPcId, expectedAt: undefined },
+    { owner: 'the same PC', legacyPcId: pcId, copied: true },
+    { owner: 'another PC', legacyPcId: otherPcId, copied: false },
   ])(
     'syncing a legacy song from $owner respects its last play',
-    async ({ legacyPcId, expectedAt }) => {
+    async ({ legacyPcId, copied }) => {
       const original = song(7, 'a', 1);
       const updated = song(7, 'b', 1);
       await saveSong(original, pcId);
@@ -916,9 +906,11 @@ describe('plays', () => {
             { tracks: [updated] },
             { findPc: async () => ({ ...pc, legacyPcId }) },
           ),
-        ).toMatchObject({ status: 'done', done: 1 });
-        expect(await allSongs()).toContainEqual(stored(updated));
-        expect(latest.get(updated.id)?.at).toBe(expectedAt);
+        ).toMatchObject({ status: 'done', done: copied ? 1 : 0 });
+        expect(await allSongs()).toContainEqual(
+          copied ? stored(updated) : { ...stored(original), pcId: null },
+        );
+        expect(latest.get(updated.id)?.at).toBe(20);
       } finally {
         await removeSongs([original.id]);
       }
@@ -1016,7 +1008,7 @@ describe('plays', () => {
   });
 });
 
-test('metadata backfills without audio and survives a snapshot from an old PC', async () => {
+test('metadata backfills without audio and survives fields omitted from a later snapshot', async () => {
   await removeSongs((await allSongs()).map(({ id }) => id));
   const before = song(1, 'a', 1);
   const cover = { id: fixtureCover('a'), color: '#123456' };
@@ -1060,19 +1052,67 @@ test('metadata backfills without audio and survives a snapshot from an old PC', 
   expect(await syncWith(snapshot, ports)).toMatchObject({ done: 0, total: 0 });
   expect(
     await syncWith(
-      { tracks: [{ ...before, title: 'old PC' }], playlists: [playlist] },
+      { tracks: [{ ...before, title: 'later title' }], playlists: [playlist] },
       ports,
     ),
   ).toMatchObject({ done: 0, total: 0 });
   expect(save.mock.calls).toEqual([
     [[after]],
-    [[{ ...before, title: 'old PC' }]],
+    [[{ ...before, title: 'later title' }]],
   ]);
   expect(download.mock.calls.map(([, id]) => id)).toEqual([cover.id]);
   expect(audio).not.toHaveBeenCalled();
-  expect(await allSongs()).toEqual([stored({ ...after, title: 'old PC' })]);
+  expect(await allSongs()).toEqual([
+    stored({ ...after, title: 'later title' }),
+  ]);
   expect(await allPlaylists()).toEqual([{ ...playlist, smart: true }]);
   expect(coverIds()).toEqual(new Set([cover.id]));
+});
+
+test('updates tags and artwork while retaining the deselected audio and PC-removed songs', async () => {
+  await removeSongs((await allSongs()).map(({ id }) => id));
+  const deselected = { ...song(1, 'a', 1), sampleRate: 44_100 };
+  const removed = {
+    ...song(2, 'b', 1),
+    cover: { id: fixtureCover('e'), color: '#234567' },
+  };
+  const cover = { id: fixtureCover('f'), color: '#123456' };
+  const jpeg = Uint8Array.of(255, 216, 255, 217);
+  const directory = join(String(Paths.document), 'songs');
+  mkdirSync(directory, { recursive: true });
+  const held = [deselected, removed];
+  for (const track of held) {
+    await saveSong(track, pcId);
+    writeFileSync(
+      join(directory, `${track.id}.${track.hash}.${track.format}`),
+      'x',
+    );
+  }
+  await saveCover(removed.cover.id, jpeg, jpeg.length);
+  const edited = {
+    ...song(1, 'c', 2),
+    title: 'New tag',
+    cover,
+    sampleRate: 48_000,
+    playCount: 3,
+  };
+  const list = { tracks: [], metadataOnly: [edited, song(3, 'd', 1)] };
+  expect(
+    await syncWith(list, {
+      downloadCover: (_, id) => saveCover(id, jpeg, jpeg.length),
+    }),
+  ).toMatchObject({ status: 'done', total: 0, updated: 1 });
+  expect(await allSongs()).toEqual([
+    stored({ ...deselected, title: edited.title, cover, playCount: 3 }),
+    stored(removed),
+  ]);
+  expect(held.every(hasFile)).toBe(true);
+  expect(coverIds()).toEqual(new Set([cover.id, removed.cover.id]));
+  expect(await syncWith(list)).toMatchObject({
+    status: 'done',
+    total: 0,
+    updated: 0,
+  });
 });
 
 test('retries only missing covers and cleans up after a complete sync', async () => {
@@ -1127,9 +1167,11 @@ test('retries only missing covers and cleans up after a complete sync', async ()
   expect(download.mock.calls.map(([, id]) => id)).toEqual([missing]);
   expect(coverIds()).toEqual(new Set([shared, missing]));
 
-  await syncWith({ tracks: [], removed: [tracks[0]!] });
+  await removeSongs([tracks[0]!.id]);
+  await syncWith({ tracks: [] });
   expect(coverIds()).toEqual(new Set([shared, missing]));
-  await syncWith({ tracks: [], removed: [tracks[2]!] });
+  await removeSongs([tracks[2]!.id]);
+  await syncWith({ tracks: [] });
   expect(coverIds()).toEqual(new Set([missing]));
 });
 

@@ -59,7 +59,7 @@ export const tracks = sqliteTable(
       .$type<Seq>()
       .notNull()
       .default(sql`0`),
-    /** Tombstone: removed rows stay so the phone learns about the removal. */
+    /** Tombstone: play history can still refer to a song removed from the library. */
     removedAt: integer(),
     /** epoch ms the song came into the library; a move or a tag change keeps it. */
     addedAt: integer().notNull(),

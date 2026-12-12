@@ -98,10 +98,6 @@ export async function saveMetadata(changed: readonly SyncTrack[]) {
   });
 }
 
-export async function removeSongs(ids: readonly TrackId[]) {
-  removeSongRows(await library(), ids);
-}
-
 function removeSongRows(
   db: Pick<LibraryDb, 'transaction'>,
   ids: readonly TrackId[] | 'all',
