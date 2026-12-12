@@ -79,6 +79,7 @@ export type Cover = { mime: 'image/jpeg' | 'image/png'; data: Uint8Array };
 export const maxTrackNo = 255;
 export const maxDiscNo = 255;
 export const maxYear = 9999;
+export const maxTagTextLength = 1000;
 
 const starts = (data: Uint8Array, magic: number[]) =>
   magic.every((byte, i) => data[i] === byte);
@@ -95,7 +96,14 @@ export function coverOf(data: Uint8Array): Cover {
 
 const invalid = (what: string) => `library:edit-tags: ${what}`;
 const text = (key: string) =>
-  v.pipe(v.string(invalid(`${key} is not text`)), v.trim());
+  v.pipe(
+    v.string(invalid(`${key} is not text`)),
+    v.maxLength(
+      maxTagTextLength,
+      invalid(`${key} must be at most ${maxTagTextLength} characters`),
+    ),
+    v.trim(),
+  );
 const number = (key: string, label: string, max: number) =>
   v.nullable(
     v.pipe(

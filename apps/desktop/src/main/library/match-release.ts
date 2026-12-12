@@ -1,6 +1,10 @@
 import * as v from 'valibot';
 
-import { maxDiscNo, maxTrackNo } from '../../preload/bridge.ts';
+import {
+  maxDiscNo,
+  maxTagTextLength,
+  maxTrackNo,
+} from '../../preload/bridge.ts';
 
 import type {
   LookupCandidate,
@@ -10,14 +14,27 @@ import type {
   LookupValues,
 } from '../../tagLookup.ts';
 
+const text = v.pipe(v.string(), v.maxLength(maxTagTextLength));
 const credit = v.optional(
-  v.array(
-    v.object({ name: v.string(), joinphrase: v.optional(v.string(), '') }),
+  v.pipe(
+    v.array(v.object({ name: text, joinphrase: v.optional(text, '') })),
+    v.maxLength(64),
+    v.check(
+      (credits) =>
+        credits.reduce(
+          (length, { name, joinphrase }) =>
+            length + name.length + joinphrase.length,
+          0,
+        ) <= maxTagTextLength,
+    ),
   ),
   [],
 );
 const genres = v.optional(
-  v.array(v.object({ name: v.string(), count: v.optional(v.number(), 0) })),
+  v.pipe(
+    v.array(v.object({ name: text, count: v.optional(v.number(), 0) })),
+    v.maxLength(64),
+  ),
   [],
 );
 const position = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
@@ -25,39 +42,45 @@ export const mbid = v.pipe(v.string(), v.uuid());
 
 export const release = v.object({
   id: mbid,
-  title: v.string(),
+  title: text,
   'artist-credit': credit,
-  date: v.nullish(v.string(), ''),
-  country: v.nullish(v.string(), ''),
-  disambiguation: v.nullish(v.string(), ''),
+  date: v.nullish(text, ''),
+  country: v.nullish(text, ''),
+  disambiguation: v.nullish(text, ''),
   'text-representation': v.optional(
     v.object({
-      language: v.nullish(v.string()),
-      script: v.nullish(v.string()),
+      language: v.nullish(text),
+      script: v.nullish(text),
     }),
   ),
   'release-group': v.optional(
-    v.object({ 'first-release-date': v.nullish(v.string(), ''), genres }),
+    v.object({ 'first-release-date': v.nullish(text, ''), genres }),
   ),
   genres,
-  media: v.array(
-    v.object({
-      position,
-      format: v.nullish(v.string()),
-      tracks: v.array(
-        v.object({
-          position,
-          title: v.string(),
-          length: v.nullish(v.number()),
-          'artist-credit': credit,
-          recording: v.object({
-            length: v.nullish(v.number()),
-            genres,
-            'artist-credit': credit,
-          }),
-        }),
-      ),
-    }),
+  media: v.pipe(
+    v.array(
+      v.object({
+        position,
+        format: v.nullish(text),
+        tracks: v.pipe(
+          v.array(
+            v.object({
+              position,
+              title: text,
+              length: v.nullish(v.number()),
+              'artist-credit': credit,
+              recording: v.object({
+                length: v.nullish(v.number()),
+                genres,
+                'artist-credit': credit,
+              }),
+            }),
+          ),
+          v.maxLength(maxTrackNo),
+        ),
+      }),
+    ),
+    v.maxLength(32),
   ),
 });
 
