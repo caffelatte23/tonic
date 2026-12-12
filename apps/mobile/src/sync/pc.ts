@@ -23,6 +23,8 @@ import { saveCover } from '@/library/files';
 import { songTotals } from '@/library/songs';
 import { pairingKey, readSavedPairing } from '@/sync/saved-pairing';
 
+import type { StorageLocation, StorageVolume } from '@/library/storage-volume';
+
 const maxLanAddresses = 8;
 
 let pairingWrite = Promise.resolve();
@@ -257,7 +259,11 @@ export const songRequest = (pc: Pairing, id: TrackId) => ({
   headers: bearer(pc),
 });
 
-export async function downloadCover(pc: Pairing, id: CoverId) {
+export async function downloadCover(
+  pc: Pairing,
+  id: CoverId,
+  location: StorageLocation = 'internal',
+) {
   const image = await readResponse(
     `${v1(pc)}/covers/${id}`,
     { headers: bearer(pc) },
@@ -267,7 +273,7 @@ export async function downloadCover(pc: Pairing, id: CoverId) {
       return { bytes: new Uint8Array(await response.arrayBuffer()), size };
     },
   );
-  return image ? saveCover(id, image.bytes, image.size) : false;
+  return image ? saveCover(id, image.bytes, image.size, location) : false;
 }
 
 export async function reportProgress(pc: Pairing, progress: SyncProgress) {
@@ -281,11 +287,16 @@ export async function sendPlays(pc: Pairing, report: PlayReport) {
 }
 
 /** Tells the PC how much room the phone has. A failure is only logged: the pairing works without it. */
-export async function reportStorage(pairing: Pairing) {
+export async function reportStorage(
+  pairing: Pairing,
+  disk: () => StorageVolume | Promise<StorageVolume> = () => ({
+    freeBytes: Paths.availableDiskSpace,
+    totalBytes: Paths.totalDiskSpace,
+  }),
+) {
   try {
     const body: PhoneStorage = {
-      freeBytes: Paths.availableDiskSpace,
-      totalBytes: Paths.totalDiskSpace,
+      ...(await disk()),
       songBytes: (await songTotals()).bytes,
     };
     const response = await post(pairing, 'storage', body);

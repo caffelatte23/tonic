@@ -9,6 +9,8 @@ const stateLabels: Partial<Record<SyncView['status'], string>> = {
   stopped: '中断',
   'no-room': '中断',
   'no-permission': '中断',
+  'sd-missing': 'SD カードが見つかりません',
+  'moving-storage': '保存場所を変更中',
   failed: '中断',
 };
 

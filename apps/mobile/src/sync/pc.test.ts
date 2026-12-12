@@ -49,9 +49,11 @@ vi.mock('expo-file-system', () => ({
     totalDiskSpace: 110_000_000_000,
   },
 }));
+vi.mock('expo', () => ({ requireOptionalNativeModule: () => null }));
 
 vi.mock('@/library/songs', () => ({
   songTotals: async () => ({ count: 100, bytes: 3_000_000_000 }),
+  storageSelection: async () => ({ location: 'internal', source: null }),
 }));
 vi.mock('@/library/files', () => ({
   saveCover: vi.fn<() => Promise<boolean>>(),

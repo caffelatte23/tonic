@@ -21,7 +21,8 @@ import {
   deleteFile,
   keepCovers,
   keepOnly,
-  songFileName,
+  songFileKey,
+  type Version,
 } from '@/library/files';
 import {
   deletedSongs,
@@ -29,7 +30,13 @@ import {
   playlists,
   plays,
   songs,
+  songStorage,
 } from '@/library/schema';
+import {
+  requireStorage,
+  SdMissing,
+  type StorageLocation,
+} from '@/library/storage-volume';
 import { readSavedPairing } from '@/sync/saved-pairing';
 
 import migrations from '../../drizzle/migrations';
@@ -42,7 +49,8 @@ import type {
   SyncTrack,
 } from '@tonic/core/sync';
 
-export type StoredSong = SyncTrack & SongId;
+export type StoredSong = SyncTrack & SongId & { location?: StorageLocation };
+export type StorageSelection = Omit<typeof songStorage.$inferSelect, 'id'>;
 export type StoredPlay = PlayReport['events'][number] & { pcId: PcId | null };
 export type DeletedSong = typeof deletedSongs.$inferSelect;
 export type StoredPlaylist = typeof playlists.$inferSelect;
@@ -69,6 +77,7 @@ export const hasPendingDownloadDeletion = () =>
 
 async function openDb() {
   const db = drizzle(openDatabaseSync('library.db'));
+  db.run(sql`pragma synchronous = full`);
   await migrateLibrary(db);
   finishDownloadDeletion(db, { onLaunch: true });
   return db;
@@ -114,9 +123,55 @@ export async function allSongs(): Promise<StoredSong[]> {
     .orderBy(asc(songs.id), asc(songs.pcId));
 }
 
+function selectedStorage(db: LibraryDb): StorageSelection {
+  const { location, source } = db
+    .select()
+    .from(songStorage)
+    .where(eq(songStorage.id, 1))
+    .get() ?? { location: 'internal', source: null };
+  return { location, source };
+}
+
+export async function storageSelection() {
+  return selectedStorage(await library());
+}
+
+export async function setStorageSelection(selection: StorageSelection) {
+  (await library())
+    .insert(songStorage)
+    .values({ id: 1, ...selection })
+    .onConflictDoUpdate({ target: songStorage.id, set: selection })
+    .run();
+}
+
+/** Older versions and songs from other PCs can share one physical file. */
+export async function relocateSongRows(
+  track: Version,
+  source: StorageLocation,
+  location: StorageLocation,
+) {
+  return (await library())
+    .update(songs)
+    .set({ location })
+    .where(
+      and(
+        eq(songs.id, track.id),
+        eq(songs.hash, track.hash),
+        eq(songs.format, track.format),
+        eq(songs.location, source),
+      ),
+    )
+    .returning()
+    .all();
+}
+
 /** Adds the song, or replaces the version of it the phone had. Its file must be in place already. */
-export async function saveSong(track: SyncTrack, pcId: PcId) {
-  const row = { ...track, pcId };
+export async function saveSong(
+  track: SyncTrack,
+  pcId: PcId,
+  location: StorageLocation = 'internal',
+) {
+  const row = { ...track, pcId, location };
   (await library()).transaction((tx) => {
     adoptLegacySong(tx, track.id, pcId);
     tx.insert(songs)
@@ -209,7 +264,9 @@ function finishDownloadDeletion(db: LibraryDb, { onLaunch = false } = {}) {
   try {
     keepOnly([]);
     keepCovers(new Set());
+    requireStorage(selectedStorage(db));
   } catch (error) {
+    if (error instanceof SdMissing) return;
     if (!onLaunch) throw error;
     console.warn('[library] download file cleanup incomplete', error);
     return;
@@ -247,6 +304,7 @@ export async function deleteSongs(
         hash: songs.hash,
         format: songs.format,
         size: songs.size,
+        location: songs.location,
       })
       .from(songs)
       .where(
@@ -256,8 +314,8 @@ export async function deleteSongs(
         ),
       )
       .all();
-    const used = new Set(kept.map(songFileName));
-    return rows.filter((row) => !used.has(songFileName(row)));
+    const used = new Set(kept.map(songFileKey));
+    return rows.filter((row) => !used.has(songFileKey(row)));
   });
   stopPlaying();
   for (const song of deleted) {
@@ -400,7 +458,7 @@ export async function songTotals() {
     select coalesce(sum(copies), 0) as count, coalesce(sum(size), 0) as bytes
     from (
       select count(*) as copies, max(size) as size from ${songs}
-      group by ${songs.id}, ${songs.hash}, ${songs.format}
+      group by ${songs.id}, ${songs.hash}, ${songs.format}, ${songs.location}
     )
   `);
   return { count: row?.count ?? 0, bytes: row?.bytes ?? 0 };

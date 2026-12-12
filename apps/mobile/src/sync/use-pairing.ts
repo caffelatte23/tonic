@@ -1,6 +1,8 @@
 import { parsePairingOffer } from '@tonic/core/sync';
 import { useState } from 'react';
 
+import { storageSelection } from '@/library/songs';
+import { availableStorage } from '@/library/storage-volume';
 import { allowLocalNetwork, pair, reportStorage } from '@/sync/pc';
 
 export type PairingState =
@@ -64,7 +66,10 @@ export async function pairWithOffer(
   set({ status: 'connecting' });
   try {
     const pairing = await pair(offer);
-    if (pairing) void reportStorage(pairing);
+    if (pairing)
+      void reportStorage(pairing, async () =>
+        availableStorage((await storageSelection()).location),
+      );
     set(
       pairing
         ? { status: 'paired', pcName: pairing.pcName }

@@ -9,6 +9,7 @@ import {
 
 import { Button } from '@/components/button';
 import { Icon } from '@/components/icon-button';
+import { sdMissingMessage } from '@/library/storage-volume';
 import { useAppTheme } from '@/theme/app-theme';
 
 import type { SyncView } from '@/sync/use-sync';
@@ -42,6 +43,18 @@ function statusMessage(
         title: stopped,
         icon: 'sync_problem',
         text: 'PCとつなぐには、ローカルネットワークへのアクセスの許可が必要です。設定から許可してください。',
+      } as const;
+    case 'sd-missing':
+      return {
+        title: sdMissingMessage,
+        icon: 'sync_problem',
+        text: 'SD カードを入れ直してから、もう一度同期してください。',
+      } as const;
+    case 'moving-storage':
+      return {
+        title: '曲の保存場所を変更中です',
+        icon: 'sync_problem',
+        text: '保存場所の変更が終わってから同期してください。',
       } as const;
     case 'no-room':
       return {

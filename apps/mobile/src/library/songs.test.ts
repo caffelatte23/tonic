@@ -1,4 +1,7 @@
+import { createHash } from 'node:crypto';
 import {
+  copyFileSync,
+  existsSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -24,9 +27,12 @@ import {
   hasFile,
   keepCovers,
   keepOnly,
+  playbackFile,
   reclaimableBytes,
   saveCover,
+  songFileName,
 } from '@/library/files';
+import { moveDownloads, MoveNoRoom } from '@/library/move-downloads';
 import {
   allDeletedSongs,
   allPlaylists,
@@ -43,8 +49,15 @@ import {
   saveMetadata,
   saveSong,
   songTotals,
+  setStorageSelection,
+  storageSelection,
   type StoredPlay,
 } from '@/library/songs';
+import {
+  requireStorage,
+  sdMissingMessage,
+  type StorageLocation,
+} from '@/library/storage-volume';
 import { forgetPairing, loadPairing } from '@/sync/pc';
 import {
   previewSync,
@@ -82,6 +95,24 @@ const faults = vi.hoisted(() => ({
   beforeFileDelete: undefined as (() => void) | undefined,
   afterFileDelete: undefined as ((path: string) => void) | undefined,
   beforeStorageRemove: undefined as (() => void) | undefined,
+  afterCopy: undefined as (() => void) | undefined,
+  afterDigest: undefined as (() => void) | undefined,
+  afterPublish: undefined as ((target: string) => void) | undefined,
+}));
+const card = vi.hoisted(() => ({
+  mounted: false,
+  id: 'test',
+  uri: '',
+  freeBytes: 1024,
+}));
+vi.mock('expo', () => ({
+  requireOptionalNativeModule: () => ({
+    sdVolume: () => (card.mounted ? { ...card, totalBytes: 1024 } : null),
+    publish: async (part: string, target: string) => {
+      if (part !== target) renameSync(part, target);
+      faults.afterPublish?.(target);
+    },
+  }),
 }));
 vi.mock('expo-sqlite/kv-store', () => {
   const entries = new Map<string, string>();
@@ -106,19 +137,29 @@ vi.mock('expo-crypto', () => ({}));
 vi.mock('react-native', () => ({ Platform: { OS: 'android', Version: 36 } }));
 
 vi.mock('expo-file-system', async () => {
-  const { existsSync, mkdtempSync, renameSync, statSync } =
-    await import('node:fs');
+  const { mkdtempSync, renameSync, statSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   class Directory {
     readonly path: string;
-    constructor(parent: string, name: string) {
-      this.path = join(parent, name);
+    constructor(parent: string | Directory, name?: string) {
+      const path = typeof parent === 'string' ? parent : parent.path;
+      this.path = name ? join(path, name) : path;
     }
     get exists() {
       return existsSync(this.path);
     }
     create() {
       mkdirSync(this.path, { recursive: true });
+    }
+    createDirectory(name: string) {
+      const directory = new Directory(this, name);
+      directory.create();
+      return directory;
+    }
+    createFile(name: string) {
+      const file = new File(this, name);
+      writeFileSync(file.path, '');
+      return file;
     }
     list() {
       return readdirSync(this.path).map((name) => new File(this, name));
@@ -135,8 +176,11 @@ vi.mock('expo-file-system', async () => {
     get exists() {
       return existsSync(this.path);
     }
+    get uri() {
+      return this.path;
+    }
     get size() {
-      return statSync(this.path).size;
+      return this.exists ? statSync(this.path).size : 0;
     }
     delete() {
       faults.beforeFileDelete?.();
@@ -149,11 +193,26 @@ vi.mock('expo-file-system', async () => {
     async move(destination: File) {
       renameSync(this.path, destination.path);
     }
+    async copy(destination: File) {
+      copyFileSync(this.path, destination.path);
+      faults.afterCopy?.();
+    }
+    async digest() {
+      const hash = createHash('sha256')
+        .update(readFileSync(this.path))
+        .digest('hex');
+      faults.afterDigest?.();
+      return hash;
+    }
   }
   return {
     Directory,
     File,
-    Paths: { document: mkdtempSync(join(tmpdir(), 'tonic-mobile-removals-')) },
+    Paths: {
+      document: mkdtempSync(join(tmpdir(), 'tonic-mobile-removals-')),
+      availableDiskSpace: 1024,
+      totalDiskSpace: 1024,
+    },
   };
 });
 
@@ -286,6 +345,220 @@ const stored = (track: SyncTrack) => ({
   albumTrackCount: null,
   ...track,
   pcId,
+  location: 'internal' as const,
+});
+
+describe('download storage', () => {
+  const sd: StorageLocation = 'sd:test';
+  const internal = { location: 'internal', source: null } as const;
+  const tmp = 'sd-fixture';
+  const audio = Buffer.from('audio test bytes');
+  const digest = (data: Uint8Array) =>
+    createHash('sha256').update(data).digest('hex');
+  const cover = Buffer.from('cover test bytes');
+  const coverId = digest(cover) as CoverId;
+  const track = {
+    ...song(590, 'a', audio.byteLength),
+    hash: digest(audio) as ContentHash,
+    cover: { id: coverId, color: '#123456' },
+  };
+  const otherPc = '0b7e2c4a-1f3d-4e5f-8a9b-0c1d2e3f4a5c' as PcId;
+  const crash = () => {
+    throw new Error('interrupted');
+  };
+  const noop = () => {};
+  const audioPath = (root: string) => join(root, 'songs', songFileName(track));
+  const coverPath = (root: string) => join(root, 'covers', `${coverId}.jpg`);
+  const internalRoot = String(Paths.document);
+
+  async function withCard(testMove: () => Promise<void>) {
+    card.uri = join(internalRoot, tmp);
+    card.mounted = true;
+    card.id = 'test';
+    card.freeBytes = 1024;
+    await setStorageSelection(internal);
+    await deleteDownloads(noop);
+    mkdirSync(join(internalRoot, 'songs'), { recursive: true });
+    writeFileSync(audioPath(internalRoot), audio);
+    await saveCover(coverId, cover, cover.byteLength);
+    await saveSong(track, pcId);
+    await saveSong(track, otherPc);
+    try {
+      await testMove();
+    } finally {
+      faults.afterCopy = undefined;
+      faults.afterDigest = undefined;
+      faults.afterPublish = undefined;
+      faults.beforeFileDelete = undefined;
+      faults.afterFileDelete = undefined;
+      testDatabase('library.db').exec('drop trigger if exists interrupt_move');
+      card.mounted = true;
+      card.id = 'test';
+      await deleteDownloads(noop);
+      await setStorageSelection(internal);
+      rmSync(card.uri, { recursive: true, force: true });
+      card.mounted = false;
+    }
+  }
+
+  test.each([
+    'copy',
+    'verify',
+    'publish',
+    'row',
+    'before deletion',
+    'after deletion',
+  ])('keeps each row playable and finishes after interruption at %s', (point) =>
+    withCard(async () => {
+      if (point === 'copy') faults.afterCopy = crash;
+      if (point === 'verify') faults.afterDigest = crash;
+      if (point === 'publish')
+        faults.afterPublish = (target) => {
+          if (target === audioPath(card.uri)) crash();
+        };
+      if (point === 'row')
+        testDatabase('library.db').exec(
+          "create trigger interrupt_move before update of location on songs begin select raise(abort, 'interrupted'); end",
+        );
+      if (point === 'before deletion') faults.beforeFileDelete = crash;
+      if (point === 'after deletion') faults.afterFileDelete = crash;
+      await expect(moveDownloads(internal, sd, noop, noop)).rejects.toThrow(
+        'interrupted',
+      );
+      faults.afterCopy = undefined;
+      faults.afterDigest = undefined;
+      faults.afterPublish = undefined;
+      faults.beforeFileDelete = undefined;
+      faults.afterFileDelete = undefined;
+      testDatabase('library.db').exec('drop trigger if exists interrupt_move');
+
+      vi.resetModules();
+      const restarted = await import('@/library/songs');
+      const paths = await import('@/library/files');
+      const moves = await import('@/library/move-downloads');
+      const selection = await restarted.storageSelection();
+      expect(selection).toEqual({ location: sd, source: 'internal' });
+      for (const row of await restarted.allSongs()) {
+        const root = row.location === sd ? card.uri : internalRoot;
+        expect(paths.songFile(row)?.uri).toBe(audioPath(root));
+        expect(readFileSync(audioPath(root))).toEqual(audio);
+        expect(readFileSync(coverPath(root))).toEqual(cover);
+      }
+      await moves.moveDownloads(selection, sd, noop, noop);
+      expect((await restarted.allSongs()).map((row) => row.location)).toEqual([
+        sd,
+        sd,
+      ]);
+      expect(readFileSync(audioPath(card.uri))).toEqual(audio);
+      expect(readFileSync(coverPath(card.uri))).toEqual(cover);
+      expect(existsSync(audioPath(internalRoot))).toBe(false);
+      expect(existsSync(coverPath(internalRoot))).toBe(false);
+      expect(await restarted.storageSelection()).toEqual({
+        location: sd,
+        source: null,
+      });
+    }),
+  );
+
+  test('includes shared art in preflight without counting a shared audio file twice', () =>
+    withCard(async () => {
+      card.freeBytes = audio.byteLength + cover.byteLength - 1;
+      await expect(
+        moveDownloads(internal, sd, noop, noop),
+      ).rejects.toBeInstanceOf(MoveNoRoom);
+      expect(await storageSelection()).toEqual(internal);
+      expect(existsSync(card.uri)).toBe(false);
+      card.freeBytes++;
+      await moveDownloads(internal, sd, noop, noop);
+      const counts: number[] = [];
+      await moveDownloads(
+        await storageSelection(),
+        'internal',
+        (done) => counts.push(done),
+        noop,
+      );
+      expect(counts).toEqual([0, 2]);
+      expect(readFileSync(audioPath(internalRoot))).toEqual(audio);
+      expect(readFileSync(coverPath(internalRoot))).toEqual(cover);
+      expect(existsSync(audioPath(card.uri))).toBe(false);
+    }));
+
+  test('sweeps both volumes and keeps deletion pending while the selected SD is out', () =>
+    withCard(async () => {
+      await moveDownloads(internal, sd, noop, noop);
+      const staleSong = join(internalRoot, 'songs', 'old.part');
+      const staleSdSong = join(card.uri, 'songs', 'old.part');
+      const staleCover = join(internalRoot, 'covers', `${coverId}.jpg.part`);
+      const staleSdCover = join(card.uri, 'covers', `${coverId}.jpg.part`);
+      for (const path of [staleSong, staleSdSong, staleCover, staleSdCover])
+        writeFileSync(path, 'x');
+      keepOnly(await allSongs());
+      keepCovers(new Set([coverId]));
+      for (const path of [staleSong, staleSdSong, staleCover, staleSdCover])
+        expect(existsSync(path)).toBe(false);
+      expect(existsSync(audioPath(card.uri))).toBe(true);
+      expect(existsSync(coverPath(card.uri))).toBe(true);
+
+      card.mounted = false;
+      const selection = await storageSelection();
+      const saved = await allSongs();
+      expect(saved).toHaveLength(2);
+      expect(playbackFile(saved[0]!)).toBeNull();
+      expect(() => requireStorage(selection)).toThrow(sdMissingMessage);
+      card.id = 'different';
+      card.mounted = true;
+      expect(() => requireStorage(selection)).toThrow(sdMissingMessage);
+      card.id = 'test';
+      expect(playbackFile(saved[0]!)?.uri).toBe(audioPath(card.uri));
+      expect(() => requireStorage(selection)).not.toThrow();
+      card.mounted = false;
+      writeFileSync(staleSong, 'x');
+      writeFileSync(staleCover, 'x');
+      await deleteDownloads(noop);
+      expect(await allSongs()).toEqual([]);
+      expect(existsSync(staleSong)).toBe(false);
+      expect(existsSync(staleCover)).toBe(false);
+      expect(existsSync(audioPath(card.uri))).toBe(true);
+      card.mounted = true;
+      vi.resetModules();
+      const restarted = await import('@/library/songs');
+      expect(await restarted.allSongs()).toEqual([]);
+      expect(existsSync(audioPath(card.uri))).toBe(false);
+      expect(existsSync(coverPath(card.uri))).toBe(false);
+    }));
+
+  test('sync does not connect with the SD missing or commit a download when the SD drops out', () =>
+    withCard(async () => {
+      await moveDownloads(internal, sd, noop, noop);
+      const selection = await storageSelection();
+      const checkStorage = () => requireStorage(selection);
+      const next = song(591, 'a', 1);
+      const findPc = vi.fn<SyncPorts['findPc']>(async () => pc);
+      const saveSong = vi.fn<SyncPorts['saveSong']>(async () => {});
+      card.mounted = false;
+      await expect(
+        syncWith({ tracks: [next] }, { checkStorage, findPc }),
+      ).rejects.toThrow(sdMissingMessage);
+      expect(findPc).not.toHaveBeenCalled();
+      card.mounted = true;
+      await expect(
+        syncWith(
+          { tracks: [next] },
+          {
+            checkStorage,
+            freeBytes: () => 1024,
+            downloadPart: async () => {},
+            hashPart: async () => next.hash,
+            finishPart: async () => {
+              card.mounted = false;
+            },
+            saveSong,
+          },
+        ),
+      ).rejects.toThrow(sdMissingMessage);
+      expect(saveSong).not.toHaveBeenCalled();
+      expect(await allSongs()).toHaveLength(2);
+    }));
 });
 
 async function removeSongs(ids: Parameters<typeof deleteSongs>[0]) {
@@ -1279,6 +1552,7 @@ test('upgrading a main database keeps its rows and backfills last plays once', a
   await migrate(db, migrations);
   expect(libraryRows()).toEqual({
     ...before,
+    songs: before.songs.map((row) => ({ ...row, location: 'internal' })),
     playlists: before.playlists.map((row) => ({ ...row, pcId: 'pc' })),
   });
   const latest = raw.prepare('select * from last_played order by trackId');
@@ -1504,7 +1778,7 @@ test('a failed identity migration rolls back the schema and retries with the rem
       ]);
     expect(
       raw.prepare('select * from __drizzle_migrations').all(),
-    ).toHaveLength(8);
+    ).toHaveLength(9);
   } finally {
     secure.value = previous;
   }
@@ -1918,7 +2192,7 @@ describe('deleting songs', () => {
     for (let launch = 0; launch < 2; launch++) {
       await migrate(db, migrations);
       expect(rows()).toEqual([
-        before[0],
+        before[0]?.map((row) => ({ ...row, location: 'internal' })),
         before[1]?.map((row) => ({ ...row, pcId: 'pc' })),
         before[2],
         [{ trackId: 1, pcId: 'pc', at: 20 }],

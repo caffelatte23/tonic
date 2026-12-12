@@ -12,6 +12,7 @@ import {
 import { Button } from '@/components/button';
 import { Sheet } from '@/components/sheet';
 import { allDeletedSongs } from '@/library/songs';
+import { StorageSettings } from '@/library/storage-settings';
 import { useLibrary } from '@/library/use-library';
 import { loadPairing } from '@/sync/pc';
 import { useAppTheme } from '@/theme/app-theme';
@@ -160,6 +161,7 @@ export default function SettingsScreen() {
           })}
         </View>
       </View>
+      <StorageSettings />
       {pcName !== undefined && (
         <View style={{ gap: space[1] }}>
           <Text accessibilityRole='header' style={section}>

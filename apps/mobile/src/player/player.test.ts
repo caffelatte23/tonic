@@ -266,6 +266,28 @@ test('a play still preparing audio cannot start after stopping', async () => {
   expect(on.lists.size).toBe(0);
 });
 
+test('playing a song on a missing SD card shows the message and can retry when it returns', async () => {
+  const on = phone();
+  const showMissingSd = vi.fn<() => void>();
+  let mounted = false;
+  const player = createPlayer(
+    {
+      ...on.ports,
+      sdMissing: (track) => track.location === 'sd:test' && !mounted,
+      showMissingSd,
+    },
+    on.record,
+  );
+  const track = song(1, { location: 'sd:test' });
+  await player.play([track], 0);
+  expect(showMissingSd).toHaveBeenCalledOnce();
+  expect(player.state().status).toBe('idle');
+  expect(on.lists.size).toBe(0);
+  mounted = true;
+  await player.play([track], 0);
+  expect(player.state()).toMatchObject({ status: 'active', playing: true });
+});
+
 async function playing(
   queue: StoredSong[],
   index: number,

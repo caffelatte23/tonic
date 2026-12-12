@@ -57,7 +57,7 @@ export type NativePlaylist = {
   next(): void;
   previous(): void;
   seek(ms: number): void;
-  insert(track: SyncTrack, index: number): void;
+  insert(track: StoredSong, index: number): void;
   remove(index: number): void;
   /** The current song starts over at its end; next and previous, here and on the lock screen, still move on. */
   repeatOne(on: boolean): void;
@@ -72,8 +72,10 @@ export type NativePlaylist = {
 export type PlayerPorts = {
   /** Called before every play; the sound settings are made once. */
   prepare(): Promise<void>;
+  sdMissing?(track: StoredSong): boolean;
+  showMissingSd?(): void;
   open(
-    tracks: readonly SyncTrack[],
+    tracks: readonly StoredSong[],
     onEvent: (event: NativeEvent) => void,
   ): NativePlaylist;
 };
@@ -135,7 +137,8 @@ const sameFile = (a: StoredSong, b: StoredSong) =>
   a.id === b.id &&
   a.pcId === b.pcId &&
   a.hash === b.hash &&
-  a.format === b.format;
+  a.format === b.format &&
+  a.location === b.location;
 
 /** The places of the songs to come. Under repeat one too, because next still moves on. */
 function placesAfter({ order: { list, index }, repeat }: Active): number[] {
@@ -353,6 +356,7 @@ export function createPlayer(
     const track = currentSong(at);
     // a sync has replaced the file since the playlist got it
     if (!sameFile(from.current.track, track)) return open(at, atMs);
+    if (from.broken === 0 && ports.sdMissing?.(track)) ports.showMissingSd?.();
     if (atMs >= heardMs && atMs > track.durationMs - readAheadMs)
       return goOn(at);
     plays.drop();
@@ -396,9 +400,12 @@ export function createPlayer(
     index: number,
     shuffle = state.shuffle,
   ) {
+    const track = queue[index];
+    if (track && ports.sdMissing?.(track)) return ports.showMissingSd?.();
     const before = stopCount;
     await ports.prepare();
     if (before !== stopCount) return;
+    if (track && ports.sdMissing?.(track)) return ports.showMissingSd?.();
     leave();
     const { repeat } = state;
     open({
@@ -455,12 +462,16 @@ export function createPlayer(
     /** Plays the song at this place of the queue, which stays as it is. */
     jump(place: number) {
       if (state.status === 'idle') return;
+      const target = state.order.list[place];
+      if (target && ports.sdMissing?.(target)) return ports.showMissingSd?.();
       leave();
       open({ ...goTo(state, place), playing: true, failed: null });
     },
 
     toggle() {
       if (state.status === 'idle') return;
+      if (!state.playing && ports.sdMissing?.(currentSong(state)))
+        return ports.showMissingSd?.();
       if (opened)
         return state.playing ? opened.list.pause() : opened.list.play();
       // it stopped at a song that cannot be played

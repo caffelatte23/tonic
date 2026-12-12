@@ -26,6 +26,7 @@ export type SyncPorts = {
   report(pc: Pairing, progress: SyncProgress): Promise<void>;
   reportStorage(pc: Pairing): Promise<void>;
   newRun(): string;
+  checkStorage?(): void;
 
   freeBytes(): number;
   reclaimableBytes(tracks: readonly SyncTrack[]): number;
@@ -115,6 +116,7 @@ export async function runSync(
   let run: string | undefined;
   let committing = false;
   const checkCancelled = () => {
+    ports.checkStorage?.();
     if (!committing && signal?.aborted) throw new Error('sync cancelled');
   };
   const counts: Counts = {
@@ -280,6 +282,12 @@ export async function runSync(
       playsSent,
     };
   } catch (error) {
+    try {
+      ports.checkStorage?.();
+    } catch (storageError) {
+      await end('stopped');
+      throw storageError;
+    }
     if (committing || !signal?.aborted) throw error;
     return stop();
   }
@@ -484,5 +492,6 @@ async function bring(
     if (hash !== track.hash) throw new Error(`hash is ${hash}`);
     await ports.finishPart(track);
   }
+  ports.checkStorage?.();
   await ports.saveSong(track, pc.pcId);
 }

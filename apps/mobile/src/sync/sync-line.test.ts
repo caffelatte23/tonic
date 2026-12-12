@@ -7,11 +7,29 @@ import { SyncLine } from '@/sync/sync-line';
 import type { PcId, SyncTrack } from '@tonic/core/sync';
 import type { ReactElement } from 'react';
 
+vi.mock('expo', () => ({ requireOptionalNativeModule: () => null }));
+vi.mock('expo-file-system', () => ({}));
 vi.mock('react-native', () => ({
   ScrollView: 'ScrollView',
   Text: 'Text',
   View: 'View',
 }));
+
+test('missing SD cards explain why sync stopped', () => {
+  const noop = () => {};
+  const view = { status: 'sd-missing' } as const;
+  const line = SyncLine({
+    view,
+    onStart: noop,
+    onRetry: noop,
+    onCancel: noop,
+    cancelling: false,
+    onPair: noop,
+    onDone: noop,
+  });
+  expect(textOf(line)).toContain('SD カードが見つかりません');
+  expect(syncCaption(view)).toBe('SD カードが見つかりません');
+});
 vi.mock('@/components/button', () => ({ Button: 'Button' }));
 vi.mock('@/components/icon-button', () => ({ Icon: 'Icon' }));
 vi.mock('@/theme/app-theme', () => ({

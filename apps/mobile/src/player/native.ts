@@ -3,20 +3,26 @@ import {
   setAudioModeAsync,
   type AudioPlaylistStatus,
 } from 'expo-audio';
+import { Alert } from 'react-native';
 
-import { coverFile, songFile } from '@/library/files';
+import { artworkFile, playbackFile } from '@/library/files';
+import { sdMissingMessage } from '@/library/storage-volume';
 
+import type { StoredSong } from '@/library/songs';
 import type { PlayerPorts, SongInfo } from '@/player/player';
-import type { SyncTrack } from '@tonic/core/sync';
 
 let prepared: Promise<void> | undefined;
-const sourceOf = (track: SyncTrack) => ({ uri: songFile(track).uri });
+const sourceOf = (track: StoredSong) => ({
+  uri: playbackFile(track)?.uri ?? 'file:///__tonic_unmounted_sd__',
+});
 const metadataOf = ({ coverId, ...info }: SongInfo) => {
-  const art = coverId ? coverFile(coverId) : null;
-  return { ...info, artworkUrl: art?.exists ? art.uri : undefined };
+  const art = coverId ? artworkFile(coverId) : null;
+  return { ...info, artworkUrl: art?.uri };
 };
 
 export const native: PlayerPorts = {
+  sdMissing: (track) => playbackFile(track) === null,
+  showMissingSd: () => Alert.alert(sdMissingMessage),
   // not at app start: it also resets the phone's call sound route, so it waits until there is something to play
   prepare: () =>
     (prepared ??= setAudioModeAsync({
