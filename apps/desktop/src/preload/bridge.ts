@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 
+import type { LookupEdit, LookupQuery, LookupResults } from '../tagLookup.ts';
 import type {
   AudioFormat,
   CoverArt,
@@ -237,6 +238,12 @@ export type Bridge = {
   ): () => void;
   /** Writes `edit` into each song's file; resolves with the songs left as they were. The list follows through onLibraryChanged. */
   editTags(ids: TrackId[], edit: TagEdit): Promise<TagEditError[]>;
+  lookupReleases(ids: TrackId[], query: LookupQuery): Promise<LookupResults>;
+  previewReleaseCover(releaseId: string): Promise<Cover | null>;
+  saveLookupTags(
+    releaseId: string,
+    edits: LookupEdit[],
+  ): Promise<TagEditError[]>;
   /** Opens the image picker. Null when cancelled, a message when the image is not a JPEG or PNG. */
   pickCover(): Promise<Cover | string | null>;
   /** A new playlist with `trackIds` in it; `name` is trimmed and must be 1 to `maxPlaylistName` characters. */

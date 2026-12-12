@@ -1,0 +1,546 @@
+{
+  "id": "294fdf0c-5207-4361-adfa-dee7585627ef",
+  "title": "無罪モラトリアム",
+  "date": "2008-11-28",
+  "country": "JP",
+  "disambiguation": "",
+  "text-representation": {
+    "script": "Jpan",
+    "language": "jpn"
+  },
+  "artist-credit": [
+    {
+      "name": "椎名林檎",
+      "joinphrase": ""
+    }
+  ],
+  "release-group": {
+    "first-release-date": "1999-02-24",
+    "artist-credit": [
+      {
+        "name": "椎名林檎",
+        "joinphrase": ""
+      }
+    ],
+    "genres": [
+      {
+        "name": "alternative r&b",
+        "count": 1
+      },
+      {
+        "name": "j-pop",
+        "count": 1
+      },
+      {
+        "name": "jazz rock",
+        "count": 1
+      },
+      {
+        "name": "rock",
+        "count": 1
+      }
+    ]
+  },
+  "media": [
+    {
+      "position": 1,
+      "format": "12\" Vinyl",
+      "tracks": [
+        {
+          "position": 1,
+          "title": "正しい街",
+          "length": null,
+          "artist-credit": [
+            {
+              "name": "椎名林檎",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 232666,
+            "artist-credit": [
+              {
+                "name": "椎名林檎",
+                "joinphrase": ""
+              }
+            ],
+            "genres": [
+              {
+                "name": "alternative rock",
+                "count": 1
+              },
+              {
+                "name": "j-rock",
+                "count": 1
+              },
+              {
+                "name": "pop",
+                "count": 1
+              },
+              {
+                "name": "pop rock",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "position": 2,
+          "title": "歌舞伎町の女王",
+          "length": null,
+          "artist-credit": [
+            {
+              "name": "椎名林檎",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 173000,
+            "artist-credit": [
+              {
+                "name": "椎名林檎",
+                "joinphrase": ""
+              }
+            ],
+            "genres": [
+              {
+                "name": "garage rock",
+                "count": 1
+              },
+              {
+                "name": "hard rock",
+                "count": 1
+              },
+              {
+                "name": "j-rock",
+                "count": 1
+              },
+              {
+                "name": "jazz",
+                "count": 1
+              },
+              {
+                "name": "pop",
+                "count": 1
+              },
+              {
+                "name": "psychedelic rock",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "position": 3,
+          "title": "丸の内サディスティック",
+          "length": null,
+          "artist-credit": [
+            {
+              "name": "椎名林檎",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 235666,
+            "artist-credit": [
+              {
+                "name": "椎名林檎",
+                "joinphrase": ""
+              }
+            ],
+            "genres": [
+              {
+                "name": "j-rock",
+                "count": 1
+              },
+              {
+                "name": "jazz",
+                "count": 1
+              },
+              {
+                "name": "jazz rock",
+                "count": 1
+              },
+              {
+                "name": "pop",
+                "count": 1
+              },
+              {
+                "name": "pop rock",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "position": 4,
+          "title": "幸福論（悦楽編）",
+          "length": null,
+          "artist-credit": [
+            {
+              "name": "椎名林檎",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 179026,
+            "artist-credit": [
+              {
+                "name": "椎名林檎",
+                "joinphrase": ""
+              }
+            ],
+            "genres": [
+              {
+                "name": "hard rock",
+                "count": 1
+              },
+              {
+                "name": "j-rock",
+                "count": 1
+              },
+              {
+                "name": "pop",
+                "count": 1
+              },
+              {
+                "name": "post-grunge",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "position": 5,
+          "title": "茜さす 帰路照らされど…",
+          "length": null,
+          "artist-credit": [
+            {
+              "name": "椎名林檎",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 247200,
+            "artist-credit": [
+              {
+                "name": "椎名林檎",
+                "joinphrase": ""
+              }
+            ],
+            "genres": [
+              {
+                "name": "art rock",
+                "count": 1
+              },
+              {
+                "name": "chamber pop",
+                "count": 1
+              },
+              {
+                "name": "downtempo",
+                "count": 1
+              },
+              {
+                "name": "j-rock",
+                "count": 1
+              },
+              {
+                "name": "jazz",
+                "count": 1
+              },
+              {
+                "name": "jazz rock",
+                "count": 1
+              },
+              {
+                "name": "piano rock",
+                "count": 1
+              },
+              {
+                "name": "progressive pop",
+                "count": 1
+              },
+              {
+                "name": "punk",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "position": 6,
+          "title": "シドと白昼夢",
+          "length": null,
+          "artist-credit": [
+            {
+              "name": "椎名林檎",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 243306,
+            "artist-credit": [
+              {
+                "name": "椎名林檎",
+                "joinphrase": ""
+              }
+            ],
+            "genres": [
+              {
+                "name": "alternative rock",
+                "count": 1
+              },
+              {
+                "name": "art rock",
+                "count": 1
+              },
+              {
+                "name": "electropop",
+                "count": 1
+              },
+              {
+                "name": "j-rock",
+                "count": 1
+              },
+              {
+                "name": "jazz",
+                "count": 1
+              },
+              {
+                "name": "pop",
+                "count": 1
+              },
+              {
+                "name": "post-grunge",
+                "count": 1
+              },
+              {
+                "name": "progressive rock",
+                "count": 1
+              },
+              {
+                "name": "psychedelic",
+                "count": 1
+              },
+              {
+                "name": "punk",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "position": 7,
+          "title": "積木遊び",
+          "length": null,
+          "artist-credit": [
+            {
+              "name": "椎名林檎",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 203626,
+            "artist-credit": [
+              {
+                "name": "椎名林檎",
+                "joinphrase": ""
+              }
+            ],
+            "genres": [
+              {
+                "name": "blues rock",
+                "count": 1
+              },
+              {
+                "name": "hard rock",
+                "count": 1
+              },
+              {
+                "name": "j-rock",
+                "count": 1
+              },
+              {
+                "name": "pop",
+                "count": 1
+              },
+              {
+                "name": "post-grunge",
+                "count": 1
+              },
+              {
+                "name": "rock",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "position": 8,
+          "title": "ここでキスして。",
+          "length": null,
+          "artist-credit": [
+            {
+              "name": "椎名林檎",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 259000,
+            "artist-credit": [
+              {
+                "name": "椎名林檎",
+                "joinphrase": ""
+              }
+            ],
+            "genres": [
+              {
+                "name": "alternative rock",
+                "count": 1
+              },
+              {
+                "name": "hard rock",
+                "count": 1
+              },
+              {
+                "name": "j-rock",
+                "count": 1
+              },
+              {
+                "name": "pop",
+                "count": 1
+              },
+              {
+                "name": "pop rock",
+                "count": 1
+              },
+              {
+                "name": "psychedelic rock",
+                "count": 1
+              },
+              {
+                "name": "rock",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "position": 9,
+          "title": "同じ夜",
+          "length": null,
+          "artist-credit": [
+            {
+              "name": "椎名林檎",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 218000,
+            "artist-credit": [
+              {
+                "name": "椎名林檎",
+                "joinphrase": ""
+              }
+            ],
+            "genres": [
+              {
+                "name": "chamber pop",
+                "count": 1
+              },
+              {
+                "name": "j-rock",
+                "count": 1
+              },
+              {
+                "name": "piano rock",
+                "count": 1
+              },
+              {
+                "name": "pop",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "position": 10,
+          "title": "警告",
+          "length": null,
+          "artist-credit": [
+            {
+              "name": "椎名林檎",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 245400,
+            "artist-credit": [
+              {
+                "name": "椎名林檎",
+                "joinphrase": ""
+              }
+            ],
+            "genres": [
+              {
+                "name": "alternative rock",
+                "count": 1
+              },
+              {
+                "name": "hard rock",
+                "count": 1
+              },
+              {
+                "name": "j-rock",
+                "count": 1
+              },
+              {
+                "name": "pop",
+                "count": 1
+              },
+              {
+                "name": "pop rock",
+                "count": 1
+              },
+              {
+                "name": "post-grunge",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "position": 11,
+          "title": "モルヒネ",
+          "length": null,
+          "artist-credit": [
+            {
+              "name": "椎名林檎",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 221733,
+            "artist-credit": [
+              {
+                "name": "椎名林檎",
+                "joinphrase": ""
+              }
+            ],
+            "genres": [
+              {
+                "name": "j-rock",
+                "count": 1
+              },
+              {
+                "name": "pop",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

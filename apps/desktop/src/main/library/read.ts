@@ -9,6 +9,19 @@ import {
 } from '@tonic/core';
 import { parseFile } from 'music-metadata';
 
+export async function readLookupTags(path: string) {
+  const { common } = await parseFile(path);
+  return {
+    taggedTitle: common.title?.trim() || null,
+    hasCover: Boolean(
+      common.picture?.some(
+        ({ type }) =>
+          type === 'Cover (front)' || type === undefined || type === 'Other',
+      ),
+    ),
+  };
+}
+
 /**
  * Reads metadata, with artwork when a cache is available. Null for an unreadable song or an MP4 with video.
  */

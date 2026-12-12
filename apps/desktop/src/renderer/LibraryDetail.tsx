@@ -1,7 +1,13 @@
-import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
+import {
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type MouseEvent,
+} from 'react';
 
 import { css, cx } from '../../styled-system/css';
-import { iconButton } from '../../styled-system/recipes';
+import { button, iconButton } from '../../styled-system/recipes';
 import { Cover } from './Cover.tsx';
 import {
   ArtistCover,
@@ -171,6 +177,11 @@ export function AlbumDetail({
   onBack: () => void;
   onEditTags: OpenTags;
 }) {
+  const editAlbum = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) =>
+      onEditTags(album.tracks, event.currentTarget),
+    [album.tracks, onEditTags],
+  );
   return (
     <section className={css(panel)}>
       <Heading
@@ -180,6 +191,13 @@ export function AlbumDetail({
         onBack={onBack}
         visible
       />
+      <button
+        type='button'
+        onClick={editAlbum}
+        className={cx(button(), css({ alignSelf: 'flex-start', mb: '3' }))}
+      >
+        アルバムのタグ編集
+      </button>
       <SongTable
         tracks={album.tracks}
         kind='album'

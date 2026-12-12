@@ -1,0 +1,366 @@
+{
+  "id": "02ce8500-8e14-48dc-a216-2e2d807a7ee1",
+  "title": "BOOTLEG",
+  "date": "2017-11-01",
+  "country": "JP",
+  "disambiguation": "通常盤",
+  "text-representation": {
+    "script": "Jpan",
+    "language": "jpn"
+  },
+  "artist-credit": [
+    {
+      "name": "米津玄師",
+      "joinphrase": ""
+    }
+  ],
+  "genres": [
+    {
+      "name": "alternative rock",
+      "count": 1
+    },
+    {
+      "name": "j-pop",
+      "count": 1
+    }
+  ],
+  "release-group": {
+    "first-release-date": "2017-11-01",
+    "artist-credit": [
+      {
+        "name": "米津玄師",
+        "joinphrase": ""
+      }
+    ],
+    "genres": [
+      {
+        "name": "alternative rock",
+        "count": 2
+      },
+      {
+        "name": "j-pop",
+        "count": 2
+      },
+      {
+        "name": "j-rock",
+        "count": 1
+      },
+      {
+        "name": "pop rock",
+        "count": 1
+      }
+    ]
+  },
+  "media": [
+    {
+      "position": 1,
+      "format": "CD",
+      "tracks": [
+        {
+          "position": 1,
+          "title": "飛燕",
+          "length": 243333,
+          "artist-credit": [
+            {
+              "name": "米津玄師",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 243333,
+            "artist-credit": [
+              {
+                "name": "米津玄師",
+                "joinphrase": ""
+              }
+            ]
+          }
+        },
+        {
+          "position": 2,
+          "title": "LOSER",
+          "length": 243813,
+          "artist-credit": [
+            {
+              "name": "米津玄師",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 243813,
+            "artist-credit": [
+              {
+                "name": "米津玄師",
+                "joinphrase": ""
+              }
+            ]
+          }
+        },
+        {
+          "position": 3,
+          "title": "ピースサイン",
+          "length": 238533,
+          "artist-credit": [
+            {
+              "name": "米津玄師",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 237280,
+            "artist-credit": [
+              {
+                "name": "米津玄師",
+                "joinphrase": ""
+              }
+            ]
+          }
+        },
+        {
+          "position": 4,
+          "title": "砂の惑星",
+          "length": 240026,
+          "artist-credit": [
+            {
+              "name": "米津玄師",
+              "joinphrase": " + "
+            },
+            {
+              "name": "初音ミク",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 240026,
+            "artist-credit": [
+              {
+                "name": "米津玄師",
+                "joinphrase": " + "
+              },
+              {
+                "name": "初音ミク",
+                "joinphrase": ""
+              }
+            ]
+          }
+        },
+        {
+          "position": 5,
+          "title": "orion",
+          "length": 281906,
+          "artist-credit": [
+            {
+              "name": "米津玄師",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 283000,
+            "artist-credit": [
+              {
+                "name": "米津玄師",
+                "joinphrase": ""
+              }
+            ]
+          }
+        },
+        {
+          "position": 6,
+          "title": "かいじゅうのマーチ",
+          "length": 295720,
+          "artist-credit": [
+            {
+              "name": "米津玄師",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 295000,
+            "artist-credit": [
+              {
+                "name": "米津玄師",
+                "joinphrase": ""
+              }
+            ]
+          }
+        },
+        {
+          "position": 7,
+          "title": "Moonlight",
+          "length": 224706,
+          "artist-credit": [
+            {
+              "name": "米津玄師",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 224000,
+            "artist-credit": [
+              {
+                "name": "米津玄師",
+                "joinphrase": ""
+              }
+            ]
+          }
+        },
+        {
+          "position": 8,
+          "title": "春雷",
+          "length": 288893,
+          "artist-credit": [
+            {
+              "name": "米津玄師",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 288000,
+            "artist-credit": [
+              {
+                "name": "米津玄師",
+                "joinphrase": ""
+              }
+            ]
+          }
+        },
+        {
+          "position": 9,
+          "title": "fogbound",
+          "length": 255200,
+          "artist-credit": [
+            {
+              "name": "米津玄師",
+              "joinphrase": " + "
+            },
+            {
+              "name": "池田エライザ",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 255200,
+            "artist-credit": [
+              {
+                "name": "米津玄師",
+                "joinphrase": " + "
+              },
+              {
+                "name": "池田エライザ",
+                "joinphrase": ""
+              }
+            ]
+          }
+        },
+        {
+          "position": 10,
+          "title": "ナンバーナイン",
+          "length": 261986,
+          "artist-credit": [
+            {
+              "name": "米津玄師",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 261986,
+            "artist-credit": [
+              {
+                "name": "米津玄師",
+                "joinphrase": ""
+              }
+            ]
+          }
+        },
+        {
+          "position": 11,
+          "title": "爱丽丝",
+          "length": 189760,
+          "artist-credit": [
+            {
+              "name": "米津玄師",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 189000,
+            "artist-credit": [
+              {
+                "name": "米津玄師",
+                "joinphrase": ""
+              }
+            ]
+          }
+        },
+        {
+          "position": 12,
+          "title": "Nighthawks",
+          "length": 260413,
+          "artist-credit": [
+            {
+              "name": "米津玄師",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 260413,
+            "artist-credit": [
+              {
+                "name": "米津玄師",
+                "joinphrase": ""
+              }
+            ]
+          }
+        },
+        {
+          "position": 13,
+          "title": "打上花火",
+          "length": 259386,
+          "artist-credit": [
+            {
+              "name": "米津玄師",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 259386,
+            "artist-credit": [
+              {
+                "name": "米津玄師",
+                "joinphrase": ""
+              }
+            ]
+          }
+        },
+        {
+          "position": 14,
+          "title": "灰色と青",
+          "length": 332186,
+          "artist-credit": [
+            {
+              "name": "米津玄師",
+              "joinphrase": " + "
+            },
+            {
+              "name": "菅田将暉",
+              "joinphrase": ""
+            }
+          ],
+          "recording": {
+            "length": 332186,
+            "artist-credit": [
+              {
+                "name": "米津玄師",
+                "joinphrase": " + "
+              },
+              {
+                "name": "菅田将暉",
+                "joinphrase": ""
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
