@@ -69,5 +69,4 @@ CREATE UNIQUE INDEX `songs_legacy_song` ON `songs` (`id`) WHERE "songs"."pcId" i
 UPDATE plays SET pcId = (SELECT songPcId FROM temp.legacy_library_owners) WHERE pcId IS NULL;--> statement-breakpoint
 -- Keep both records if this PC already has a tombstone for the same track.
 UPDATE OR IGNORE deleted_songs SET pcId = (SELECT songPcId FROM temp.legacy_library_owners)
-WHERE pcId IS NULL;--> statement-breakpoint
-DROP TABLE temp.legacy_library_owners;
+WHERE pcId IS NULL;
