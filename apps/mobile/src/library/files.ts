@@ -230,7 +230,7 @@ export function keepCovers(
 export async function copyVerified(
   folder: Folder,
   name: string,
-  source: File,
+  source: File | null,
   destination: StorageLocation,
   size: number,
   hash: string,
@@ -242,11 +242,13 @@ export async function copyVerified(
     candidate.digest('SHA-256').then((actual) => actual === hash);
   if (await verified(file)) {
     await publishFile(file.uri, file.uri);
-    return;
+    return true;
   }
+  if (!source) return false;
   const part = preparePart(folder, name, destination);
   await source.copy(part, { overwrite: true });
   if (!(await verified(part)))
     throw new Error('Copied file did not match its size and hash');
   await publishFile(part.uri, file.uri);
+  return true;
 }

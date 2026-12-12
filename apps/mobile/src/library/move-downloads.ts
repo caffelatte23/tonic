@@ -2,6 +2,7 @@ import {
   copyVerified,
   coverFile,
   deleteFile,
+  hasFile,
   keepCovers,
   keepOnly,
   noteSongMoved,
@@ -47,19 +48,23 @@ export async function moveDownloads(
   const { freeBytes } = availableStorage(destination);
   const rows = await allSongs();
   const pending = new Map<string, StoredSong[]>();
-  const covers = new Set<CoverId>();
   for (const row of rows) {
     if ((row.location ?? 'internal') !== from) continue;
     const name = songFileName(row);
     const matching = pending.get(name);
     if (matching) matching.push(row);
     else pending.set(name, [row]);
-    if (row.cover) covers.add(row.cover.id);
   }
 
   if (source === null) {
     let needBytes = 0;
-    for (const [track] of pending.values()) needBytes += track!.size;
+    const covers = new Set<CoverId>();
+    for (const group of pending.values()) {
+      const track = group[0]!;
+      if (!hasFile(track)) continue;
+      needBytes += track.size;
+      for (const { cover } of group) if (cover) covers.add(cover.id);
+    }
     for (const id of covers) needBytes += coverFile(id, from)?.size ?? 0;
     if (needBytes > freeBytes) throw new MoveNoRoom(needBytes, freeBytes);
     await setStorageSelection({ location: destination, source: from });
@@ -76,44 +81,56 @@ export async function moveDownloads(
     availableStorage(destination);
     const audio = songFile(track, from);
     if (!audio) throw new SdMissing();
-    for (const { cover } of group) {
-      if (!cover || copiedCovers.has(cover.id)) continue;
-      const file = coverFile(cover.id, from);
-      if (file?.exists) {
-        // oxlint-disable-next-line react-doctor/async-await-in-loop -- finish the shared cover before changing any referencing row
-        await copyVerified(
-          'covers',
-          `${cover.id}.jpg`,
-          file,
-          destination,
-          file.size,
-          cover.id,
-        );
-      }
-      copiedCovers.add(cover.id);
-    }
+    const intactAudio =
+      audio.exists && audio.size === track.size ? audio : null;
     // oxlint-disable-next-line react-doctor/async-await-in-loop -- one copy, commit and deletion at a time
-    await copyVerified(
+    const copied = await copyVerified(
       'songs',
       name,
-      audio,
+      intactAudio,
       destination,
       track.size,
       track.hash,
     );
-    availableStorage(destination);
-    const updated = await relocateSongRows(track, from, destination);
-    noteSongMoved(track, from, destination);
-    moved(updated);
-    deleteFile({ ...track, location: from });
+    if (copied) {
+      for (const { cover } of group) {
+        if (!cover || copiedCovers.has(cover.id)) continue;
+        const file = coverFile(cover.id, from);
+        if (file?.exists) {
+          const size = file.size;
+          // oxlint-disable-next-line react-doctor/async-await-in-loop -- CoverId hashes the original image, so verify the resized file's bytes
+          const hash = await file.digest('SHA-256');
+          // oxlint-disable-next-line react-doctor/async-await-in-loop -- finish the shared cover before changing any referencing row
+          await copyVerified(
+            'covers',
+            `${cover.id}.jpg`,
+            file,
+            destination,
+            size,
+            hash,
+          );
+        }
+        copiedCovers.add(cover.id);
+      }
+      availableStorage(destination);
+      const updated = await relocateSongRows(track, from, destination);
+      noteSongMoved(track, from, destination);
+      moved(updated);
+      deleteFile({ ...track, location: from });
+    }
     done += group.length;
     progress(done, rows.length);
   }
 
   availableStorage(from);
   availableStorage(destination);
-  keepOnly(await allSongs());
-  keepCovers(new Set(), [from]);
+  const kept = await allSongs();
+  keepOnly(kept);
+  const keptCovers = new Set<CoverId>();
+  for (const row of kept)
+    if ((row.location ?? 'internal') === from && row.cover)
+      keptCovers.add(row.cover.id);
+  keepCovers(keptCovers, [from]);
   availableStorage(from);
   availableStorage(destination);
   await setStorageSelection({ location: destination, source: null });
