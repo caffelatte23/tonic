@@ -356,7 +356,7 @@ describe('download storage', () => {
   const digest = (data: Uint8Array) =>
     createHash('sha256').update(data).digest('hex');
   const cover = Buffer.from('cover test bytes');
-  const coverId = digest(cover) as CoverId;
+  const coverId = digest(Buffer.from('original embedded picture')) as CoverId;
   const track = {
     ...song(590, 'a', audio.byteLength),
     hash: digest(audio) as ContentHash,
@@ -481,6 +481,68 @@ describe('download storage', () => {
       expect(readFileSync(audioPath(internalRoot))).toEqual(audio);
       expect(readFileSync(coverPath(internalRoot))).toEqual(cover);
       expect(existsSync(audioPath(card.uri))).toBe(false);
+    }));
+
+  test.each(['missing', 'truncated'])(
+    'finishes moving healthy songs when a source file is %s',
+    (damage) =>
+      withCard(async () => {
+        const healthy = { ...track, id: song(591, 'a', audio.byteLength).id };
+        writeFileSync(
+          join(internalRoot, 'songs', songFileName(healthy)),
+          audio,
+        );
+        await saveSong(healthy, pcId);
+        const original = audioPath(internalRoot);
+        const truncated = audio.subarray(0, 1);
+        if (damage === 'missing') rmSync(original);
+        else writeFileSync(original, truncated);
+        card.freeBytes = audio.byteLength + cover.byteLength;
+        const counts: number[] = [];
+
+        await moveDownloads(internal, sd, (done) => counts.push(done), noop);
+
+        expect(counts.at(-1)).toBe(3);
+        const rows = await allSongs();
+        const skipped = rows.filter((row) => row.id === track.id);
+        expect(skipped.map((row) => row.location)).toEqual([
+          'internal',
+          'internal',
+        ]);
+        expect(skipped.every((row) => !hasFile(row))).toBe(true);
+        expect(rows.find((row) => row.id === healthy.id)?.location).toBe(sd);
+        expect(
+          readFileSync(join(card.uri, 'songs', songFileName(healthy))),
+        ).toEqual(audio);
+        expect(readFileSync(coverPath(card.uri))).toEqual(cover);
+        expect(readFileSync(coverPath(internalRoot))).toEqual(cover);
+        expect(existsSync(audioPath(card.uri))).toBe(false);
+        expect(
+          existsSync(original) ? readFileSync(original) : undefined,
+        ).toEqual(damage === 'truncated' ? truncated : undefined);
+        expect(await storageSelection()).toEqual({
+          location: sd,
+          source: null,
+        });
+      }),
+  );
+
+  test('recovers a verified destination copy when the source disappears before resume', () =>
+    withCard(async () => {
+      testDatabase('library.db').exec(
+        "create trigger interrupt_move before update of location on songs begin select raise(abort, 'interrupted'); end",
+      );
+      await expect(moveDownloads(internal, sd, noop, noop)).rejects.toThrow(
+        'interrupted',
+      );
+      testDatabase('library.db').exec('drop trigger interrupt_move');
+      rmSync(audioPath(internalRoot));
+
+      await moveDownloads(await storageSelection(), sd, noop, noop);
+
+      expect((await allSongs()).map((row) => row.location)).toEqual([sd, sd]);
+      expect(readFileSync(audioPath(card.uri))).toEqual(audio);
+      expect(await storageSelection()).toEqual({ location: sd, source: null });
     }));
 
   test('sweeps both volumes and keeps deletion pending while the selected SD is out', () =>
