@@ -185,10 +185,6 @@ function adoptLegacySong(
     )`);
 }
 
-export async function removeSongs(ids: readonly SongId[]) {
-  (await library()).transaction((tx) => removeSongRows(tx, ids));
-}
-
 function removeSongRows(
   tx: Pick<LibraryDb, 'delete'>,
   ids: readonly SongId[] | 'all',

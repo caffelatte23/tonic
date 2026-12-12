@@ -701,15 +701,13 @@ test('a folder check records its completion and sees removals already queued', a
   });
 });
 
-test('a removed folder that is no longer on disk still sends its songs to the phone as removals', async () => {
+test('songs from a removed folder are no longer listed for a phone that holds them', async () => {
   const { folder, library } = await removable('removed-gone');
   const ids = library.view().tracks.map((track) => track.id);
   await library.removeRoot(folder);
   // the drive was unplugged, or the folder moved away, before the phone synced
   renameSync(folder, `${folder}-gone`);
-  const removals = library.syncRemovals(new Set());
-  expect(removals.map(({ id }) => id).toSorted()).toEqual(ids.toSorted());
-  expect(removals.every(({ reason }) => reason === 'removed-on-pc')).toBe(true);
+  expect(library.syncTracks(ids)).toEqual([]);
 }, 60_000);
 
 test('removing a folder while its songs are hashing, then adding it again, hashes them all', async () => {

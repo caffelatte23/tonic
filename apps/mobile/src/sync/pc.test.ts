@@ -148,7 +148,6 @@ test('a stalled cover body times out and the next sync fetches only that cover',
       snapshot.tracks.map((track) => ({ ...track, pcId: pairing.pcId })),
     saveSong: unexpected,
     saveMetadata: unexpected,
-    removeSongs: unexpected,
     savePlaylists: unexpected,
     allPlays: async () => [],
     sendPlays: unexpected,
@@ -176,7 +175,7 @@ test('a stalled track list body observes the snapshot deadline', async () => {
   vi.useFakeTimers();
   vi.stubGlobal('fetch', async () => new Response(new ReadableStream()));
   await Promise.all([
-    expect(syncSnapshot(pairing)).rejects.toThrow('PC request timed out'),
+    expect(syncSnapshot(pairing, [])).rejects.toThrow('PC request timed out'),
     vi.advanceTimersByTimeAsync(30_000),
   ]);
 });
@@ -189,7 +188,7 @@ test('keeps the last eight LAN addresses across snapshots from both old and new 
     vi.stubGlobal('fetch', async () =>
       Response.json({ tracks: [], lanAddresses }),
     );
-    const snapshot = await syncSnapshot(pc);
+    const snapshot = await syncSnapshot(pc, []);
     await rememberPcAddresses(pc, snapshot.lanAddresses);
   };
   await remember(pairing, [pairing.host, ...previous]);
@@ -212,7 +211,7 @@ test('keeps the last eight LAN addresses across snapshots from both old and new 
 test('pairing with another PC does not transfer permission to remove legacy songs', async () => {
   secure.json = JSON.stringify({ ...pairing, lanAddresses: [pairing.host] });
   const offer: PairingOffer = {
-    v: 1,
+    v: 2,
     pcId: 'acf59572-1910-4db9-a523-598739614069' as PcId,
     host: '192.168.150.20',
     port: 41234,
@@ -246,7 +245,7 @@ test('pairing again on a new network keeps addresses learned for the same PC', a
     }),
   );
   await pair({
-    v: 1,
+    v: 2,
     pcId: pairing.pcId,
     host,
     port: pairing.port,
@@ -261,7 +260,7 @@ test('pairing again on a new network keeps addresses learned for the same PC', a
 
 describe('pairing screen', () => {
   const offer: PairingOffer = {
-    v: 1,
+    v: 2,
     pcId: 'acf59572-1910-4db9-a523-598739614069' as PcId,
     host: '192.168.150.20',
     port: 41234,
@@ -423,7 +422,7 @@ describe('findPc', () => {
       if (!token) throw new TypeError('Network request failed');
       const proof = sha256(`${url.searchParams.get('nonce')}.${sha256(token)}`);
       return Response.json({
-        protocol: 1,
+        protocol: 2,
         pcId: ids[url.hostname],
         proofs: ['other phone', proof],
       });

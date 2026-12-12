@@ -216,12 +216,19 @@ const post = (pc: Pairing, path: string, body: unknown) =>
     body: JSON.stringify(body),
   });
 
-/** The PC's song list and any explicit removals. */
-export async function syncSnapshot(pc: Pairing): Promise<TrackList> {
+/** The PC's selected songs and metadata for songs the phone already has. */
+export async function syncSnapshot(
+  pc: Pairing,
+  heldTrackIds: readonly TrackId[],
+): Promise<TrackList> {
   // a large library takes the PC a moment to list
   return readResponse(
     `${v1(pc)}/tracks`,
-    { headers: bearer(pc) },
+    {
+      method: 'POST',
+      headers: { ...bearer(pc), 'content-type': 'application/json' },
+      body: JSON.stringify({ heldTrackIds }),
+    },
     async (response) => {
       const list = response.ok ? parseTrackList(await response.json()) : null;
       if (!list) throw new Error(`no song list: ${response.status}`);

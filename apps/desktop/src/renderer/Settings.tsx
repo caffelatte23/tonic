@@ -63,7 +63,7 @@ function Folder({ path }: { path: string }) {
       <Confirm
         trigger='外す'
         title='フォルダを外しますか？'
-        description={`「${path}」の曲をライブラリから外します。曲はプレイリストからも消え、次の同期でスマホからも消えます。フォルダのファイルはそのまま残ります。`}
+        description={`「${path}」の曲をPCのライブラリとプレイリストから外します。フォルダのファイルとスマホにコピーした曲はそのまま残ります。`}
         action='外す'
         onConfirm={remove}
       />

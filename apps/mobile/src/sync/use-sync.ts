@@ -22,7 +22,6 @@ import {
   deleteSongs as deleteStoredSongs,
   hasPendingDownloadDeletion,
   removePlays,
-  removeSongs,
   restoreDeletedSongs,
   saveMetadata,
   savePlaylists,
@@ -47,6 +46,7 @@ import {
   runSync,
   withoutDeleted,
   type PreparedSync,
+  type SyncPorts,
   type SyncResult,
   type SyncState,
 } from '@/sync/run';
@@ -63,8 +63,12 @@ export type SyncView =
   | { status: 'no-permission' }
   | { status: 'failed' };
 
-const syncSnapshot = async (pc: Pairing) =>
-  withoutDeleted(pc, await pcSnapshot(pc), await allDeletedSongs());
+const syncSnapshot: SyncPorts['syncSnapshot'] = async (pc, heldTrackIds) =>
+  withoutDeleted(
+    pc,
+    await pcSnapshot(pc, heldTrackIds),
+    await allDeletedSongs(),
+  );
 
 function syncNow(
   pairing: Pairing,
@@ -94,7 +98,6 @@ function syncNow(
       allSongs,
       saveSong,
       saveMetadata,
-      removeSongs,
       savePlaylists,
       allPlays,
       sendPlays,
@@ -179,11 +182,7 @@ export function useSync(onEnd: () => void) {
             pairing,
             confirmed,
             (state) => {
-              if (
-                state.status === 'finishing' ||
-                (state.status === 'running' && !state.cancellable)
-              )
-                active.current = undefined;
+              if (state.status === 'finishing') active.current = undefined;
               setView(state);
             },
             controller.signal,

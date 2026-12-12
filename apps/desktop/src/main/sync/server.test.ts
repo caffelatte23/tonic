@@ -77,7 +77,6 @@ function setup(change: Partial<SyncHost['library']> = {}) {
     library: {
       view: library.view,
       syncTracks: library.syncTracks,
-      syncRemovals: library.syncRemovals,
       pathOf: library.pathOf,
       hasCover: library.hasCover,
       record: library.record,
@@ -97,17 +96,40 @@ function setup(change: Partial<SyncHost['library']> = {}) {
       headers: { ...headers, 'content-type': 'application/json' },
       body,
     });
-  const snapshot = async () =>
-    parseTrackList(await (await get('/v1/tracks')).json())!;
+  const snapshot = async (heldTrackIds: TrackId[] = []) =>
+    parseTrackList(
+      await (await post('/v1/tracks', JSON.stringify({ heldTrackIds }))).json(),
+    )!;
   const list = async () => (await snapshot()).tracks;
   return { app, headers, get, post, list, snapshot, onProgress };
 }
 
 const titles = (tracks: SyncTrack[]) => tracks.map(({ title }) => title);
 
+test.each([
+  ['/v1/tracks', '{"heldTrackIds":[]}'],
+  ['/v1/plays', '{"events":[]}'],
+])(
+  '%s rejects a body over 4 MiB with or without Content-Length',
+  async (path, json) => {
+    const { app, headers } = setup();
+    const body = json.padEnd(4 * 1024 * 1024 + 1);
+    for (const length of [{}, { 'content-length': String(body.length) }]) {
+      const response = await app.request(path, {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json', ...length },
+        body,
+      });
+      expect(response.status).toBe(413);
+    }
+  },
+);
+
 test('none of the song routes answers without a token', async () => {
   const { app, onProgress } = setup();
-  expect((await app.request('/v1/tracks')).status).toBe(401);
+  expect((await app.request('/v1/tracks', { method: 'POST' })).status).toBe(
+    401,
+  );
   expect((await app.request('/v1/files/1')).status).toBe(401);
   expect((await app.request(`/v1/covers/${'a'.repeat(64)}`)).status).toBe(401);
   const progress = await app.request('/v1/progress', { method: 'POST' });
@@ -155,7 +177,26 @@ test('serves only known cover IDs, with JPEG size and bytes', async () => {
   }
 });
 
-describe('GET /v1/tracks', () => {
+describe('POST /v1/tracks', () => {
+  test('accepts 200,000 held track IDs and rejects any more', async () => {
+    const { post } = setup();
+    const heldTrackIds = Array.from({ length: 200_000 }, (_, i) => i + 1);
+    expect(
+      (await post('/v1/tracks', JSON.stringify({ heldTrackIds }))).status,
+    ).toBe(200);
+    heldTrackIds.push(200_001);
+    expect(
+      (await post('/v1/tracks', JSON.stringify({ heldTrackIds }))).status,
+    ).toBe(400);
+  });
+
+  test.each(['{', '{}', '{"heldTrackIds":[0]}'])(
+    'rejects an invalid request (%s)',
+    async (body) => {
+      const { post } = setup();
+      expect((await post('/v1/tracks', body)).status).toBe(400);
+    },
+  );
   test('advertises current LAN addresses even if no music is selected', async () => {
     const { snapshot } = setup();
     const ipv4 = (address: string, internal = false) => ({
@@ -183,24 +224,34 @@ describe('GET /v1/tracks', () => {
     expect((await snapshot()).lanAddresses).toEqual(['192.168.1.3']);
   });
 
-  test('sends explicit removals and withdraws them when the album is selected again', async () => {
+  test('includes unselected songs only for metadata and only when held', async () => {
     const { snapshot, list } = setup();
     selection = { playlists: [], albums: [album(2)] };
     const sent = await list();
+    const [held] = sent;
     selection = emptySelection;
     expect(await snapshot()).toMatchObject({
       tracks: [],
-      removed: expect.arrayContaining(
-        sent.map(({ id, hash }) => ({ id, hash, reason: 'deselected' })),
-      ),
+      metadataOnly: [],
+    });
+    expect(await snapshot([held!.id, held!.id])).toMatchObject({
+      tracks: [],
+      metadataOnly: [held],
+      playlists: [],
+    });
+    selection = null;
+    expect(await snapshot([held!.id])).toMatchObject({
+      tracks: [],
+      metadataOnly: [held],
     });
     selection = { playlists: [], albums: [album(2)] };
-    const { removed } = await snapshot();
-    for (const { id } of sent)
-      expect(removed).not.toContainEqual(expect.objectContaining({ id }));
+    expect(await snapshot([held!.id])).toMatchObject({
+      tracks: sent,
+      metadataOnly: [],
+    });
   });
 
-  test('reports a tombstone while its album is still chosen', async () => {
+  test('does not send metadata for a PC-removed song even if it is held', async () => {
     const { snapshot } = setup();
     selection = { playlists: [], albums: [album(2)] };
     const [track] = (await snapshot()).tracks;
@@ -208,36 +259,11 @@ describe('GET /v1/tracks', () => {
     const mark = db.prepare('update tracks set removedAt = ? where id = ?');
     mark.run(Date.now(), track!.id);
     try {
-      const { tracks, removed } = await snapshot();
+      const { tracks, metadataOnly } = await snapshot([track!.id]);
       expect(tracks.map(({ id }) => id)).not.toContain(track!.id);
-      expect(removed).toContainEqual({
-        id: track!.id,
-        hash: track!.hash,
-        reason: 'removed-on-pc',
-      });
+      expect(metadataOnly).toEqual([]);
     } finally {
       mark.run(null, track!.id);
-      db.close();
-    }
-  });
-
-  test('sends no removals for an unreadable selection or an unavailable library root', async () => {
-    const { snapshot } = setup();
-    selection = null;
-    expect(await snapshot()).toMatchObject({ tracks: [], removed: [] });
-    selection = emptySelection;
-    const db = new Database(dbFile);
-    const rename = db.prepare('update roots set path = ? where path = ?');
-    const unavailable = join(work, 'unavailable');
-    rename.run(unavailable, music);
-    try {
-      expect(await snapshot()).toMatchObject({
-        tracks: [],
-        removed: [],
-        playlists: [],
-      });
-    } finally {
-      rename.run(music, unavailable);
       db.close();
     }
   });
@@ -313,7 +339,6 @@ describe('GET /v1/tracks', () => {
       const unreadable = await snapshot();
       expect(titles(unreadable.tracks)).toHaveLength(2);
       expect(unreadable).not.toHaveProperty('playlists');
-      expect(unreadable.removed).toEqual([]);
       selection = { playlists: [manual], albums: [album(2)] };
       expect((await snapshot()).playlists).toHaveLength(1);
     } finally {
@@ -322,7 +347,7 @@ describe('GET /v1/tracks', () => {
   });
 
   test('leaves out a song whose hash is not in yet', async () => {
-    const { list, snapshot } = setup();
+    const { list } = setup();
     selection = { playlists: [], albums: [album(2)] };
     const db = new Database(dbFile);
     const hash = db
@@ -334,11 +359,6 @@ describe('GET /v1/tracks', () => {
     );
     setHash.run(null);
     expect(titles(await list())).toEqual(['Song 12']);
-    expect(
-      (await snapshot()).removed?.every(
-        ({ hash: removedHash }) => removedHash !== null,
-      ),
-    ).toBe(true);
     setHash.run(hash);
     db.close();
     expect(await list()).toHaveLength(2);

@@ -1,7 +1,6 @@
 import { bytes } from '@tonic/core/sync';
 import {
   ActivityIndicator,
-  FlatList,
   Linking,
   ScrollView,
   Text,
@@ -10,18 +9,10 @@ import {
 
 import { Button } from '@/components/button';
 import { Icon } from '@/components/icon-button';
-import { songKey } from '@/library/song-id';
 import { useAppTheme } from '@/theme/app-theme';
 
-import type { SyncPlan } from '@/sync/run';
 import type { SyncView } from '@/sync/use-sync';
 import type { ReactNode } from 'react';
-import type { ListRenderItem } from 'react-native';
-
-const removalLabels = {
-  'removed-on-pc': 'PCから消した',
-  deselected: '同期から外した',
-};
 
 const again = 'もう一度確認すると、続きから同期できます。';
 const stopped = '同期が途中で止まりました';
@@ -75,7 +66,6 @@ function statusMessage(
     case 'done': {
       const changes = [
         view.done && `${view.done} 曲を受け取りました。`,
-        view.removed && `${view.removed} 曲を削除しました。`,
         view.updated && `${view.updated} 曲の情報を更新しました。`,
         view.playsSent && `再生履歴を ${view.playsSent} 件 PCへ送りました。`,
         view.failed && `${view.failed} 曲を受け取れませんでした。${again}`,
@@ -122,41 +112,6 @@ export function SyncLine({
   );
 }
 
-const renderRemoval: ListRenderItem<SyncPlan['remove'][number]> = ({
-  item,
-}) => <Removal item={item} />;
-
-function Removal({
-  item: { song, reason },
-}: {
-  item: SyncPlan['remove'][number];
-}) {
-  const { theme } = useAppTheme();
-  const { colors, space } = theme;
-  return (
-    <View
-      style={{
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        alignItems: 'baseline',
-        justifyContent: 'space-between',
-        gap: space[2],
-        paddingVertical: space[3],
-        borderBottomWidth: 1,
-        borderBottomColor: colors.line,
-      }}
-    >
-      <Text style={[theme.text.body, { color: colors.text }]}>
-        {song.title}
-        {song.artist ? ` · ${song.artist}` : ''}
-      </Text>
-      <Text style={[theme.text.caption, { color: colors.textSub }]}>
-        {reason ? removalLabels[reason] : '理由はPCから届いていません'}
-      </Text>
-    </View>
-  );
-}
-
 function Preview({
   view: { plan, changed },
   onStart,
@@ -168,40 +123,22 @@ function Preview({
   const { colors, space } = theme;
   return (
     <View style={{ flex: 1, gap: space[3], paddingBottom: space[4] }}>
-      <FlatList
-        data={plan.remove}
-        keyExtractor={({ song }) => songKey(song)}
-        ListHeaderComponent={
-          <View style={{ gap: space[3], paddingBottom: space[3] }}>
-            <Text style={[theme.text.bodyLg, { color: colors.text }]}>
-              {`${plan.transfer.length} 曲を受け取り（新規 ${plan.add.length} 曲）、${plan.remove.length} 曲を削除します。`}
-              {plan.metadata.length > 0 &&
-                `\n${plan.metadata.length} 曲の情報を更新します。`}
-              {'\n'}再生履歴をPCへ送ります。
-            </Text>
-            {changed && (
-              <Text
-                accessibilityLiveRegion='polite'
-                style={[theme.text.body, { color: colors.text }]}
-              >
-                同期する内容が変わりました。もう一度確認してください。
-              </Text>
-            )}
-            {plan.remove.length > 0 && (
-              <Text
-                accessibilityRole='header'
-                style={[
-                  theme.text.section,
-                  { color: colors.text, marginTop: space[4] },
-                ]}
-              >
-                削除される曲
-              </Text>
-            )}
-          </View>
-        }
-        renderItem={renderRemoval}
-      />
+      <ScrollView contentContainerStyle={{ gap: space[3] }}>
+        <Text style={[theme.text.bodyLg, { color: colors.text }]}>
+          {`${plan.transfer.length} 曲を受け取ります（新規 ${plan.add.length} 曲）。`}
+          {plan.metadata.length > 0 &&
+            `\n${plan.metadata.length} 曲の情報を更新します。`}
+          {'\n'}再生履歴をPCへ送ります。
+        </Text>
+        {changed && (
+          <Text
+            accessibilityLiveRegion='polite'
+            style={[theme.text.body, { color: colors.text }]}
+          >
+            同期する内容が変わりました。もう一度確認してください。
+          </Text>
+        )}
+      </ScrollView>
       <Button label='同期する' onPress={onStart} />
     </View>
   );
@@ -243,17 +180,15 @@ function Running({
           accent
         >
           {view.status === 'running' &&
-            (view.title ? `「${view.title}」を受け取っています。\n` : '') +
-              (view.cancellable
-                ? '削除する曲は、受け取りが終わってから消します。'
-                : '受け取りに必要な空き容量を確保してから同期します。')}
+            view.title &&
+            `「${view.title}」を受け取っています。`}
         </Status>
         <Progress
           share={share}
           text={`${view.done} / ${view.total} 曲・${bytes(view.bytes)} / ${bytes(view.totalBytes)}`}
         />
       </ScrollView>
-      {view.status === 'running' && view.cancellable && (
+      {view.status === 'running' && (
         <Button
           label={cancelling ? '中止しています…' : '中止する'}
           kind='secondary'

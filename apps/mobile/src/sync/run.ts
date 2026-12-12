@@ -1,5 +1,3 @@
-import { songKey, type SongId } from '@/library/song-id';
-
 import type { DeletedSong, StoredPlay, StoredSong } from '@/library/songs';
 import type {
   CoverId,
@@ -8,7 +6,6 @@ import type {
   PlayReport,
   SyncPlaylist,
   SyncProgress,
-  SyncRemovalReason,
   SyncTrack,
   TrackId,
   TrackList,
@@ -18,7 +15,10 @@ import type {
 export type SyncPorts = {
   /** The PC at the address where it answers now, or null. */
   findPc(): Promise<Pairing | null>;
-  syncSnapshot(pc: Pairing): Promise<TrackList>;
+  syncSnapshot(
+    pc: Pairing,
+    heldTrackIds: readonly TrackId[],
+  ): Promise<TrackList>;
   rememberPcAddresses?(
     pc: Pairing,
     addresses: TrackList['lanAddresses'],
@@ -49,7 +49,6 @@ export type SyncPorts = {
   allSongs(): Promise<StoredSong[]>;
   saveSong(track: SyncTrack, pcId: PcId): Promise<void>;
   saveMetadata(changed: readonly SyncTrack[], pcId: PcId): Promise<void>;
-  removeSongs(ids: readonly SongId[]): Promise<void>;
   savePlaylists(all: readonly SyncPlaylist[], pcId: PcId): Promise<void>;
 
   /** Oldest first. */
@@ -75,7 +74,6 @@ export type PreparedSync = { pcId: PcId; plan: SyncPlan; playsSent?: number };
 export type SyncResult =
   | ({
       status: 'done';
-      removed: number;
       updated: number;
       playsSent: number;
     } & Counts)
@@ -85,7 +83,7 @@ export type SyncResult =
   | { status: 'no-room'; needBytes: number; freeBytes: number };
 export type SyncState =
   | { status: 'looking' }
-  | ({ status: 'running'; cancellable: boolean; title?: string } & Counts)
+  | ({ status: 'running'; title?: string } & Counts)
   | ({ status: 'finishing' } & Counts);
 
 const playsPerRequest = 500;
@@ -97,16 +95,14 @@ export async function previewSync(
   pc: Pairing,
   ports: Pick<SyncPorts, 'allSongs' | 'syncSnapshot' | 'hasFile'>,
 ): Promise<SyncPlan> {
-  const [stored, snapshot] = await Promise.all([
-    ports.allSongs(),
-    ports.syncSnapshot(pc),
-  ]);
+  const stored = await ports.allSongs();
+  const snapshot = await ports.syncSnapshot(pc, heldTrackIds(pc, stored));
   return planSync(pc, stored, snapshot, ports.hasFile);
 }
 
 /**
- * Brings the phone to what is chosen on the PC. It works only from what the PC lists and what is on the phone now,
- * so a run cut off anywhere is finished by the next one. Only explicit removals delete songs.
+ * Copies the songs chosen on the PC and updates metadata for songs the phone already holds.
+ * Each run works from the current state, so a run cut off anywhere is finished by the next one.
  * Throws when the list cannot be read or the DB fails.
  */
 export async function runSync(
@@ -141,7 +137,6 @@ export async function runSync(
     if (!committing && signal?.aborted) return;
     onProgress({
       status: 'running',
-      cancellable: !committing,
       title,
       ...counts,
     });
@@ -176,10 +171,9 @@ export async function runSync(
     checkCancelled();
     const snapshotStarted = performance.now();
     const snapshotPc = pc;
-    // oxlint-disable-next-line react-doctor/server-sequential-independent-await -- read the selection after the local DB is ready
-    const snapshot = await ports.syncSnapshot(pc);
+    const snapshot = await ports.syncSnapshot(pc, heldTrackIds(pc, stored));
     checkCancelled();
-    const { tracks: wanted, playlists } = snapshot;
+    const { tracks: wanted, metadataOnly = [], playlists } = snapshot;
     const plan = planSync(pc, stored, snapshot, ports.hasFile);
     if (
       confirmed &&
@@ -187,7 +181,7 @@ export async function runSync(
     )
       return { status: 'changed', pcId: pc.pcId, plan, playsSent };
 
-    const { transfer: songs, metadata: changed, remove } = plan;
+    const { transfer: songs, metadata: changed } = plan;
     if (playlists) {
       const started = performance.now();
       await ports.savePlaylists(playlists, pc.pcId);
@@ -209,18 +203,10 @@ export async function runSync(
     run = ports.newRun();
     let freeBytes = ports.freeBytes();
     checkCancelled();
-    const removed = remove.map(({ song }) => song);
-    const removedKeys = new Set(removed.map(songKey));
-    const stays = (song: SongId) => !removedKeys.has(songKey(song));
     if (needBytes > freeBytes) {
-      // Keep reachable files and completed downloads that the retry can reuse.
-      const keep = [...stored.filter(stays), ...wanted];
+      // Keep every song row's file and completed downloads that a retry can reuse.
+      const keep = [...stored, ...songs];
       if (needBytes <= freeBytes + ports.reclaimableBytes(keep)) {
-        checkCancelled();
-        committing = true;
-        progress();
-        // Drop rows first so a crash can only leave unreferenced files.
-        if (removed.length) await ports.removeSongs(removed);
         ports.keepOnly(keep);
         freeBytes = ports.freeBytes();
       }
@@ -246,7 +232,7 @@ export async function runSync(
             progress(track.title);
           },
           checkCancelled,
-          committing ? undefined : signal,
+          signal,
         );
         counts.done++;
       } catch (error) {
@@ -261,7 +247,12 @@ export async function runSync(
     }
 
     checkCancelled();
-    const coversComplete = await syncCovers(ports, pc, wanted, checkCancelled);
+    const coversComplete = await syncCovers(
+      ports,
+      pc,
+      [...wanted, ...metadataOnly],
+      checkCancelled,
+    );
     checkCancelled();
     if (coversComplete === undefined && !(await ports.findPc())) {
       pc = null;
@@ -270,15 +261,10 @@ export async function runSync(
 
     // Save metadata with the final changes so a stopped run leaves it for the retry.
     checkCancelled();
-    const removedEarly = committing;
     committing = true;
     onProgress({ status: 'finishing', ...counts });
     if (changed.length) await ports.saveMetadata(changed, snapshotPc.pcId);
-    const current =
-      songs.length || changed.length ? await ports.allSongs() : stored;
-    // Drop rows first so a crash can only leave unreferenced files.
-    if (!removedEarly && removed.length) await ports.removeSongs(removed);
-    const kept = current.filter(stays);
+    const kept = await ports.allSongs();
     ports.keepOnly(kept);
     if (counts.failed === 0 && coversComplete)
       ports.keepCovers(
@@ -290,7 +276,6 @@ export async function runSync(
     return {
       status: 'done',
       ...counts,
-      removed: remove.length,
       updated: changed.length,
       playsSent,
     };
@@ -301,21 +286,8 @@ export async function runSync(
 }
 
 function samePreview(before: SyncPlan, after: SyncPlan) {
-  if (
-    before.add.length !== after.add.length ||
-    before.remove.length !== after.remove.length
-  )
-    return false;
-  const added = new Set(before.add.map(({ id }) => id));
-  const removed = new Map(
-    before.remove.map((entry) => [songKey(entry.song), entry]),
-  );
   return (
-    after.add.every(({ id }) => added.has(id)) &&
-    after.remove.every(({ song, reason }) => {
-      const previous = removed.get(songKey(song));
-      return previous?.reason === reason && sameTrack(previous.song, song);
-    }) &&
+    sameTracks(before.add, after.add) &&
     sameTracks(before.transfer, after.transfer) &&
     sameTracks(before.metadata, after.metadata)
   );
@@ -384,6 +356,9 @@ async function syncCovers(
 const isFrom = ({ pcId: id, legacyPcId = id }: Pairing, pcId: PcId | null) =>
   (pcId ?? legacyPcId) === id;
 
+const heldTrackIds = (pc: Pairing, stored: readonly StoredSong[]) =>
+  stored.filter(({ pcId }) => isFrom(pc, pcId)).map(({ id }) => id);
+
 /** What the PC lists, without the songs deleted on the phone. Playlists still name them. */
 export function withoutDeleted(
   pc: Pairing,
@@ -395,7 +370,12 @@ export function withoutDeleted(
       .filter(({ pcId }) => isFrom(pc, pcId))
       .map(({ trackId }) => trackId),
   );
-  return { ...list, tracks: list.tracks.filter(({ id }) => !ids.has(id)) };
+  const keep = ({ id }: SyncTrack) => !ids.has(id);
+  return {
+    ...list,
+    tracks: list.tracks.filter(keep),
+    metadataOnly: list.metadataOnly?.filter(keep),
+  };
 }
 
 /**
@@ -436,7 +416,7 @@ async function reportPlays(ports: SyncPorts, pc: Pairing) {
 export function planSync(
   pc: Pairing,
   stored: readonly StoredSong[],
-  { tracks: wanted, removed = [] }: TrackList,
+  { tracks: wanted, metadataOnly = [] }: TrackList,
   hasFile: SyncPorts['hasFile'],
 ) {
   const owned = new Map(
@@ -466,15 +446,24 @@ export function planSync(
     else if (saved.pcId === null || metadataChanged(saved, track))
       metadata.push(track);
   }
-  const removals = new Map(removed.map((entry) => [entry.id, entry]));
-  const remove: { song: StoredSong; reason: SyncRemovalReason | null }[] = [];
-  for (const song of stored) {
-    const entry = removals.get(song.id);
-    if (!entry || selected.has(song.id) || !isFrom(pc, song.pcId)) continue;
-    if (song.pcId === null && entry.hash !== song.hash) continue;
-    remove.push({ song, reason: entry.reason ?? null });
+  for (const track of metadataOnly) {
+    const saved = owned.get(track.id) ?? unassigned.get(track.id);
+    if (!saved || selected.has(track.id) || !isFrom(pc, saved.pcId)) continue;
+    // Editing tags changes the PC file's hash. Keep the phone's audio identity and properties.
+    const { hash, size, format, durationMs, sampleRate, bitDepth } = saved;
+    const update = {
+      ...track,
+      hash,
+      size,
+      format,
+      durationMs,
+      sampleRate,
+      bitDepth,
+    };
+    if (saved.pcId === null || metadataChanged(saved, update))
+      metadata.push(update);
   }
-  return { add, remove, transfer, metadata };
+  return { add, transfer, metadata };
 }
 
 /** The row comes last: it says that the whole, checked file is in place. */

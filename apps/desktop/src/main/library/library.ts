@@ -44,7 +44,7 @@ import { isUnder, walk } from './scan.ts';
 import { watchRoot } from './watch.ts';
 import { writeTags, type FileTagEdit } from './write.ts';
 
-import type { SyncRemoval, SyncTrack } from '@tonic/core/sync';
+import type { SyncTrack } from '@tonic/core/sync';
 
 type Root = { id: number; path: string };
 
@@ -419,7 +419,7 @@ export function openLibrary(
           .set({ removedAt: now })
           .where(eq(roots.id, root.id))
           .run();
-        // the same tombstone a deleted file gets: the songs leave playlists, and the phone at its next sync
+        // The same tombstone a deleted file gets. The songs leave PC playlists.
         leavePlaylists(new Set(restamp(root.id, null, now)));
       });
       onChange();
@@ -825,38 +825,6 @@ export function openLibrary(
           .where(and(eq(tracks.coverId, id), isNull(tracks.removedAt)))
           .get() !== undefined
       );
-    },
-
-    /** Known songs outside the current selection, including the library's tombstones. */
-    syncRemovals(chosen: ReadonlySet<TrackId>): Required<SyncRemoval>[] {
-      const availableRoots = new Map<string, boolean>();
-      return db
-        .select({
-          id: tracks.id,
-          hash: tracks.hash,
-          removedAt: tracks.removedAt,
-          root: roots.path,
-          rootRemovedAt: roots.removedAt,
-        })
-        .from(tracks)
-        .innerJoin(roots, eq(roots.id, tracks.rootId))
-        .all()
-        .filter(({ id, root, rootRemovedAt }) => {
-          if (chosen.has(id)) return false;
-          // an unplugged drive is not a removal, but a folder the user removed is, on disk or not
-          if (rootRemovedAt !== null) return true;
-          const available = availableRoots.get(root) ?? isDir(root);
-          availableRoots.set(root, available);
-          return available;
-        })
-        .map(({ id, hash, removedAt, rootRemovedAt }) => ({
-          id,
-          hash,
-          reason:
-            removedAt !== null || rootRemovedAt !== null
-              ? 'removed-on-pc'
-              : 'deselected',
-        }));
     },
 
     /**

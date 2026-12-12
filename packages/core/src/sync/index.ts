@@ -1,7 +1,7 @@
 // The PC <-> phone protocol. Every route is under /v1 and needs `Authorization: Bearer <DeviceToken>`,
 // except POST /v1/pair and GET /v1/hello.
 //   POST /v1/storage    takes PhoneStorage
-//   GET  /v1/tracks     every chosen song and playlist, and explicit removals, as TrackList
+//   POST /v1/tracks     chosen songs and playlists, plus metadata for songs the phone holds
 //   GET  /v1/files/:id  the song's file; its sha256 is the listed `hash`
 //   GET  /v1/covers/:id  the resized JPEG; Content-Length verifies the download
 //   POST /v1/progress   takes SyncProgress
@@ -23,7 +23,7 @@ export type PcId = string & { __brand: 'PcId' };
 /** Issued to one phone at pairing: 32 random bytes, base64url. The PC keeps only its sha256. */
 export type DeviceToken = string & { __brand: 'DeviceToken' };
 
-export const protocolVersion = 1;
+export const protocolVersion = 2;
 
 const offerPrefix = 'tonic://pair?';
 const base64url = v.pipe(v.string(), v.regex(/^[\w-]+$/));
@@ -205,15 +205,9 @@ export const syncTrack = v.object({
 });
 export type SyncTrack = v.InferOutput<typeof syncTrack>;
 
-const syncRemovalReason = v.picklist(['removed-on-pc', 'deselected']);
-export type SyncRemovalReason = v.InferOutput<typeof syncRemovalReason>;
-
-const syncRemoval = v.object({
-  id: trackId,
-  hash: v.nullable(contentHash),
-  reason: v.optional(syncRemovalReason),
+export const trackListRequest = v.object({
+  heldTrackIds: v.pipe(v.array(trackId), v.maxLength(200_000)),
 });
-export type SyncRemoval = v.InferOutput<typeof syncRemoval>;
 
 /** A chosen playlist, whole and in its order, a smart one as its rule picks now. Some songs may not be in `tracks` yet. */
 const syncPlaylist = v.object({
@@ -227,13 +221,14 @@ export type SyncPlaylist = v.InferOutput<typeof syncPlaylist>;
 export const trackList = v.object({
   tracks: v.array(syncTrack),
   lanAddresses: v.optional(v.array(v.pipe(v.string(), v.ipv4()))),
-  removed: v.optional(v.array(syncRemoval)),
+  /** Unselected songs still on the PC. Their audio stays as it is on the phone. */
+  metadataOnly: v.optional(v.array(syncTrack)),
   /** Every playlist the phone should have; absent when the PC cannot tell, and then the phone keeps its own. */
   playlists: v.optional(v.array(syncPlaylist)),
 });
 export type TrackList = v.InferOutput<typeof trackList>;
 
-/** The PC's answer to GET /v1/tracks, or null when anything in it is off. */
+/** The PC's answer to POST /v1/tracks, or null when anything in it is off. */
 export const parseTrackList = (json: unknown) => parseOrNull(trackList, json);
 
 /**
