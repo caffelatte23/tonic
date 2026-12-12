@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useState, type MouseEvent } from 'react';
+import { albumKey } from '@tonic/core';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type MouseEvent,
+} from 'react';
 
 import { css, cx } from '../../styled-system/css';
 import { button } from '../../styled-system/recipes';
@@ -104,6 +111,19 @@ function LibraryScreen({
   openTags: OpenTags;
   closeTags: () => void;
 }) {
+  const albumTracks = useMemo(() => {
+    const first = tagTracks?.[0];
+    const key = first && albumKey(first);
+    if (!key || !tagTracks?.every((track) => albumKey(track) === key))
+      return [];
+    return library.tracks
+      .filter((track) => albumKey(track) === key)
+      .sort(
+        (a, b) =>
+          (a.discNo ?? 1) - (b.discNo ?? 1) ||
+          (a.trackNo ?? 0) - (b.trackNo ?? 0),
+      );
+  }, [tagTracks, library.tracks]);
   return (
     <>
       <div
@@ -123,6 +143,7 @@ function LibraryScreen({
       {tagTracks && (
         <EditTags
           tracks={tagTracks}
+          albumTracks={albumTracks}
           from={views[view].label}
           onDone={closeTags}
         />

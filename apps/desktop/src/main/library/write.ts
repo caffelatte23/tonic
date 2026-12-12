@@ -14,7 +14,7 @@ import { parseFile, type IAudioMetadata } from 'music-metadata';
 import { tagEditRequest, type TagEdit } from '../../preload/bridge.ts';
 import { unscannedTempName } from './scan.ts';
 
-type FileTagEdit = Omit<TagEdit, 'renumberTracks'>;
+export type FileTagEdit = Omit<TagEdit, 'renumberTracks'>;
 
 function shown(meta: IAudioMetadata, name: string) {
   return {

@@ -42,6 +42,12 @@ contextBridge.exposeInMainWorld('tonic', {
   checkFolders: () => ipcRenderer.invoke('library:check-folders'),
   onImportProgress: latest<ImportProgress | null>('library:import-progress'),
   editTags: (ids, edit) => ipcRenderer.invoke('library:edit-tags', ids, edit),
+  lookupReleases: (ids, query) =>
+    ipcRenderer.invoke('library:lookup-releases', ids, query),
+  previewReleaseCover: (id) =>
+    ipcRenderer.invoke('library:preview-release-cover', id),
+  saveLookupTags: (id, edits) =>
+    ipcRenderer.invoke('library:save-lookup-tags', id, edits),
   pickCover: () => ipcRenderer.invoke('library:pick-cover'),
   createPlaylist: (name, trackIds) =>
     ipcRenderer.invoke('library:create-playlist', name, trackIds),

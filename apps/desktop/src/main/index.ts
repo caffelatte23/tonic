@@ -32,7 +32,10 @@ import * as v from 'valibot';
 import { coverOf } from '../preload/bridge.ts';
 import { openCovers } from './library/covers.ts';
 import { openLibrary, parsePlaylistName } from './library/library.ts';
-import { parseTagEdit } from './library/write.ts';
+import { mbid } from './library/match-release.ts';
+import { fetchReleaseCover, searchReleases } from './library/musicbrainz.ts';
+import { readLookupTags } from './library/read.ts';
+import { parseTagEdit, type FileTagEdit } from './library/write.ts';
 import { createPlayer } from './player/player.ts';
 import { loadSettings, saveSettings, volume } from './settings.ts';
 import { openLog } from './sync/log.ts';
@@ -43,6 +46,7 @@ import {
 } from './sync/selection.ts';
 
 import type { Cover } from '../preload/bridge.ts';
+import type { LookupTrack } from '../tagLookup.ts';
 import type { PlaylistId, TrackId } from '@tonic/core';
 
 // e2e runs each launch against its own throwaway profile
@@ -55,6 +59,22 @@ const themeSource = {
   dark: 'dark',
   mono: 'light',
 } as const satisfies Record<ThemePreference, typeof nativeTheme.themeSource>;
+
+const lookupQuery = v.strictObject({
+  album: v.pipe(v.string(), v.trim(), v.nonEmpty(), v.maxLength(300)),
+  artist: v.pipe(v.string(), v.trim(), v.maxLength(300)),
+});
+const lookupEdits = v.pipe(
+  v.array(
+    v.strictObject({
+      id: rowId<TrackId>(),
+      edit: v.record(v.string(), v.union([v.string(), v.number()])),
+      cover: v.optional(v.literal(true)),
+    }),
+  ),
+  v.nonEmpty(),
+  v.check((edits) => new Set(edits.map(({ id }) => id)).size === edits.length),
+);
 
 app.on('window-all-closed', () => app.quit());
 protocol.registerSchemesAsPrivileged([
@@ -296,21 +316,81 @@ void app.whenReady().then(() => {
     'library:edit-tags',
     async (_event, ids: unknown, edit: unknown) => {
       const parsed = parseTagEdit(ids, edit);
-      // before the files change: a phone that syncs in between would be told to remove the songs
-      const selection = readSelection(selectionFile);
-      if (selection) {
-        const edited = new Set(parsed.ids);
-        saveSelection(
-          selectionFile,
-          followAlbums(
-            selection,
-            library.view().tracks.filter(({ id }) => edited.has(id)),
-            parsed.edit,
-          ),
-        );
-      }
+      followEditedAlbums(new Map(parsed.ids.map((id) => [id, parsed.edit])));
       await player.release(parsed.ids);
       return library.editTags(parsed.ids, parsed.edit);
+    },
+  );
+
+  function followEditedAlbums(edits: ReadonlyMap<TrackId, FileTagEdit>) {
+    // Before the files change, so a sync in between keeps the songs selected.
+    const selection = readSelection(selectionFile);
+    if (!selection) return;
+    const albums = new Set(selection.albums);
+    for (const track of library.view().tracks) {
+      const edit = edits.get(track.id);
+      if (
+        !edit ||
+        !('album' in edit || 'albumArtist' in edit || 'artist' in edit)
+      )
+        continue;
+      for (const key of followAlbums(selection, [track], edit).albums)
+        albums.add(key);
+    }
+    saveSelection(selectionFile, { ...selection, albums: [...albums] });
+  }
+
+  ipcMain.handle(
+    'library:lookup-releases',
+    async (_event, ids: unknown, query: unknown) => {
+      const terms = parseOrThrow(lookupQuery, query);
+      const chosen = new Set(songIds(ids));
+      const tracks = library.view().tracks.filter(({ id }) => chosen.has(id));
+      const local: LookupTrack[] = [];
+      for (const track of tracks) {
+        const path = library.pathOf(track.id);
+        // oxlint-disable-next-line react-doctor/async-await-in-loop -- embedded art can be large, so read one file at a time
+        const tags = path ? await readLookupTags(path).catch(() => null) : null;
+        local.push({
+          ...track,
+          taggedTitle: tags?.taggedTitle ?? null,
+          hasCover: tags?.hasCover ?? false,
+          readable: tags !== null,
+        });
+      }
+      return searchReleases(terms, local, app.getVersion());
+    },
+  );
+
+  ipcMain.handle('library:preview-release-cover', (_event, id: unknown) =>
+    fetchReleaseCover(parseOrThrow(mbid, id), true, app.getVersion()),
+  );
+
+  ipcMain.handle(
+    'library:save-lookup-tags',
+    async (_event, id: unknown, input: unknown) => {
+      const releaseId = parseOrThrow(mbid, id);
+      const changes = parseOrThrow(lookupEdits, input);
+      const edits = new Map<TrackId, FileTagEdit>();
+      for (const { id: trackId, edit, cover } of changes) {
+        if (cover && Object.keys(edit).length === 0) continue;
+        const parsed = parseTagEdit([trackId], edit).edit;
+        edits.set(trackId, parsed);
+      }
+      if (changes.some(({ cover }) => cover)) {
+        const cover = await fetchReleaseCover(
+          releaseId,
+          false,
+          app.getVersion(),
+        );
+        if (!cover) throw new Error('ジャケットが見つかりませんでした。');
+        for (const { id: trackId, cover: picked } of changes) {
+          if (picked) edits.set(trackId, { ...edits.get(trackId), cover });
+        }
+      }
+      followEditedAlbums(edits);
+      await player.release([...edits.keys()]);
+      return library.editTrackTags(edits);
     },
   );
 

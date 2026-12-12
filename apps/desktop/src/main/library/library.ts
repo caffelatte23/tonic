@@ -42,7 +42,7 @@ import { createHasher, type Hashed } from './hash.ts';
 import { readTags } from './read.ts';
 import { isUnder, walk } from './scan.ts';
 import { watchRoot } from './watch.ts';
-import { writeTags } from './write.ts';
+import { writeTags, type FileTagEdit } from './write.ts';
 
 import type { SyncRemoval, SyncTrack } from '@tonic/core/sync';
 
@@ -868,10 +868,23 @@ export function openLibrary(
       ids: TrackId[],
       { renumberTracks, ...edit }: TagEdit,
     ): Promise<TagEditError[]> {
+      return this.editTrackTags(
+        new Map(
+          ids.map((id, index) => [
+            id,
+            renumberTracks ? { ...edit, trackNo: index + 1 } : edit,
+          ]),
+        ),
+      );
+    },
+
+    async editTrackTags(
+      edits: ReadonlyMap<TrackId, FileTagEdit>,
+    ): Promise<TagEditError[]> {
       const errors: TagEditError[] = [];
       await serialize(async () => {
         const changed = new Map<number, { root: Root; dirs: Set<string> }>();
-        for (const [index, id] of ids.entries()) {
+        for (const [id, edit] of edits) {
           const row = db
             .select({ id: roots.id, path: roots.path, relPath: tracks.relPath })
             .from(tracks)
@@ -885,10 +898,7 @@ export function openLibrary(
           const { relPath, ...root } = row;
           try {
             // oxlint-disable-next-line react-doctor/async-await-in-loop -- one file at a time, as the scans read
-            await writeTags(
-              join(root.path, relPath),
-              renumberTracks ? { ...edit, trackNo: index + 1 } : edit,
-            );
+            await writeTags(join(root.path, relPath), edit);
           } catch (error) {
             errors.push({ id, error: (error as Error).message });
             continue;
