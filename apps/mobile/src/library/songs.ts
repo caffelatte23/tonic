@@ -88,16 +88,14 @@ export async function migrateLibrary(db: ReturnType<typeof drizzle>) {
     saved?.legacyPcId === undefined ? pairedPcId : saved.legacyPcId;
   const playlistPcId = pairedPcId ?? legacyPcId;
   // SecureStore supplies the owners, but migration 0007 applies them within its SQL transaction.
+  // The temp table goes with the connection; dropping it fails on Android while its readers are unfinalized.
   db.run(
     sql`create temp table if not exists legacy_library_owners (songPcId text, playlistPcId text)`,
   );
-  try {
-    db.run(sql`insert into temp.legacy_library_owners values (${isPcId(legacyPcId) ? legacyPcId : null},
-      ${isPcId(playlistPcId) ? playlistPcId : null})`);
-    await migrate(db, migrations);
-  } finally {
-    db.run(sql`drop table if exists temp.legacy_library_owners`);
-  }
+  db.run(sql`delete from temp.legacy_library_owners`);
+  db.run(sql`insert into temp.legacy_library_owners values (${isPcId(legacyPcId) ? legacyPcId : null},
+    ${isPcId(playlistPcId) ? playlistPcId : null})`);
+  await migrate(db, migrations);
 }
 
 let opened: ReturnType<typeof openDb> | undefined;
