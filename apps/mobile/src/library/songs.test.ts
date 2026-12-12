@@ -35,6 +35,7 @@ import {
   deleteDownloads,
   deleteSongs,
   recentAlbumKeys,
+  migrateLibrary,
   removePlays,
   removeSongs,
   restoreDeletedSongs,
@@ -313,13 +314,16 @@ test.each(['none', 'stop', 'rows', 'song file', 'cover file', 'journal'])(
       writeFileSync(join(songDir, 'old.part'), 'x');
       await saveCover(fixtureCover('e'), Uint8Array.of(1), 1);
       writeFileSync(join(coverDir, `${fixtureCover('f')}.part`), 'x');
-      await savePlaylists([
-        {
-          id: 1 as PlaylistId,
-          name: 'Saved',
-          trackIds: tracks.map(({ id }) => id),
-        },
-      ]);
+      await savePlaylists(
+        [
+          {
+            id: 1 as PlaylistId,
+            name: 'Saved',
+            trackIds: tracks.map(({ id }) => id),
+          },
+        ],
+        pcId,
+      );
       await savePlay(play);
 
       if (interrupt === 'rows')
@@ -447,7 +451,7 @@ test('unpairing keeps downloaded songs, covers, playlists and both play records'
     secure.value = JSON.stringify(pc);
     await saveSong(track, pcId);
     await saveCover(cover.id, Uint8Array.of(255, 216), 2);
-    await savePlaylists([playlist]);
+    await savePlaylists([playlist], pcId);
     await savePlay(play);
 
     await forgetPairing();
@@ -462,8 +466,8 @@ test('unpairing keeps downloaded songs, covers, playlists and both play records'
     expect(await recentAlbumKeys(1)).toEqual(['Aoi Hoshino\0Album 1']);
   } finally {
     await removePlays([play.id]);
-    await removeSongs([track.id]);
-    await savePlaylists([]);
+    await removeSongs([stored(track)]);
+    await savePlaylists([], pcId);
     keepCovers(new Set());
     rmSync(path);
     rmdirSync(directory);
@@ -488,7 +492,7 @@ test('recent albums use the latest play across their songs and reflect sync remo
     { ...song(6004, 'a', 1), album: 'Recent B', artist: 'Solo A' },
     { ...song(6005, 'a', 1), album: null },
   ];
-  const ids = tracks.map(({ id }) => id);
+  const ids = tracks.map(stored);
   const events = tracks.map(({ id: trackId }, index): StoredPlay => ({
     id: `recent-${trackId}`,
     trackId,
@@ -535,28 +539,31 @@ test.runIf(process.env.TONIC_MEASURE_HOME === '1')(
       trackNo: (index % 12) + 1,
     }));
     onTestFinished(async () => {
-      await removeSongs(tracks.map(({ id }) => id));
-      await savePlaylists([]);
+      await removeSongs(tracks.map(stored));
+      await savePlaylists([], pcId);
     });
-    await savePlaylists([
-      {
-        id: 1 as PlaylistId,
-        name: 'Playlist 1',
-        trackIds: tracks.slice(0, 40).map(({ id }) => id),
-      },
-      {
-        id: 2 as PlaylistId,
-        name: 'Playlist 2',
-        trackIds: tracks.slice(-40).map(({ id }) => id),
-      },
-    ]);
+    await savePlaylists(
+      [
+        {
+          id: 1 as PlaylistId,
+          name: 'Playlist 1',
+          trackIds: tracks.slice(0, 40).map(({ id }) => id),
+        },
+        {
+          id: 2 as PlaylistId,
+          name: 'Playlist 2',
+          trackIds: tracks.slice(-40).map(({ id }) => id),
+        },
+      ],
+      pcId,
+    );
     const db = testDatabase('library.db');
     for (const track of tracks) await saveSong(track, pcId);
     const insert = db.prepare(
-      'insert into last_played (trackId, at) values (?, ?)',
+      'insert into last_played (trackId, at, pcId) values (?, ?, ?)',
     );
     db.exec('begin');
-    for (const { id } of tracks) insert.run(id, id);
+    for (const { id } of tracks) insert.run(id, id, pcId);
     db.exec('commit');
 
     async function readLibrary() {
@@ -637,8 +644,8 @@ test('a song reads back as the PC listed it, and a new version replaces the old 
     stored(song(7, 'a', 3_000_000_000)),
   ]);
   expect(await songTotals()).toEqual({ count: 2, bytes: 3_000_000_250 });
-  await removeSongs([1 as TrackId]);
-  await removeSongs([1 as TrackId]);
+  await removeSongs([{ id: 1 as TrackId, pcId }]);
+  await removeSongs([{ id: 1 as TrackId, pcId }]);
   expect(await allSongs()).toEqual([stored(song(7, 'a', 3_000_000_000))]);
   expect(await songTotals()).toEqual({ count: 1, bytes: 3_000_000_000 });
 });
@@ -691,9 +698,9 @@ describe('playlists', () => {
   const held = [1, 2, 3].map((id) => song(id, 'a', 100));
 
   beforeEach(async () => {
-    await removeSongs((await allSongs()).map(({ id }) => id));
+    await removeSongs(await allSongs());
     for (const track of held) await saveSong(track, pcId);
-    await savePlaylists(before);
+    await savePlaylists(before, pcId);
   });
 
   test('a rename, a new order and a delete on the PC are the same on the phone, and every song stays', async () => {
@@ -702,7 +709,9 @@ describe('playlists', () => {
       expect(
         await syncWith({ tracks: [], removed: [], playlists: after }),
       ).toMatchObject({ status: 'done' });
-      expect(await allPlaylists()).toEqual(after);
+      expect(await allPlaylists()).toEqual(
+        after.map((list) => ({ ...list, pcId })),
+      );
       expect(await allSongs()).toEqual(held.map(stored));
     }
     await syncWith({ tracks: [], removed: [], playlists: [] });
@@ -712,7 +721,9 @@ describe('playlists', () => {
 
   test('a PC that says nothing about them changes none', async () => {
     await syncWith({ tracks: [], removed: [] });
-    expect(await allPlaylists()).toEqual(before);
+    expect(await allPlaylists()).toEqual(
+      before.map((list) => ({ ...list, pcId })),
+    );
   });
 
   test('a run without room, or one that loses the PC, still brings them', async () => {
@@ -721,7 +732,9 @@ describe('playlists', () => {
     expect(await syncWith({ tracks, playlists: noRoom })).toMatchObject({
       status: 'no-room',
     });
-    expect(await allPlaylists()).toEqual(noRoom);
+    expect(await allPlaylists()).toEqual(
+      noRoom.map((list) => ({ ...list, pcId })),
+    );
 
     vi.spyOn(console, 'warn').mockImplementationOnce(() => {});
     const stopped = [playlist(5, 'Drive', 2, 1)];
@@ -738,13 +751,19 @@ describe('playlists', () => {
       },
     );
     expect(result).toMatchObject({ status: 'stopped', done: 0 });
-    expect(await allPlaylists()).toEqual(stopped);
+    expect(await allPlaylists()).toEqual(
+      stopped.map((list) => ({ ...list, pcId })),
+    );
   });
 
   test('a save that fails halfway keeps the ones that were there', async () => {
     const twice = playlist(7, 'Twice', 1);
-    await expect(savePlaylists([twice, twice])).rejects.toBeInstanceOf(Error);
-    expect(await allPlaylists()).toEqual(before);
+    await expect(savePlaylists([twice, twice], pcId)).rejects.toBeInstanceOf(
+      Error,
+    );
+    expect(await allPlaylists()).toEqual(
+      before.map((list) => ({ ...list, pcId })),
+    );
   });
 });
 
@@ -843,7 +862,7 @@ describe('plays', () => {
       testDatabase('library.db')
         .prepare('select * from last_played where trackId = ?')
         .get(original.id);
-    expect(latest()).toEqual({ trackId: original.id, at: 20 });
+    expect(latest()).toEqual({ trackId: original.id, pcId, at: 20 });
 
     const directory = join(String(Paths.document), 'songs');
     mkdirSync(directory, { recursive: true });
@@ -853,7 +872,7 @@ describe('plays', () => {
     );
     expect(await syncWith({ tracks: [updated] })).toMatchObject({ done: 1 });
     expect(await allSongs()).toContainEqual(stored(updated));
-    expect(latest()).toEqual({ trackId: original.id, at: 20 });
+    expect(latest()).toEqual({ trackId: original.id, pcId, at: 20 });
 
     expect(
       await syncWith({
@@ -866,64 +885,55 @@ describe('plays', () => {
     expect(latest()).toBeUndefined();
   });
 
-  test('another PC reusing a track ID gets no timestamp from the old song', async () => {
+  test('two PCs reusing a track ID keep their own timestamps and unsent plays', async () => {
     const track = song(7, 'a', 1);
     const previousPlay = play(20);
     await saveSong(track, pcId);
     await savePlay(previousPlay);
+    const latest = testDatabase('library.db').prepare(
+      'select at from last_played where trackId = ? and pcId = ?',
+    );
     try {
-      await saveSong(track, otherPcId);
-      await savePlay(play(30));
-      expect(await allPlays()).toHaveLength(2);
-      expect(
-        testDatabase('library.db')
-          .prepare('select * from last_played where trackId = ?')
-          .get(track.id),
-      ).toBeUndefined();
+      await saveSong({ ...track, album: 'Other album' }, otherPcId);
+      expect(latest.get(track.id, otherPcId)).toBeUndefined();
+      expect(await recentAlbumKeys(5)).toEqual(['Aoi Hoshino\0Album 1']);
+      await savePlay(play(30, otherPcId));
+      expect(latest.get(track.id, pcId)).toEqual({ at: 20 });
+      expect(latest.get(track.id, otherPcId)).toEqual({ at: 30 });
+      expect(await recentAlbumKeys(5)).toEqual([
+        'Aoi Hoshino\0Other album',
+        'Aoi Hoshino\0Album 1',
+      ]);
+      const home = storingPc();
+      await home.sync();
+      expect([...home.events.keys()]).toEqual([previousPlay.id]);
+      expect(await allPlays()).toMatchObject([
+        { trackId: track.id, pcId: otherPcId },
+      ]);
     } finally {
-      await removeSongs([track.id]);
+      await removeSongs([stored(track), { id: track.id, pcId: otherPcId }]);
     }
   });
 
-  test.each([
-    { owner: 'the same PC', legacyPcId: pcId, expectedAt: 20 },
-    { owner: 'another PC', legacyPcId: otherPcId, expectedAt: undefined },
-  ])(
-    'syncing a legacy song from $owner respects its last play',
-    async ({ legacyPcId, expectedAt }) => {
-      const original = song(7, 'a', 1);
-      const updated = song(7, 'b', 1);
-      await saveSong(original, pcId);
-      try {
-        const db = testDatabase('library.db');
-        db.prepare('update songs set pcId = null where id = ?').run(
-          original.id,
-        );
-        await savePlay(play(20, null));
-        const latest = db.prepare(
-          'select at from last_played where trackId = ?',
-        );
-        expect(latest.get(original.id)?.at).toBe(20);
-
-        const directory = join(String(Paths.document), 'songs');
-        mkdirSync(directory, { recursive: true });
-        writeFileSync(
-          join(directory, `${updated.id}.${updated.hash}.${updated.format}`),
-          'x',
-        );
-        expect(
-          await syncWith(
-            { tracks: [updated] },
-            { findPc: async () => ({ ...pc, legacyPcId }) },
-          ),
-        ).toMatchObject({ status: 'done', done: 1 });
-        expect(await allSongs()).toContainEqual(stored(updated));
-        expect(latest.get(updated.id)?.at).toBe(expectedAt);
-      } finally {
-        await removeSongs([original.id]);
-      }
-    },
-  );
+  test('a song without a known owner keeps a separate last play', async () => {
+    const track = song(7, 'a', 1);
+    await saveSong(track, pcId);
+    const db = testDatabase('library.db');
+    db.prepare('update songs set pcId = null where id = ? and pcId = ?').run(
+      track.id,
+      pcId,
+    );
+    try {
+      await savePlay(play(10, null));
+      await savePlay(play(20, null));
+      await saveSong(track, pcId);
+      expect(
+        db.prepare('select * from last_played where trackId = ?').all(track.id),
+      ).toEqual([{ trackId: track.id, pcId: null, at: 20 }]);
+    } finally {
+      await removeSongs([stored(track), { id: track.id, pcId: null }]);
+    }
+  });
 
   test('a failed timestamp write also rolls back the queued play', async () => {
     const track = song(7, 'a', 1);
@@ -940,7 +950,7 @@ describe('plays', () => {
       expect(await allPlays()).toEqual([]);
     } finally {
       db.exec('drop trigger fail_last_play');
-      await removeSongs([track.id]);
+      await removeSongs([stored(track)]);
     }
   });
 
@@ -1017,7 +1027,7 @@ describe('plays', () => {
 });
 
 test('metadata backfills without audio and survives a snapshot from an old PC', async () => {
-  await removeSongs((await allSongs()).map(({ id }) => id));
+  await removeSongs(await allSongs());
   const before = song(1, 'a', 1);
   const cover = { id: fixtureCover('a'), color: '#123456' };
   const after = {
@@ -1065,18 +1075,18 @@ test('metadata backfills without audio and survives a snapshot from an old PC', 
     ),
   ).toMatchObject({ done: 0, total: 0 });
   expect(save.mock.calls).toEqual([
-    [[after]],
-    [[{ ...before, title: 'old PC' }]],
+    [[after], pcId],
+    [[{ ...before, title: 'old PC' }], pcId],
   ]);
   expect(download.mock.calls.map(([, id]) => id)).toEqual([cover.id]);
   expect(audio).not.toHaveBeenCalled();
   expect(await allSongs()).toEqual([stored({ ...after, title: 'old PC' })]);
-  expect(await allPlaylists()).toEqual([{ ...playlist, smart: true }]);
+  expect(await allPlaylists()).toEqual([{ ...playlist, pcId, smart: true }]);
   expect(coverIds()).toEqual(new Set([cover.id]));
 });
 
 test('retries only missing covers and cleans up after a complete sync', async () => {
-  await removeSongs((await allSongs()).map(({ id }) => id));
+  await removeSongs(await allSongs());
   const shared = fixtureCover('b');
   const missing = fixtureCover('c');
   const unused = fixtureCover('d');
@@ -1218,11 +1228,14 @@ test('upgrading a main database keeps its rows and backfills last plays once', a
   expect(before.plays).toHaveLength(6);
 
   await migrate(db, migrations);
-  expect(libraryRows()).toEqual(before);
+  expect(libraryRows()).toEqual({
+    ...before,
+    playlists: before.playlists.map((row) => ({ ...row, pcId: null })),
+  });
   const latest = raw.prepare('select * from last_played order by trackId');
   expect(latest.all()).toEqual([
-    { trackId: 1, at: 20 },
-    { trackId: 2, at: 40 },
+    { trackId: 1, pcId: 'pc', at: 20 },
+    { trackId: 2, pcId: null, at: 40 },
   ]);
 
   raw.exec('update last_played set at = 70 where trackId = 1');
@@ -1236,6 +1249,180 @@ test('upgrading a main database keeps its rows and backfills last plays once', a
   const after = migrated();
   await migrate(db, migrations);
   expect(migrated()).toEqual(after);
+});
+
+test.each([0, 1, 2, 3, 4, 5, 6])(
+  'upgrades a populated library from migration 000%s without losing rows',
+  async (version) => {
+    const name = `song-identity-from-${version}.db`;
+    const raw = testDatabase(name);
+    const db = drizzle(openDatabaseSync(name));
+    const otherPcId = 'a0af0e61-6231-4db1-ba90-bd74335f0b14' as PcId;
+    await migrate(db, {
+      ...migrations,
+      journal: { entries: migrations.journal.entries.slice(0, version + 1) },
+    });
+    raw.exec(`
+      insert into songs (id, hash, size, format, title, durationMs)
+      values (1, 'first', 123, 'flac', 'Legacy song', 1000),
+             (2, 'second', 456, 'm4a', 'Other song', 2000);
+    `);
+    if (version >= 1)
+      raw.prepare('update songs set pcId = ? where id = 2').run(otherPcId);
+    if (version >= 2)
+      raw.exec(
+        "insert into playlists (id, name, trackIds) values (1, 'Saved', '[2,9,1]')",
+      );
+    if (version >= 3)
+      raw
+        .prepare(`
+        insert into plays (id, trackId, kind, at, pcId)
+        values ('play', 1, 'play', 20, null), ('skip', 2, 'skip', 21, ?),
+               ('unsent-without-song', 5, 'play', 30, null)
+      `)
+        .run(otherPcId);
+    if (version >= 5)
+      raw.exec('insert into last_played values (1, 40), (2, 50), (8, 60)');
+    if (version >= 6)
+      raw
+        .prepare(
+          'insert into deleted_songs values (4, null), (4, ?), (5, null)',
+        )
+        .run(pcId);
+
+    const rows = (table: string) =>
+      raw.prepare(`select * from ${table} order by 1`).all();
+    const previous = secure.value;
+    secure.value = JSON.stringify({ ...pc, pcId: otherPcId, legacyPcId: pcId });
+    try {
+      await migrateLibrary(db);
+      expect(rows('songs')).toMatchObject([
+        { id: 1, pcId, hash: 'first', size: 123, title: 'Legacy song' },
+        {
+          id: 2,
+          pcId: version >= 1 ? otherPcId : pcId,
+          hash: 'second',
+          size: 456,
+          title: 'Other song',
+        },
+      ]);
+      expect(rows('playlists')).toEqual(
+        version >= 2
+          ? [
+              {
+                id: 1,
+                pcId: otherPcId,
+                name: 'Saved',
+                trackIds: '[2,9,1]',
+                smart: null,
+              },
+            ]
+          : [],
+      );
+      expect(rows('plays')).toEqual(
+        version >= 3
+          ? [
+              { id: 'play', trackId: 1, kind: 'play', at: 20, pcId },
+              { id: 'skip', trackId: 2, kind: 'skip', at: 21, pcId: otherPcId },
+              {
+                id: 'unsent-without-song',
+                trackId: 5,
+                kind: 'play',
+                at: 30,
+                pcId,
+              },
+            ]
+          : [],
+      );
+      expect(rows('last_played')).toEqual(
+        version >= 5
+          ? [
+              { trackId: 1, pcId, at: 40 },
+              { trackId: 2, pcId: otherPcId, at: 50 },
+              { trackId: 8, pcId: null, at: 60 },
+            ]
+          : version >= 3
+            ? [{ trackId: 1, pcId, at: 20 }]
+            : [],
+      );
+      expect(rows('deleted_songs')).toEqual(
+        version >= 6
+          ? [
+              { trackId: 4, pcId: null },
+              { trackId: 4, pcId },
+              { trackId: 5, pcId },
+            ]
+          : [],
+      );
+
+      const tables = [
+        'songs',
+        'playlists',
+        'plays',
+        'last_played',
+        'deleted_songs',
+      ];
+      const migrated = tables.map(rows);
+      secure.value = JSON.stringify(pc);
+      await migrateLibrary(db);
+      expect(tables.map(rows)).toEqual(migrated);
+    } finally {
+      secure.value = previous;
+    }
+  },
+);
+
+test('a failed identity migration rolls back the schema and retries with the remembered PC', async () => {
+  const name = 'interrupted-song-identity.db';
+  const raw = testDatabase(name);
+  const db = drizzle(openDatabaseSync(name));
+  await migrate(db, {
+    ...migrations,
+    journal: { entries: migrations.journal.entries.slice(0, 7) },
+  });
+  raw.exec(`
+    insert into songs (id, hash, size, format, title, durationMs)
+      values (1, 'first', 123, 'flac', 'Legacy song', 1000);
+    insert into playlists (id, name, trackIds) values (1, 'Saved', '[1]');
+    insert into deleted_songs values (2, null);
+    create trigger interrupt_identity before update on deleted_songs
+    begin select raise(abort, 'identity migration interrupted'); end;
+  `);
+  const previous = secure.value;
+  secure.value = JSON.stringify({ legacyPcId: pcId });
+  try {
+    await expect(migrateLibrary(db)).rejects.toMatchObject({
+      cause: { message: 'identity migration interrupted' },
+    });
+    expect(raw.prepare('select pcId from songs').all()).toEqual([
+      { pcId: null },
+    ]);
+    expect(raw.prepare('select * from playlists').all()).toMatchObject([
+      { id: 1 },
+    ]);
+    expect(
+      raw
+        .prepare(
+          "select name from pragma_table_info('playlists') where name = 'pcId'",
+        )
+        .get(),
+    ).toBeUndefined();
+    expect(
+      raw.prepare('select * from __drizzle_migrations').all(),
+    ).toHaveLength(7);
+
+    raw.exec('drop trigger interrupt_identity');
+    await migrateLibrary(db);
+    for (const table of ['songs', 'playlists', 'deleted_songs'])
+      expect(raw.prepare(`select pcId from ${table}`).all()).toEqual([
+        { pcId },
+      ]);
+    expect(
+      raw.prepare('select * from __drizzle_migrations').all(),
+    ).toHaveLength(8);
+  } finally {
+    secure.value = previous;
+  }
 });
 
 describe('deleting songs', () => {
@@ -1286,8 +1473,8 @@ describe('deleting songs', () => {
   /** The song as a phone from before songs knew their PC has it. */
   const forgetPc = (id: TrackId) =>
     testDatabase('library.db')
-      .prepare('update songs set pcId = null where id = ?')
-      .run(id);
+      .prepare('update songs set pcId = null where id = ? and pcId = ?')
+      .run(id, pcId);
 
   beforeEach(async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -1324,11 +1511,11 @@ describe('deleting songs', () => {
       trackIds: idsOf(both),
       smart: null,
     };
-    await savePlaylists([playlist]);
+    await savePlaylists([playlist], pcId);
 
     const atStop: unknown[] = [];
     for (let attempt = 0; attempt < 2; attempt++)
-      await deleteSongs([unwanted.id], () =>
+      await deleteSongs([stored(unwanted)], () =>
         atStop.push(readdirSync(folder).length),
       );
     // playback lets go of the file before it goes
@@ -1341,7 +1528,7 @@ describe('deleting songs', () => {
         .prepare('select trackId from last_played')
         .all(),
     ).toEqual([{ trackId: kept.id }]);
-    expect(await allPlaylists()).toEqual([playlist]);
+    expect(await allPlaylists()).toEqual([{ ...playlist, pcId }]);
 
     const sent: PlayReport['events'] = [];
     const sendPlays: SyncPorts['sendPlays'] = async (_, { events }) =>
@@ -1384,9 +1571,8 @@ describe('deleting songs', () => {
     const find = finder(await allSongs(), []);
     const { key } = find('albums', '').find(({ sub }) => sub === 'Aoi')!;
     const atStop: unknown[] = [];
-    await deleteSongs(
-      albumSongs(find, key).map(({ id }) => id),
-      () => atStop.push(readdirSync(folder).length),
+    await deleteSongs(albumSongs(find, key), () =>
+      atStop.push(readdirSync(folder).length),
     );
     expect(atStop).toEqual([603]);
     expect(await idsHeld()).toEqual(idsOf([...both, other]));
@@ -1400,7 +1586,7 @@ describe('deleting songs', () => {
   });
 
   test('another PC’s song with the same id still comes', async () => {
-    await deleteSongs([unwanted.id], () => {});
+    await deleteSongs([stored(unwanted)], () => {});
     const other = { ...pc, pcId: otherPcId };
     expect(await syncSongs([unwanted], other)).toMatchObject({
       brought: [unwanted.id],
@@ -1411,10 +1597,80 @@ describe('deleting songs', () => {
     ]);
 
     // each PC's own deletion is kept
-    await deleteSongs([unwanted.id], () => {});
+    await deleteSongs([{ id: unwanted.id, pcId: otherPcId }], () => {});
     expect(await allDeletedSongs()).toHaveLength(2);
     expect(await syncSongs([unwanted], other)).toMatchObject({ brought: [] });
     expect(await syncSongs(both)).toMatchObject({ brought: [] });
+  });
+
+  test('same-number songs sync to their own playlists and can share a file until the last row is deleted', async () => {
+    const other = { ...pc, pcId: otherPcId };
+    const otherSong = { ...unwanted, title: 'From the second PC' };
+    const playlist = {
+      id: 1 as PlaylistId,
+      name: 'First PC',
+      trackIds: [unwanted.id],
+    };
+    await syncWith({ tracks: both, playlists: [playlist] });
+    await syncWith(
+      {
+        tracks: [otherSong],
+        playlists: [{ ...playlist, name: 'Second PC', smart: true }],
+      },
+      { findPc: async () => other },
+    );
+    const getLists = async () =>
+      finder(await allSongs(), await allPlaylists())('playlists', '');
+    let lists = await getLists();
+    expect(new Set(lists.map(({ key }) => key)).size).toBe(2);
+    expect(
+      lists.map(({ label, tracks }) => [
+        label,
+        tracks.map(({ title }) => title),
+      ]),
+    ).toEqual([
+      ['First PC', [unwanted.title]],
+      ['Second PC', [otherSong.title]],
+    ]);
+    expect(await songTotals()).toEqual({ count: 3, bytes: 2 });
+
+    const updated = { ...otherSong, title: 'Edited on the second PC' };
+    await syncWith(
+      { tracks: [updated], playlists: [{ ...playlist, name: 'Second PC' }] },
+      { findPc: async () => other },
+    );
+    expect(await allPlaylists()).toMatchObject([
+      { pcId, smart: null },
+      { pcId: otherPcId, smart: true },
+    ]);
+    await deleteSongs([stored(unwanted)], () => {});
+    expect(hasFile(otherSong)).toBe(true);
+    lists = await getLists();
+    expect(lists.map(({ tracks }) => tracks.map(({ title }) => title))).toEqual(
+      [[], [updated.title]],
+    );
+    expect(await syncSongs([updated], other)).toEqual({
+      added: [],
+      brought: [],
+    });
+    expect(await syncSongs(both)).toEqual({ added: [], brought: [] });
+
+    await deleteSongs([{ id: unwanted.id, pcId: otherPcId }], () => {});
+    expect(hasFile(unwanted)).toBe(false);
+    expect(await allSongs()).toEqual([stored(kept)]);
+  });
+
+  test('a removal from one PC keeps the same-number file and row from the other PC', async () => {
+    await saveSong({ ...unwanted, title: 'Other owner' }, otherPcId);
+    await syncWith({
+      tracks: [kept],
+      removed: [{ id: unwanted.id, hash: unwanted.hash }],
+    });
+    expect(await allSongs()).toEqual([
+      { ...stored(unwanted), title: 'Other owner', pcId: otherPcId },
+      stored(kept),
+    ]);
+    expect(hasFile(unwanted)).toBe(true);
   });
 
   test.each([
@@ -1428,7 +1684,7 @@ describe('deleting songs', () => {
       for (let attempt = 0; attempt < 2; attempt++) {
         await saveSong(unwanted, pcId);
         forgetPc(unwanted.id);
-        await deleteSongs([unwanted.id], () => {});
+        await deleteSongs([{ id: unwanted.id, pcId: null }], () => {});
       }
       expect(await allDeletedSongs()).toEqual([
         { trackId: unwanted.id, pcId: null },
@@ -1448,7 +1704,7 @@ describe('deleting songs', () => {
     const third = song(3, 'c', 1);
     writeFileSync(pathOf(third), 'x');
     await saveSong(third, pcId);
-    await deleteSongs([unwanted.id, third.id], () => {});
+    await deleteSongs([stored(unwanted), stored(third)], () => {});
     expect(warn).toHaveBeenCalledOnce();
     expect(await idsHeld()).toEqual([kept.id]);
     expect(readdirSync(folder).toSorted()).toEqual(
@@ -1468,9 +1724,9 @@ describe('deleting songs', () => {
     `);
     const stopPlaying = vi.fn<() => void>();
     try {
-      await expect(deleteSongs([unwanted.id], stopPlaying)).rejects.toThrow(
-        'interrupted',
-      );
+      await expect(
+        deleteSongs([stored(unwanted)], stopPlaying),
+      ).rejects.toThrow('interrupted');
     } finally {
       db.exec('drop trigger fail_delete');
     }
@@ -1506,7 +1762,12 @@ describe('deleting songs', () => {
     expect(before.map(({ length }) => length)).toEqual([2, 1, 1, 1]);
     for (let launch = 0; launch < 2; launch++) {
       await migrate(db, migrations);
-      expect(rows()).toEqual(before);
+      expect(rows()).toEqual([
+        before[0],
+        before[1]?.map((row) => ({ ...row, pcId: null })),
+        before[2],
+        [{ trackId: 1, pcId: 'pc', at: 20 }],
+      ]);
       expect(raw.prepare('select * from deleted_songs').all()).toEqual([]);
     }
   });

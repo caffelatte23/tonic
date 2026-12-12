@@ -10,6 +10,7 @@ import {
 
 import { Button } from '@/components/button';
 import { Icon } from '@/components/icon-button';
+import { songKey } from '@/library/song-id';
 import { useAppTheme } from '@/theme/app-theme';
 
 import type { SyncPlan } from '@/sync/run';
@@ -169,7 +170,7 @@ function Preview({
     <View style={{ flex: 1, gap: space[3], paddingBottom: space[4] }}>
       <FlatList
         data={plan.remove}
-        keyExtractor={({ song }) => String(song.id)}
+        keyExtractor={({ song }) => songKey(song)}
         ListHeaderComponent={
           <View style={{ gap: space[3], paddingBottom: space[3] }}>
             <Text style={[theme.text.bodyLg, { color: colors.text }]}>

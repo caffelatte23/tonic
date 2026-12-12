@@ -8,8 +8,9 @@ import {
   type Group,
 } from '@tonic/core/browse';
 
-import type { StoredPlay, StoredSong } from '@/library/songs';
-import type { SyncPlaylist } from '@tonic/core/sync';
+import { songKey } from '@/library/song-id';
+
+import type { StoredPlay, StoredPlaylist, StoredSong } from '@/library/songs';
 
 export type BrowseView = keyof typeof views | 'playlists';
 /** The views that list groups to open. */
@@ -22,14 +23,14 @@ export type Find = (view: BrowseView, query: string) => SongGroup[];
  */
 export function finder(
   songs: readonly StoredSong[],
-  playlists: readonly SyncPlaylist[],
+  playlists: readonly Omit<StoredPlaylist, 'smart'>[],
 ): Find {
   const find = browser(views, songs);
-  const byId = new Map(songs.map((track) => [track.id, track]));
-  const groups = playlists.map(({ id, name, trackIds }): SongGroup => ({
-    key: String(id),
+  const byId = new Map(songs.map((track) => [songKey(track), track]));
+  const groups = playlists.map(({ id, name, pcId, trackIds }): SongGroup => ({
+    key: `${pcId ?? ''}:${id}`,
     label: name,
-    tracks: trackIds.flatMap((trackId) => byId.get(trackId) ?? []),
+    tracks: trackIds.flatMap((id) => byId.get(songKey({ id, pcId })) ?? []),
   }));
   return (view, query) => (view === 'playlists' ? groups : find(view, query));
 }
@@ -78,7 +79,7 @@ const songLine = (
   no?: string,
 ): Line => ({
   type: 'song',
-  key: String(track.id),
+  key: songKey(track),
   track,
   no,
   title: track.title,
@@ -136,14 +137,17 @@ export function mostPlayed(
   plays: readonly StoredPlay[],
   limit = 5,
 ): Line[] {
-  const pending = new Map<number, number>();
-  for (const { trackId, kind } of plays)
-    if (kind === 'play') pending.set(trackId, (pending.get(trackId) ?? 0) + 1);
+  const pending = new Map<string, number>();
+  for (const { trackId, kind, pcId } of plays) {
+    if (kind !== 'play') continue;
+    const key = songKey({ id: trackId, pcId });
+    pending.set(key, (pending.get(key) ?? 0) + 1);
+  }
   return (
     artist.tracks
       .map((track) => ({
         track,
-        count: (track.playCount ?? 0) + (pending.get(track.id) ?? 0),
+        count: (track.playCount ?? 0) + (pending.get(songKey(track)) ?? 0),
       }))
       .filter(({ count }) => count > 0)
       // a tie keeps the artist's order, as sort is stable
@@ -195,7 +199,7 @@ export function queueFrom(lines: Line[], key: string) {
   const queue = lines.flatMap((line) =>
     line.type === 'song' ? [line.track] : [],
   );
-  return { queue, index: queue.findIndex(({ id }) => String(id) === key) };
+  return { queue, index: queue.findIndex((track) => songKey(track) === key) };
 }
 
 /** What a group's screen says above its songs. */

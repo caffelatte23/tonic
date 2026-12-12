@@ -50,6 +50,13 @@
       "when": 1796999292238,
       "tag": "0006_deleted_songs",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797051754228,
+      "tag": "0007_phone_song_identity",
+      "breakpoints": true
     }
   ]
 }

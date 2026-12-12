@@ -5,11 +5,14 @@ const folder = new Directory(Paths.document, 'songs');
 const covers = new Directory(Paths.document, 'covers');
 
 type Version = Pick<SyncTrack, 'id' | 'hash' | 'format' | 'size'>;
-const nameOf = ({ id, hash, format }: Version) => `${id}.${hash}.${format}`;
+export const songFileName = ({ id, hash, format }: Version) =>
+  `${id}.${hash}.${format}`;
 
 /** Where this version of the song is. Another version has another name, so neither overwrites the other. */
-export const songFile = (track: Version) => new File(folder, nameOf(track));
-const partFile = (track: Version) => new File(folder, `${nameOf(track)}.part`);
+export const songFile = (track: Version) =>
+  new File(folder, songFileName(track));
+const partFile = (track: Version) =>
+  new File(folder, `${songFileName(track)}.part`);
 
 /** Whether the finished file is there, whole. */
 export function hasFile(track: Version) {
@@ -40,7 +43,7 @@ export const finishPart = (track: Version) =>
 
 function filesOutside(tracks: readonly Version[]) {
   if (!folder.exists) return [];
-  const names = new Set(tracks.map(nameOf));
+  const names = new Set(tracks.map(songFileName));
   return folder
     .list()
     .filter(

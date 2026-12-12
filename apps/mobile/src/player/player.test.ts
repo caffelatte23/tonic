@@ -10,7 +10,7 @@ import {
 } from '@/player/player';
 
 import type { StoredSong } from '@/library/songs';
-import type { ContentHash, SyncTrack, TrackId } from '@tonic/core/sync';
+import type { ContentHash, PcId, SyncTrack, TrackId } from '@tonic/core/sync';
 
 const song = (id: number, tags: Partial<StoredSong> = {}): StoredSong => ({
   id: id as TrackId,
@@ -185,8 +185,8 @@ function phone() {
     lockScreen: () => lockScreen?.song ?? null,
     lockScreenLog,
     counted,
-    record: ({ id }: StoredSong, kind: string) =>
-      void counted.push(`${kind} ${id}`),
+    record: ({ id, pcId }: StoredSong, kind: string) =>
+      void counted.push(pcId ? `${kind} ${pcId} ${id}` : `${kind} ${id}`),
     ports: {
       prepare: () => Promise.resolve(),
       open: (
@@ -320,6 +320,24 @@ async function playing(
   return { ...on, player, now, heardNext, hearFor, hearToEnd, queued };
 }
 const titles = (...ids: number[]) => ids.map((id) => `Song ${id}`);
+
+test('same-number songs play, refresh, count and leave the queue by PC', async () => {
+  const home = song(1, { title: 'Home', pcId: 'home-pc' as PcId });
+  const away = song(1, { title: 'Away', pcId: 'away-pc' as PcId });
+  const on = await playing([home, away], 0);
+  expect(on.heard()).toBe('Home');
+  on.player.refresh([home, { ...away, title: 'Away edited' }]);
+  expect(on.now().title).toBe('Home');
+  on.hearToEnd();
+  expect(on.now().title).toBe('Away edited');
+  expect(on.heard()).toBe('Away');
+  on.player.removeDeleted([home]);
+  on.settle();
+  expect(on.queued()).toEqual([1]);
+  expect(on.now().title).toBe('Away edited');
+  on.hearToEnd();
+  expect(on.counted).toEqual(['play home-pc 1', 'play away-pc 1']);
+});
 
 test('a song plays from its list, and the lock screen has its title, artist and album', async () => {
   const queue = [song(1), song(2, { artist: null, albumArtist: 'Ken' })];
@@ -1187,7 +1205,9 @@ describe('deleting songs', () => {
     on: Awaited<ReturnType<typeof playing>>,
     ...ids: number[]
   ) => {
-    on.player.removeDeleted(ids as TrackId[]);
+    on.player.removeDeleted(
+      ids.map((id) => ({ id: id as TrackId, pcId: null })),
+    );
     on.settle();
   };
 

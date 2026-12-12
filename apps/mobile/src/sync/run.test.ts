@@ -202,7 +202,7 @@ function phone(
       },
       removeSongs: (ids) =>
         step(() => {
-          for (const id of ids) {
+          for (const { id } of ids) {
             rows.delete(id);
             owners.delete(id);
           }

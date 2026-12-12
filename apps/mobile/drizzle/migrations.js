@@ -7,6 +7,7 @@ import m0003 from './0003_plays.sql';
 import m0004 from './0004_sync_metadata.sql';
 import m0005 from './0005_last_played.sql';
 import m0006 from './0006_deleted_songs.sql';
+import m0007 from './0007_phone_song_identity.sql';
 import journal from './meta/_journal.json';
 
 export default {
@@ -19,5 +20,6 @@ export default {
     m0004,
     m0005,
     m0006,
+    m0007,
   },
 };

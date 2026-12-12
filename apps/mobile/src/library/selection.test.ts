@@ -28,7 +28,8 @@ const listOf = (...songs: StoredSong[]) =>
   viewLines(finder(songs, []), 'songs');
 const select = (...songs: StoredSong[]) =>
   songs.reduce(toggled, new Map() as Selection);
-const idsOf = (selection: Selection) => [...selection.keys()];
+const idsOf = (selection: Selection) =>
+  [...selection.values()].map(({ id }) => id);
 
 const [red, green, blue] = [song(1, 'Red'), song(2, 'Green'), song(3, 'Blue')];
 
@@ -68,12 +69,25 @@ test('another PC’s song that takes the id of a chosen one is not chosen', () =
   expect(idsOf(stillListed(unowned, synced))).toEqual([]);
 });
 
+test('both PCs’ same-number songs can be selected and deselected independently', () => {
+  const other = song(red.id, 'Other PC', otherPcId);
+  const both = select(red, other);
+  expect([...both.values()]).toEqual([
+    { id: red.id, pcId },
+    { id: red.id, pcId: otherPcId },
+  ]);
+  expect([...toggled(both, red).values()]).toEqual([
+    { id: red.id, pcId: otherPcId },
+  ]);
+});
+
 test('a song that a playlist has twice is chosen once', () => {
   const find = finder(
     [red, blue],
     [
       {
         id: 1 as PlaylistId,
+        pcId,
         name: 'Twice',
         trackIds: [red.id, blue.id, red.id],
       },
