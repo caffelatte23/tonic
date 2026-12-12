@@ -99,15 +99,29 @@ test.each([429, 503])(
       .fn<typeof globalThis.fetch>()
       .mockResolvedValueOnce(results(3))
       .mockResolvedValueOnce(Response.json(bootleg))
+      .mockResolvedValueOnce(new Response('Busy', { status }))
       .mockResolvedValueOnce(new Response('Busy', { status }));
     vi.stubGlobal('fetch', fetch);
 
     await expect(search()).rejects.toThrow(
       'MusicBrainz が混み合っています。しばらくしてから、もう一度お試しください。',
     );
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch).toHaveBeenCalledTimes(4);
   },
 );
+
+test('retries a busy request once before giving up', async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(results(1))
+    .mockResolvedValueOnce(new Response('Busy', { status: 503 }))
+    .mockResolvedValueOnce(Response.json(bootleg));
+  vi.stubGlobal('fetch', fetch);
+
+  const found = await search();
+  expect(found.candidates).toHaveLength(1);
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
 
 test('keeps the connection message for network and timeout errors', async () => {
   const fetch = vi

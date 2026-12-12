@@ -30,7 +30,7 @@ let requestQueue = Promise.resolve();
 function request(url: URL, version: string) {
   const start = requestQueue.then(async () => {
     await sleep(
-      Math.max(0, Math.ceil(1010 - (performance.now() - lastRequest))),
+      Math.max(0, Math.ceil(1200 - (performance.now() - lastRequest))),
     );
     lastRequest = performance.now();
   });
@@ -71,11 +71,19 @@ async function readBytes(
   }
 }
 
+const busy = (status: number) => status === 429 || status === 503;
+
 async function json(url: URL, version: string): Promise<unknown> {
-  const result = await request(url, version);
+  let result = await request(url, version);
+  if (busy(result.status)) {
+    // MusicBrainz's limiter answers 503 to a request that lands just under 1 s after the last one
+    await result.body?.cancel().catch(() => {});
+    await sleep(3000);
+    result = await request(url, version);
+  }
   if (!result.ok) {
     await result.body?.cancel().catch(() => {});
-    if (result.status === 429 || result.status === 503)
+    if (busy(result.status))
       throw new MusicBrainzBusyError(
         'MusicBrainz が混み合っています。しばらくしてから、もう一度お試しください。',
       );
