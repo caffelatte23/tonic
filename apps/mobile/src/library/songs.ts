@@ -8,6 +8,7 @@ import {
   isNull,
   max,
   ne,
+  or,
   sql,
   type Column,
 } from 'drizzle-orm';
@@ -117,24 +118,72 @@ export async function allSongs(): Promise<StoredSong[]> {
 /** Adds the song, or replaces the version of it the phone had. Its file must be in place already. */
 export async function saveSong(track: SyncTrack, pcId: PcId) {
   const row = { ...track, pcId };
-  await (
-    await library()
-  )
-    .insert(songs)
-    .values(row)
-    .onConflictDoUpdate({ target: [songs.pcId, songs.id], set: row });
+  (await library()).transaction((tx) => {
+    adoptLegacySong(tx, track.id, pcId);
+    tx.insert(songs)
+      .values(row)
+      .onConflictDoUpdate({ target: [songs.pcId, songs.id], set: row })
+      .run();
+  });
 }
 
 /** Updates rows whose audio is already in place, together. */
 export async function saveMetadata(changed: readonly SyncTrack[], pcId: PcId) {
   if (!changed.length) return;
   (await library()).transaction((tx) => {
-    for (const track of changed)
+    for (const track of changed) {
+      adoptLegacySong(tx, track.id, pcId);
       tx.update(songs)
         .set(track)
         .where(and(eq(songs.id, track.id), eq(songs.pcId, pcId)))
         .run();
+    }
   });
+}
+
+function adoptLegacySong(
+  tx: Pick<LibraryDb, 'update' | 'insert' | 'delete' | 'select' | 'run'>,
+  id: SongId['id'],
+  pcId: PcId,
+) {
+  const adopted = tx
+    .update(songs)
+    .set({ pcId })
+    .where(
+      and(
+        eq(songs.id, id),
+        isNull(songs.pcId),
+        sql`not exists (select 1 from songs where id = ${id} and pcId = ${pcId})`,
+      ),
+    )
+    .returning({ id: songs.id })
+    .get();
+  if (!adopted) return;
+
+  tx.update(plays)
+    .set({ pcId })
+    .where(and(eq(plays.trackId, id), isNull(plays.pcId)))
+    .run();
+  const legacyPlay = and(eq(lastPlayed.trackId, id), isNull(lastPlayed.pcId));
+  const latest = tx.select().from(lastPlayed).where(legacyPlay).get();
+  if (latest) {
+    tx.insert(lastPlayed)
+      .values({ ...latest, pcId })
+      .onConflictDoUpdate({
+        target: [lastPlayed.pcId, lastPlayed.trackId],
+        set: { at: sql`max(${lastPlayed.at}, excluded.at)` },
+      })
+      .run();
+    tx.delete(lastPlayed).where(legacyPlay).run();
+  }
+
+  // Old PCs may sync songs without sending a playlist snapshot.
+  tx.run(sql`update or ignore playlists set pcId = ${pcId}
+    where pcId is null and ${id} in (select value from json_each(playlists.trackIds))
+    and not exists (
+      select 1 from json_each(playlists.trackIds) join songs on songs.id = value
+      where songs.pcId <> ${pcId}
+    )`);
 }
 
 export async function removeSongs(ids: readonly SongId[]) {
@@ -245,15 +294,26 @@ export async function allPlaylists(): Promise<StoredPlaylist[]> {
 /** Replaces the playlists from this PC. */
 export async function savePlaylists(all: readonly SyncPlaylist[], pcId: PcId) {
   (await library()).transaction((tx) => {
+    const replaced = or(
+      eq(playlists.pcId, pcId),
+      and(
+        isNull(playlists.pcId),
+        inList(
+          playlists.id,
+          all.map(({ id }) => id),
+        ),
+      ),
+    );
     const previous = new Map(
       tx
         .select({ id: playlists.id, smart: playlists.smart })
         .from(playlists)
-        .where(eq(playlists.pcId, pcId))
+        .where(replaced)
+        .orderBy(asc(playlists.pcId))
         .all()
         .map(({ id, smart }) => [id, smart]),
     );
-    tx.delete(playlists).where(eq(playlists.pcId, pcId)).run();
+    tx.delete(playlists).where(replaced).run();
     for (const playlist of all)
       tx.insert(playlists)
         .values({

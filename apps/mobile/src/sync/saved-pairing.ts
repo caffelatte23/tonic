@@ -7,8 +7,8 @@ export const pairingKey = 'pairing';
 type SavedPairing = Pairing | Pick<Pairing, 'legacyPcId'>;
 
 export async function readSavedPairing(): Promise<SavedPairing | null> {
-  const text = await SecureStore.getItemAsync(pairingKey);
   try {
+    const text = await SecureStore.getItemAsync(pairingKey);
     const saved = text ? (JSON.parse(text) as SavedPairing) : null;
     return saved && typeof saved === 'object' ? saved : null;
   } catch {

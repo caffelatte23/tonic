@@ -75,7 +75,10 @@ import type {
   TrackList,
 } from '@tonic/core/sync';
 
-const secure = vi.hoisted(() => ({ value: '' }));
+const secure = vi.hoisted(() => ({
+  value: '',
+  read: (): string | null => secure.value,
+}));
 const faults = vi.hoisted(() => ({
   beforeFileDelete: undefined as (() => void) | undefined,
   afterFileDelete: undefined as ((path: string) => void) | undefined,
@@ -95,7 +98,7 @@ vi.mock('expo-sqlite/kv-store', () => {
   };
 });
 vi.mock('expo-secure-store', () => ({
-  getItemAsync: async () => secure.value,
+  getItemAsync: async () => secure.read(),
   setItemAsync: async (_: string, value: string) => {
     secure.value = value;
   },
@@ -915,13 +918,14 @@ describe('plays', () => {
     }
   });
 
-  test('a song without a known owner keeps a separate last play', async () => {
+  test('an unassigned song keeps a separate last play when this PC already owns that id', async () => {
     const track = song(7, 'a', 1);
     await saveSong(track, pcId);
+    await saveSong(track, otherPcId);
     const db = testDatabase('library.db');
     db.prepare('update songs set pcId = null where id = ? and pcId = ?').run(
       track.id,
-      pcId,
+      otherPcId,
     );
     try {
       await savePlay(play(10, null));
@@ -1230,7 +1234,7 @@ test('upgrading a main database keeps its rows and backfills last plays once', a
   await migrate(db, migrations);
   expect(libraryRows()).toEqual({
     ...before,
-    playlists: before.playlists.map((row) => ({ ...row, pcId: null })),
+    playlists: before.playlists.map((row) => ({ ...row, pcId: 'pc' })),
   });
   const latest = raw.prepare('select * from last_played order by trackId');
   expect(latest.all()).toEqual([
@@ -1368,6 +1372,42 @@ test.each([0, 1, 2, 3, 4, 5, 6])(
       expect(tables.map(rows)).toEqual(migrated);
     } finally {
       secure.value = previous;
+    }
+  },
+);
+
+test.each(['unpaired', 'missing', 'unreadable'])(
+  'a legacy playlist stays playable when the pairing is %s',
+  async (pairing) => {
+    const name = `unknown-pairing-${pairing}.db`;
+    const raw = testDatabase(name);
+    const db = drizzle(openDatabaseSync(name));
+    await migrate(db, {
+      ...migrations,
+      journal: { entries: migrations.journal.entries.slice(0, 7) },
+    });
+    raw
+      .prepare(`insert into songs (id, hash, size, format, title, durationMs, pcId)
+        values (1, 'first', 123, 'flac', 'Legacy song', 1000, ?)`)
+      .run(pcId);
+    raw.exec(
+      "insert into playlists (id, name, trackIds) values (1, 'Saved', '[1]')",
+    );
+
+    const read = vi.spyOn(secure, 'read').mockImplementation(() => {
+      if (pairing === 'unreadable') throw new Error('keystore unavailable');
+      return pairing === 'unpaired' ? '{"legacyPcId":null}' : null;
+    });
+    try {
+      await migrateLibrary(db);
+      expect(raw.prepare('select id, pcId from songs').all()).toEqual([
+        { id: 1, pcId },
+      ]);
+      expect(raw.prepare('select name, pcId from playlists').all()).toEqual([
+        { name: 'Saved', pcId },
+      ]);
+    } finally {
+      read.mockRestore();
     }
   },
 );
@@ -1673,6 +1713,75 @@ describe('deleting songs', () => {
     expect(hasFile(unwanted)).toBe(true);
   });
 
+  test('sync replaces an unassigned playlist with the same id and keeps other unassigned playlists', async () => {
+    const playlist = {
+      id: 1 as PlaylistId,
+      name: 'Saved',
+      trackIds: [kept.id],
+    };
+    await savePlaylists([playlist, { ...playlist, id: 2 as PlaylistId }], pcId);
+    testDatabase('library.db').exec('update playlists set pcId = null');
+
+    expect(
+      await syncWith({ tracks: both, playlists: [playlist] }),
+    ).toMatchObject({
+      status: 'done',
+      failed: 0,
+    });
+    expect(await allPlaylists()).toMatchObject([
+      { ...playlist, pcId },
+      { id: 2, pcId: null },
+    ]);
+  });
+
+  test.each(['same', 'new'])(
+    'sync adopts an unassigned song receiving the %s audio and keeps playback history',
+    async (version) => {
+      forgetPc(kept.id);
+      const playlist = {
+        id: 1 as PlaylistId,
+        name: 'Saved',
+        trackIds: [kept.id],
+      };
+      await savePlaylists([playlist], pcId);
+      testDatabase('library.db').exec('update playlists set pcId = null');
+      const play = {
+        id: 'legacy-play',
+        trackId: kept.id,
+        kind: 'play',
+        at: 100,
+        pcId: null,
+      } satisfies StoredPlay;
+      await savePlay(play);
+      const received =
+        version === 'same' ? kept : { ...kept, hash: unwanted.hash };
+      if (received !== kept) writeFileSync(pathOf(received), 'x');
+      const tracks = [unwanted, received];
+      const pairing = { ...pc, legacyPcId: null };
+      const plan = await previewSync(pairing, {
+        allSongs,
+        hasFile,
+        syncSnapshot: async () => ({ tracks }),
+      });
+      expect(
+        await syncWith({ tracks }, { findPc: async () => pairing }),
+      ).toMatchObject({
+        status: 'done',
+        failed: 0,
+      });
+      expect(await allSongs()).toEqual(tracks.map(stored));
+      expect(await songTotals()).toEqual({ count: 2, bytes: 2 });
+      expect(hasFile(received)).toBe(true);
+      expect(await recentAlbumKeys(1)).toHaveLength(1);
+      expect(await allPlays()).toEqual([{ ...play, pcId }]);
+      expect(await allPlaylists()).toMatchObject([{ ...playlist, pcId }]);
+      expect(plan).toMatchObject({
+        add: [],
+        transfer: version === 'same' ? [] : [received],
+      });
+    },
+  );
+
   test.each([
     { owner: 'this PC', legacyPcId: undefined, brought: [] },
     { owner: 'this PC again', legacyPcId: pcId, brought: [] },
@@ -1764,7 +1873,7 @@ describe('deleting songs', () => {
       await migrate(db, migrations);
       expect(rows()).toEqual([
         before[0],
-        before[1]?.map((row) => ({ ...row, pcId: null })),
+        before[1]?.map((row) => ({ ...row, pcId: 'pc' })),
         before[2],
         [{ trackId: 1, pcId: 'pc', at: 20 }],
       ]);

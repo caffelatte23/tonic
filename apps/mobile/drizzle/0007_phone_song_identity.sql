@@ -25,7 +25,12 @@ CREATE TABLE `__new_playlists` (
 );
 --> statement-breakpoint
 INSERT INTO `__new_playlists`("id", "pcId", "name", "trackIds", "smart")
-SELECT "id", (SELECT playlistPcId FROM temp.legacy_library_owners), "name", "trackIds", "smart"
+SELECT "id", coalesce(
+  (SELECT playlistPcId FROM temp.legacy_library_owners),
+  (SELECT min(songs.pcId)
+   FROM json_each(playlists.trackIds) JOIN songs ON songs.id = value
+   HAVING count(DISTINCT songs.pcId) = 1)
+), "name", "trackIds", "smart"
 FROM `playlists`;--> statement-breakpoint
 DROP TABLE `playlists`;--> statement-breakpoint
 ALTER TABLE `__new_playlists` RENAME TO `playlists`;--> statement-breakpoint
