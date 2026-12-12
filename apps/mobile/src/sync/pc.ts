@@ -21,11 +21,10 @@ import { PermissionsAndroid, Platform } from 'react-native';
 
 import { saveCover } from '@/library/files';
 import { songTotals } from '@/library/songs';
+import { pairingKey, readSavedPairing } from '@/sync/saved-pairing';
 
-const pairingKey = 'pairing';
 const maxLanAddresses = 8;
 
-type SavedPairing = Pairing | Pick<Pairing, 'legacyPcId'>;
 let pairingWrite = Promise.resolve();
 const rejectedAddresses = new WeakMap<Pairing, Set<string>>();
 
@@ -36,16 +35,6 @@ function writePairing<T>(update: () => Promise<T>): Promise<T> {
     () => {},
   );
   return write;
-}
-
-async function readSavedPairing(): Promise<SavedPairing | null> {
-  const text = await SecureStore.getItemAsync(pairingKey);
-  try {
-    const saved = text ? (JSON.parse(text) as SavedPairing) : null;
-    return saved && typeof saved === 'object' ? saved : null;
-  } catch {
-    return null;
-  }
 }
 
 /** The PC this phone paired with, kept with its token in the Android keystore. */

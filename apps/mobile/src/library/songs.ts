@@ -1,13 +1,14 @@
+import { isPcId } from '@tonic/core/sync';
 import { albumKey } from '@tonic/core/tags';
 import {
+  and,
   asc,
-  count,
   desc,
   eq,
+  isNull,
   max,
   ne,
   sql,
-  sum,
   type Column,
 } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/expo-sqlite';
@@ -15,7 +16,12 @@ import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
 import { openDatabaseSync } from 'expo-sqlite';
 import Storage from 'expo-sqlite/kv-store';
 
-import { deleteFile, keepCovers, keepOnly } from '@/library/files';
+import {
+  deleteFile,
+  keepCovers,
+  keepOnly,
+  songFileName,
+} from '@/library/files';
 import {
   deletedSongs,
   lastPlayed,
@@ -23,24 +29,37 @@ import {
   plays,
   songs,
 } from '@/library/schema';
+import { readSavedPairing } from '@/sync/saved-pairing';
 
 import migrations from '../../drizzle/migrations';
 
+import type { SongId } from '@/library/song-id';
 import type {
   PcId,
   PlayReport,
   SyncPlaylist,
   SyncTrack,
-  TrackId,
 } from '@tonic/core/sync';
 
-export type StoredSong = SyncTrack & { pcId: PcId | null };
+export type StoredSong = SyncTrack & SongId;
 export type StoredPlay = PlayReport['events'][number] & { pcId: PcId | null };
 export type DeletedSong = typeof deletedSongs.$inferSelect;
+export type StoredPlaylist = typeof playlists.$inferSelect;
 
 // one parameter, because SQLite limits how many a statement can have
 const inList = (column: Column, ids: readonly (number | string)[]) =>
   sql`${column} in (select value from json_each(${JSON.stringify(ids)}))`;
+
+function matchingSongs(id: Column, pcId: Column, songs: readonly SongId[]) {
+  const known = songs.flatMap((song) =>
+    song.pcId === null ? [] : [[song.pcId, song.id]],
+  );
+  const legacy = songs.flatMap((song) => (song.pcId === null ? [song.id] : []));
+  return sql`((${pcId}, ${id}) in (
+    select json_extract(value, '$[0]'), json_extract(value, '$[1]')
+    from json_each(${JSON.stringify(known)})
+  ) or (${pcId} is null and ${inList(id, legacy)}))`;
+}
 
 const downloadDeletionKey = 'deleteDownloadsPending';
 
@@ -49,12 +68,37 @@ export const hasPendingDownloadDeletion = () =>
 
 async function openDb() {
   const db = drizzle(openDatabaseSync('library.db'));
-  await migrate(db, migrations);
+  await migrateLibrary(db);
   finishDownloadDeletion(db, { onLaunch: true });
   return db;
 }
 
 type LibraryDb = Awaited<ReturnType<typeof openDb>>;
+
+export async function migrateLibrary(db: ReturnType<typeof drizzle>) {
+  const hasOldSongKey = db.get(sql`
+    select 1 from pragma_table_info('songs') where name = 'id' and pk = 1
+  `);
+  if (!hasOldSongKey) return migrate(db, migrations);
+
+  const saved = await readSavedPairing();
+  const pairedPcId = saved && 'pcId' in saved ? saved.pcId : null;
+  const legacyPcId =
+    saved?.legacyPcId === undefined ? pairedPcId : saved.legacyPcId;
+  const playlistPcId = pairedPcId ?? legacyPcId;
+  // SecureStore supplies the owners, but migration 0007 applies them within its SQL transaction.
+  db.run(
+    sql`create temp table if not exists legacy_library_owners (songPcId text, playlistPcId text)`,
+  );
+  try {
+    db.run(sql`insert into temp.legacy_library_owners values (${isPcId(legacyPcId) ? legacyPcId : null},
+      ${isPcId(playlistPcId) ? playlistPcId : null})`);
+    await migrate(db, migrations);
+  } finally {
+    db.run(sql`drop table if exists temp.legacy_library_owners`);
+  }
+}
+
 let opened: ReturnType<typeof openDb> | undefined;
 /** The phone's library, opened and migrated on first use. Only this module writes to it. */
 const library = () =>
@@ -64,63 +108,60 @@ const library = () =>
   }));
 
 export async function allSongs(): Promise<StoredSong[]> {
-  return (await library()).select().from(songs);
+  return (await library())
+    .select()
+    .from(songs)
+    .orderBy(asc(songs.id), asc(songs.pcId));
 }
 
 /** Adds the song, or replaces the version of it the phone had. Its file must be in place already. */
-export async function saveSong(
-  track: SyncTrack,
-  pcId: PcId,
-  legacyPcId: PcId | null = pcId,
-) {
+export async function saveSong(track: SyncTrack, pcId: PcId) {
   const row = { ...track, pcId };
-  (await library()).transaction((tx) => {
-    const previous = tx
-      .select({ pcId: songs.pcId })
-      .from(songs)
-      .where(eq(songs.id, track.id))
-      .get();
-    if (previous && (previous.pcId ?? legacyPcId) !== pcId)
-      tx.delete(lastPlayed).where(eq(lastPlayed.trackId, track.id)).run();
-    tx.insert(songs)
-      .values(row)
-      .onConflictDoUpdate({ target: songs.id, set: row })
-      .run();
-  });
+  await (
+    await library()
+  )
+    .insert(songs)
+    .values(row)
+    .onConflictDoUpdate({ target: [songs.pcId, songs.id], set: row });
 }
 
 /** Updates rows whose audio is already in place, together. */
-export async function saveMetadata(changed: readonly SyncTrack[]) {
+export async function saveMetadata(changed: readonly SyncTrack[], pcId: PcId) {
   if (!changed.length) return;
   (await library()).transaction((tx) => {
     for (const track of changed)
-      tx.update(songs).set(track).where(eq(songs.id, track.id)).run();
+      tx.update(songs)
+        .set(track)
+        .where(and(eq(songs.id, track.id), eq(songs.pcId, pcId)))
+        .run();
   });
 }
 
-export async function removeSongs(ids: readonly TrackId[]) {
-  removeSongRows(await library(), ids);
+export async function removeSongs(ids: readonly SongId[]) {
+  (await library()).transaction((tx) => removeSongRows(tx, ids));
 }
 
 function removeSongRows(
-  db: Pick<LibraryDb, 'transaction'>,
-  ids: readonly TrackId[] | 'all',
+  tx: Pick<LibraryDb, 'delete'>,
+  ids: readonly SongId[] | 'all',
 ) {
-  db.transaction((tx) => {
-    tx.delete(lastPlayed)
-      .where(ids === 'all' ? undefined : inList(lastPlayed.trackId, ids))
-      .run();
-    tx.delete(songs)
-      .where(ids === 'all' ? undefined : inList(songs.id, ids))
-      .run();
-    if (ids === 'all') tx.delete(playlists).run();
-  });
+  tx.delete(lastPlayed)
+    .where(
+      ids === 'all'
+        ? undefined
+        : matchingSongs(lastPlayed.trackId, lastPlayed.pcId, ids),
+    )
+    .run();
+  tx.delete(songs)
+    .where(ids === 'all' ? undefined : matchingSongs(songs.id, songs.pcId, ids))
+    .run();
+  if (ids === 'all') tx.delete(playlists).run();
 }
 
 function finishDownloadDeletion(db: LibraryDb, { onLaunch = false } = {}) {
   if (!hasPendingDownloadDeletion()) return;
   // Commit the rows first so the file sweep can never leave a dangling song row.
-  removeSongRows(db, 'all');
+  db.transaction((tx) => removeSongRows(tx, 'all'));
   try {
     keepOnly([]);
     keepCovers(new Set());
@@ -140,19 +181,39 @@ export async function deleteDownloads(stopPlayback: () => void) {
 
 /** Deletes the songs, and later syncs leave them out. `stopPlaying` is called before their files go. */
 export async function deleteSongs(
-  ids: readonly TrackId[],
+  ids: readonly SongId[],
   stopPlaying: () => void,
 ) {
   // Commit the rows first so a crash can only leave files for the next sync to sweep.
   const deleted = (await library()).transaction((tx) => {
-    const rows = tx.select().from(songs).where(inList(songs.id, ids)).all();
+    const rows = tx
+      .select()
+      .from(songs)
+      .where(matchingSongs(songs.id, songs.pcId, ids))
+      .all();
     for (const { id: trackId, pcId } of rows)
       tx.insert(deletedSongs)
         .values({ trackId, pcId })
         .onConflictDoNothing()
         .run();
     removeSongRows(tx, ids);
-    return rows;
+    const kept = tx
+      .select({
+        id: songs.id,
+        hash: songs.hash,
+        format: songs.format,
+        size: songs.size,
+      })
+      .from(songs)
+      .where(
+        inList(
+          songs.id,
+          rows.map(({ id }) => id),
+        ),
+      )
+      .all();
+    const used = new Set(kept.map(songFileName));
+    return rows.filter((row) => !used.has(songFileName(row)));
   });
   stopPlaying();
   for (const song of deleted) {
@@ -174,25 +235,30 @@ export async function restoreDeletedSongs() {
 }
 
 /** In the order they were made on the PC, which is the order of their ids. */
-export async function allPlaylists(): Promise<SyncPlaylist[]> {
-  return (await library()).select().from(playlists).orderBy(asc(playlists.id));
+export async function allPlaylists(): Promise<StoredPlaylist[]> {
+  return (await library())
+    .select()
+    .from(playlists)
+    .orderBy(asc(playlists.id), asc(playlists.pcId));
 }
 
-/** Makes these the phone's playlists; every other one goes. */
-export async function savePlaylists(all: readonly SyncPlaylist[]) {
+/** Replaces the playlists from this PC. */
+export async function savePlaylists(all: readonly SyncPlaylist[], pcId: PcId) {
   (await library()).transaction((tx) => {
     const previous = new Map(
       tx
         .select({ id: playlists.id, smart: playlists.smart })
         .from(playlists)
+        .where(eq(playlists.pcId, pcId))
         .all()
         .map(({ id, smart }) => [id, smart]),
     );
-    tx.delete(playlists).run();
+    tx.delete(playlists).where(eq(playlists.pcId, pcId)).run();
     for (const playlist of all)
       tx.insert(playlists)
         .values({
           ...playlist,
+          pcId,
           smart:
             playlist.smart === undefined
               ? previous.get(playlist.id)
@@ -210,16 +276,20 @@ export async function savePlay(play: StoredPlay) {
 
     const { trackId, at, pcId } = play;
     const song = tx
-      .select({ pcId: songs.pcId })
+      .select({ id: songs.id })
       .from(songs)
-      .where(eq(songs.id, trackId))
+      .where(and(eq(songs.id, trackId), sql`${songs.pcId} is ${pcId}`))
       .get();
-    if (!song || song.pcId !== pcId) return;
+    if (!song) return;
 
     tx.insert(lastPlayed)
-      .values({ trackId, at })
+      .values({ trackId, at, pcId })
       .onConflictDoUpdate({
-        target: lastPlayed.trackId,
+        target:
+          pcId === null
+            ? lastPlayed.trackId
+            : [lastPlayed.pcId, lastPlayed.trackId],
+        ...(pcId === null && { targetWhere: isNull(lastPlayed.pcId) }),
         set: { at: sql`max(${lastPlayed.at}, excluded.at)` },
       })
       .run();
@@ -242,7 +312,13 @@ export async function recentAlbumKeys(limit: number): Promise<string[]> {
   const rows = (await library())
     .select({ album: songs.album, albumArtist })
     .from(lastPlayed)
-    .innerJoin(songs, eq(songs.id, lastPlayed.trackId))
+    .innerJoin(
+      songs,
+      and(
+        eq(songs.id, lastPlayed.trackId),
+        sql`${songs.pcId} is ${lastPlayed.pcId}`,
+      ),
+    )
     .where(ne(songs.album, ''))
     .groupBy(songs.album, albumArtist)
     .orderBy(desc(latest), asc(songs.album), asc(albumArtist))
@@ -265,10 +341,12 @@ export async function removePlays(ids: readonly string[]) {
 
 /** How many songs are on the phone, and the bytes their files take. */
 export async function songTotals() {
-  const [row] = await (
-    await library()
-  )
-    .select({ count: count(), bytes: sum(songs.size).mapWith(Number) })
-    .from(songs);
+  const row = (await library()).get<{ count: number; bytes: number }>(sql`
+    select coalesce(sum(copies), 0) as count, coalesce(sum(size), 0) as bytes
+    from (
+      select count(*) as copies, max(size) as size from ${songs}
+      group by ${songs.id}, ${songs.hash}, ${songs.format}
+    )
+  `);
   return { count: row?.count ?? 0, bytes: row?.bytes ?? 0 };
 }

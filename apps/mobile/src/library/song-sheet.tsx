@@ -20,7 +20,7 @@ export function SongSheet({
   onConfirm: () => void;
   onClose: () => void;
 }) {
-  if (confirm) return <DeleteSheet ids={[track.id]} onClose={onClose} />;
+  if (confirm) return <DeleteSheet ids={[track]} onClose={onClose} />;
   return (
     <Sheet title={track.title} onClose={onClose}>
       <Button

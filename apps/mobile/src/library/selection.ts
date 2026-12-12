@@ -1,16 +1,14 @@
+import { songKey, type SongId } from '@/library/song-id';
+
 import type { Line } from '@/library/browse';
-import type { StoredSong } from '@/library/songs';
-import type { TrackId } from '@tonic/core/sync';
 
-/** The songs selected in a list, by id. Each with its PC, as a sync with another PC can give the id to another song. */
-export type Selection = ReadonlyMap<TrackId, StoredSong['pcId']>;
+/** The songs selected in a list, by phone song identity. */
+export type Selection = ReadonlyMap<string, SongId>;
 
-export function toggled(
-  selection: Selection,
-  { id, pcId }: StoredSong,
-): Selection {
+export function toggled(selection: Selection, { id, pcId }: SongId): Selection {
   const next = new Map(selection);
-  if (!next.delete(id)) next.set(id, pcId);
+  const key = songKey({ id, pcId });
+  if (!next.delete(key)) next.set(key, { id, pcId });
   return next;
 }
 
@@ -22,8 +20,9 @@ export function stillListed(
   return new Map(
     lines.flatMap((line) => {
       if (line.type !== 'song') return [];
-      const { id, pcId } = line.track;
-      return selection.get(id) === pcId ? [[id, pcId] as const] : [];
+      const key = songKey(line.track);
+      const id = selection.get(key);
+      return id ? [[key, id] as const] : [];
     }),
   );
 }

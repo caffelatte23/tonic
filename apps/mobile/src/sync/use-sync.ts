@@ -51,7 +51,8 @@ import {
   type SyncState,
 } from '@/sync/run';
 
-import type { Pairing, TrackId } from '@tonic/core/sync';
+import type { SongId } from '@/library/song-id';
+import type { Pairing } from '@tonic/core/sync';
 
 export type SyncView =
   | SyncState
@@ -151,7 +152,7 @@ export function useSync(onEnd: () => void) {
     }
   };
   const clearDownloads = () => changeSongs(() => deleteDownloads(player.stop));
-  const deleteSongs = (ids: readonly TrackId[]) =>
+  const deleteSongs = (ids: readonly SongId[]) =>
     changeSongs(() => deleteStoredSongs(ids, () => player.removeDeleted(ids)));
   const restoreSongs = () => changeSongs(restoreDeletedSongs);
 

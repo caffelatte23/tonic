@@ -1,3 +1,5 @@
+import { songKey, type SongId } from '@/library/song-id';
+
 import type { DeletedSong, StoredPlay, StoredSong } from '@/library/songs';
 import type {
   CoverId,
@@ -45,15 +47,10 @@ export type SyncPorts = {
   keepCovers(ids: ReadonlySet<CoverId>): void;
 
   allSongs(): Promise<StoredSong[]>;
-  saveSong(
-    track: SyncTrack,
-    pcId: PcId,
-    legacyPcId?: PcId | null,
-  ): Promise<void>;
-  saveMetadata(changed: readonly SyncTrack[]): Promise<void>;
-  removeSongs(ids: readonly TrackId[]): Promise<void>;
-  /** Replaces every playlist on the phone. */
-  savePlaylists(all: readonly SyncPlaylist[]): Promise<void>;
+  saveSong(track: SyncTrack, pcId: PcId): Promise<void>;
+  saveMetadata(changed: readonly SyncTrack[], pcId: PcId): Promise<void>;
+  removeSongs(ids: readonly SongId[]): Promise<void>;
+  savePlaylists(all: readonly SyncPlaylist[], pcId: PcId): Promise<void>;
 
   /** Oldest first. */
   allPlays(): Promise<StoredPlay[]>;
@@ -193,7 +190,7 @@ export async function runSync(
     const { transfer: songs, metadata: changed, remove } = plan;
     if (playlists) {
       const started = performance.now();
-      await ports.savePlaylists(playlists);
+      await ports.savePlaylists(playlists, pc.pcId);
       checkCancelled();
       const count = playlists.reduce(
         (sum, { trackIds }) => sum + trackIds.length,
@@ -212,16 +209,18 @@ export async function runSync(
     run = ports.newRun();
     let freeBytes = ports.freeBytes();
     checkCancelled();
-    const ids = new Set(remove.map(({ song }) => song.id));
+    const removed = remove.map(({ song }) => song);
+    const removedKeys = new Set(removed.map(songKey));
+    const stays = (song: SongId) => !removedKeys.has(songKey(song));
     if (needBytes > freeBytes) {
       // Keep reachable files and completed downloads that the retry can reuse.
-      const keep = [...stored.filter(({ id }) => !ids.has(id)), ...wanted];
+      const keep = [...stored.filter(stays), ...wanted];
       if (needBytes <= freeBytes + ports.reclaimableBytes(keep)) {
         checkCancelled();
         committing = true;
         progress();
         // Drop rows first so a crash can only leave unreferenced files.
-        if (ids.size) await ports.removeSongs([...ids]);
+        if (removed.length) await ports.removeSongs(removed);
         ports.keepOnly(keep);
         freeBytes = ports.freeBytes();
       }
@@ -274,12 +273,12 @@ export async function runSync(
     const removedEarly = committing;
     committing = true;
     onProgress({ status: 'finishing', ...counts });
-    if (changed.length) await ports.saveMetadata(changed);
+    if (changed.length) await ports.saveMetadata(changed, snapshotPc.pcId);
     const current =
       songs.length || changed.length ? await ports.allSongs() : stored;
     // Drop rows first so a crash can only leave unreferenced files.
-    if (!removedEarly && ids.size) await ports.removeSongs([...ids]);
-    const kept = current.filter(({ id }) => !ids.has(id));
+    if (!removedEarly && removed.length) await ports.removeSongs(removed);
+    const kept = current.filter(stays);
     ports.keepOnly(kept);
     if (counts.failed === 0 && coversComplete)
       ports.keepCovers(
@@ -308,16 +307,14 @@ function samePreview(before: SyncPlan, after: SyncPlan) {
   )
     return false;
   const added = new Set(before.add.map(({ id }) => id));
-  const removed = new Map(before.remove.map((entry) => [entry.song.id, entry]));
+  const removed = new Map(
+    before.remove.map((entry) => [songKey(entry.song), entry]),
+  );
   return (
     after.add.every(({ id }) => added.has(id)) &&
     after.remove.every(({ song, reason }) => {
-      const previous = removed.get(song.id);
-      return (
-        previous?.reason === reason &&
-        previous.song.pcId === song.pcId &&
-        sameTrack(previous.song, song)
-      );
+      const previous = removed.get(songKey(song));
+      return previous?.reason === reason && sameTrack(previous.song, song);
     }) &&
     sameTracks(before.transfer, after.transfer) &&
     sameTracks(before.metadata, after.metadata)
@@ -442,7 +439,11 @@ export function planSync(
   { tracks: wanted, removed = [] }: TrackList,
   hasFile: SyncPorts['hasFile'],
 ) {
-  const byId = new Map(stored.map((song) => [song.id, song]));
+  const byId = new Map(
+    stored
+      .filter(({ pcId }) => pcId === pc.pcId)
+      .map((song) => [song.id, song]),
+  );
   const selected = new Set<TrackId>();
   const add: SyncTrack[] = [];
   const transfer: SyncTrack[] = [];
@@ -490,5 +491,5 @@ async function bring(
     if (hash !== track.hash) throw new Error(`hash is ${hash}`);
     await ports.finishPart(track);
   }
-  await ports.saveSong(track, pc.pcId, pc.legacyPcId);
+  await ports.saveSong(track, pc.pcId);
 }

@@ -16,37 +16,56 @@ import type {
 } from '@tonic/core/sync';
 
 /** The songs on this phone, as the PC listed them; `id` is the PC's. Each row's file is at `songFile(row)`. */
-export const songs = sqliteTable('songs', {
-  id: integer().$type<TrackId>().primaryKey(),
-  hash: text().$type<ContentHash>().notNull(),
-  size: integer().notNull(),
-  format: text().$type<SyncTrack['format']>().notNull(),
-  title: text().notNull(),
-  artist: text(),
-  albumArtist: text(),
-  album: text(),
-  trackNo: integer(),
-  discNo: integer(),
-  year: integer(),
-  genre: text(),
-  durationMs: integer().notNull(),
-  cover: text({ mode: 'json' }).$type<NonNullable<SyncTrack['cover']>>(),
-  sampleRate: integer(),
-  bitDepth: integer(),
-  playCount: integer(),
-  albumTrackCount: integer(),
-  /** The PC the song came from; null on songs saved before this was kept. */
-  pcId: text().$type<PcId>(),
-});
+export const songs = sqliteTable(
+  'songs',
+  {
+    id: integer().$type<TrackId>().notNull(),
+    hash: text().$type<ContentHash>().notNull(),
+    size: integer().notNull(),
+    format: text().$type<SyncTrack['format']>().notNull(),
+    title: text().notNull(),
+    artist: text(),
+    albumArtist: text(),
+    album: text(),
+    trackNo: integer(),
+    discNo: integer(),
+    year: integer(),
+    genre: text(),
+    durationMs: integer().notNull(),
+    cover: text({ mode: 'json' }).$type<NonNullable<SyncTrack['cover']>>(),
+    sampleRate: integer(),
+    bitDepth: integer(),
+    playCount: integer(),
+    albumTrackCount: integer(),
+    /** The PC the song came from; null on songs saved before this was kept. */
+    pcId: text().$type<PcId>(),
+  },
+  ({ id, pcId }) => [
+    uniqueIndex('songs_song').on(pcId, id),
+    uniqueIndex('songs_legacy_song')
+      .on(id)
+      .where(sql`${pcId} is null`),
+  ],
+);
 
 /** The PC's chosen playlists as of the last sync; `id` is the PC's. */
-export const playlists = sqliteTable('playlists', {
-  id: integer().$type<PlaylistId>().primaryKey(),
-  name: text().notNull(),
-  /** In order, with songs that are not on the phone (yet). */
-  trackIds: text({ mode: 'json' }).$type<TrackId[]>().notNull(),
-  smart: integer({ mode: 'boolean' }),
-});
+export const playlists = sqliteTable(
+  'playlists',
+  {
+    id: integer().$type<PlaylistId>().notNull(),
+    pcId: text().$type<PcId>(),
+    name: text().notNull(),
+    /** In order, with songs that are not on the phone (yet). */
+    trackIds: text({ mode: 'json' }).$type<TrackId[]>().notNull(),
+    smart: integer({ mode: 'boolean' }),
+  },
+  ({ id, pcId }) => [
+    uniqueIndex('playlists_playlist').on(pcId, id),
+    uniqueIndex('playlists_legacy_playlist')
+      .on(id)
+      .where(sql`${pcId} is null`),
+  ],
+);
 
 /** Every play and skip on this phone that no PC has confirmed yet. */
 export const plays = sqliteTable('plays', {
@@ -59,10 +78,20 @@ export const plays = sqliteTable('plays', {
 });
 
 /** The latest counted play of each song on this phone. */
-export const lastPlayed = sqliteTable('last_played', {
-  trackId: integer().$type<TrackId>().primaryKey(),
-  at: integer().notNull(),
-});
+export const lastPlayed = sqliteTable(
+  'last_played',
+  {
+    trackId: integer().$type<TrackId>().notNull(),
+    pcId: text().$type<PcId>(),
+    at: integer().notNull(),
+  },
+  ({ trackId, pcId }) => [
+    uniqueIndex('last_played_song').on(pcId, trackId),
+    uniqueIndex('last_played_legacy_song')
+      .on(trackId)
+      .where(sql`${pcId} is null`),
+  ],
+);
 
 /** The songs deleted on this phone, which it does not take from their PC again. */
 export const deletedSongs = sqliteTable(
