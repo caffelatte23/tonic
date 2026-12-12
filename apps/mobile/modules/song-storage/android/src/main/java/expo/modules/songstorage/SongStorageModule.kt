@@ -47,7 +47,7 @@ class SongStorageModule : Module() {
       // Make the verified bytes and the new directory entry durable before SQLite can point to them.
       sync(part, OsConstants.O_RDWR)
       if (part != final) Os.rename(part.path, final.path)
-      val directoryFlags = OsConstants.O_RDONLY or OsConstants.O_DIRECTORY
+      val directoryFlags = OsConstants.O_RDONLY // OsConstants has no O_DIRECTORY; Linux opens a directory read-only for fsync
       sync(directory, directoryFlags)
       sync(checkNotNull(directory.parentFile), directoryFlags)
     }
