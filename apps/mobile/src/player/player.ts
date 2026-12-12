@@ -11,10 +11,11 @@ import {
   type Repeat,
 } from '@tonic/core/queue';
 
+import { songKey, type SongId } from '@/library/song-id';
 import { countPlays } from '@/player/plays';
 
 import type { StoredPlay, StoredSong } from '@/library/songs';
-import type { CoverId, SyncTrack, TrackId } from '@tonic/core/sync';
+import type { CoverId, SyncTrack } from '@tonic/core/sync';
 
 /** What the lock screen and the notification say about a song. */
 export type SongInfo = {
@@ -130,8 +131,11 @@ type Opened = {
   controlsAt: number | null;
 };
 
-const sameFile = (a: SyncTrack, b: SyncTrack) =>
-  a.id === b.id && a.hash === b.hash;
+const sameFile = (a: StoredSong, b: StoredSong) =>
+  a.id === b.id &&
+  a.pcId === b.pcId &&
+  a.hash === b.hash &&
+  a.format === b.format;
 
 /** The places of the songs to come. Under repeat one too, because next still moves on. */
 function placesAfter({ order: { list, index }, repeat }: Active): number[] {
@@ -522,11 +526,11 @@ export function createPlayer(
      * Takes songs that are being deleted out of the queue, and ends undo, which would bring them back. If the current
      * one is among them, the next one left takes over; after the last one, the first, as at the end of the queue.
      */
-    removeDeleted(ids: readonly TrackId[]) {
+    removeDeleted(ids: readonly SongId[]) {
       if (opened) follow(opened);
       if (state.status === 'idle') return;
-      const gone = new Set(ids);
-      const stays = ({ id }: StoredSong) => !gone.has(id);
+      const gone = new Set(ids.map(songKey));
+      const stays = (track: StoredSong) => !gone.has(songKey(track));
       const { list, index, unshuffled } = state.order;
       const left = list.filter(stays);
       if (left.length === 0) return close(plays.leave);
@@ -553,9 +557,9 @@ export function createPlayer(
 
     /** After a sync: the queue's songs as they are now. What is playing plays on, and its new file comes if the old one breaks off. */
     refresh(tracks: readonly StoredSong[]) {
-      const current = new Map(tracks.map((track) => [track.id, track]));
+      const current = new Map(tracks.map((track) => [songKey(track), track]));
       const renew = (list: readonly StoredSong[]) =>
-        list.map((track) => current.get(track.id) ?? track);
+        list.map((track) => current.get(songKey(track)) ?? track);
       edit(({ list, index, unshuffled }) => ({
         list: renew(list),
         index,

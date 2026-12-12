@@ -22,7 +22,7 @@ import {
 } from '@/library/browse';
 
 import type { StoredSong } from '@/library/songs';
-import type { ContentHash, PlaylistId, TrackId } from '@tonic/core/sync';
+import type { ContentHash, PcId, PlaylistId, TrackId } from '@tonic/core/sync';
 
 let nextId = 1;
 const song = (tags: Partial<StoredSong>): StoredSong => ({
@@ -54,6 +54,7 @@ const library = [
 ];
 const playlist = (id: number, name: string, ...trackIds: number[]) => ({
   id: id as PlaylistId,
+  pcId: null,
   name,
   trackIds: trackIds as TrackId[],
 });
@@ -71,6 +72,32 @@ const texts = (lines: Line[]) =>
     if (line.type === 'group') return [line.title, line.sub];
     return [line.no, line.title, line.sub, line.time];
   });
+
+test('an album lists both PCs’ same-number songs and each row starts its own track', () => {
+  const home = song({
+    ...best,
+    title: 'Home',
+    trackNo: 1,
+    pcId: 'home-pc' as PcId,
+  });
+  const away = { ...home, title: 'Away', trackNo: 2, pcId: 'away-pc' as PcId };
+  const [album] = finder([home, away], [])('albums', '');
+  const lines = groupLines('albums', album!);
+  expect(lines.map(({ key }) => key)).toHaveLength(2);
+  expect(lines[0]?.key).not.toBe(lines[1]?.key);
+  expect(queueFrom(lines, lines[0]!.key)).toEqual({
+    queue: [home, away],
+    index: 0,
+  });
+  expect(queueFrom(lines, lines[1]!.key)).toEqual({
+    queue: [home, away],
+    index: 1,
+  });
+  const counted = mostPlayed(album!, [
+    { id: 'one', trackId: home.id, pcId: home.pcId, kind: 'play', at: 1 },
+  ]);
+  expect(counted).toMatchObject([{ type: 'song', track: home }]);
+});
 function sectionLines(view: BrowseView, query: string) {
   const lines = searchLines(find, query);
   const start = lines.findIndex(

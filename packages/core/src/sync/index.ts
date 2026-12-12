@@ -206,7 +206,7 @@ export const syncTrack = v.object({
 export type SyncTrack = v.InferOutput<typeof syncTrack>;
 
 export const trackListRequest = v.object({
-  heldTrackIds: v.array(trackId),
+  heldTrackIds: v.pipe(v.array(trackId), v.maxLength(200_000)),
 });
 
 /** A chosen playlist, whole and in its order, a smart one as its rule picks now. Some songs may not be in `tracks` yet. */

@@ -16,29 +16,19 @@ import { button, input } from '../../styled-system/recipes';
 import {
   coverOf,
   invalidCover,
-  maxDiscNo,
   maxTrackNo,
-  maxYear,
   type Cover,
   type TagEdit,
   type TrackRow,
 } from '../preload/bridge.ts';
+import { tagFields as fields } from '../tagLookup.ts';
 import { Checkbox } from '../ui/checkbox.ts';
 import { Input } from '../ui/input.ts';
 import { Cover as TrackCover } from './Cover.tsx';
 import { Icon } from './icons.tsx';
 import { ellipsis, focusRing } from './libraryStyles.ts';
+import { TagLookup } from './TagLookup.tsx';
 
-const fields = [
-  ['title', 'タイトル'],
-  ['artist', 'アーティスト'],
-  ['albumArtist', 'アルバムアーティスト'],
-  ['album', 'アルバム'],
-  ['year', '年', maxYear],
-  ['genre', 'ジャンル'],
-  ['discNo', 'ディスク番号', maxDiscNo],
-  ['trackNo', '曲番号', maxTrackNo],
-] as const;
 type Field = (typeof fields)[number][0];
 const oneSongOnly = new Set<Field>(['title', 'trackNo']);
 
@@ -69,13 +59,43 @@ const label = css({ textStyle: 'label', color: 'textSub' });
 const stack = css({ display: 'flex', flexDirection: 'column', gap: '1' });
 
 export function EditTags({
+  albumTracks,
+  ...props
+}: {
+  albumTracks: TrackRow[];
+  tracks: TrackRow[];
+  from: string;
+  onDone: () => void;
+}) {
+  const [lookup, setLookup] = useState<TrackRow[] | null>(null);
+  const openLookup = useCallback(() => setLookup(albumTracks), [albumTracks]);
+  const closeLookup = useCallback(() => setLookup(null), []);
+  return (
+    <>
+      <ManualTags
+        {...props}
+        visible={!lookup}
+        onLookup={albumTracks.length ? openLookup : undefined}
+      />
+      {lookup && (
+        <TagLookup tracks={lookup} onBack={closeLookup} onDone={props.onDone} />
+      )}
+    </>
+  );
+}
+
+function ManualTags({
   tracks,
   from,
   onDone,
+  onLookup,
+  visible,
 }: {
   tracks: TrackRow[];
   from: string;
   onDone: () => void;
+  onLookup: (() => void) | undefined;
+  visible: boolean;
 }) {
   const many = tracks.length > 1;
   const [initial] = useState(
@@ -97,10 +117,13 @@ export function EditTags({
   const [errors, setErrors] = useState<[id: string, message: string][]>([]);
   const heading = useRef<HTMLHeadingElement>(null);
   const titleId = useId();
-  useLayoutEffect(() => heading.current?.focus({ preventScroll: true }), []);
+  useLayoutEffect(() => {
+    if (visible) heading.current?.focus({ preventScroll: true });
+  }, [visible]);
 
   const cancel = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key === 'Escape' && !event.defaultPrevented && !saving) onDone();
+    if (visible && event.key === 'Escape' && !event.defaultPrevented && !saving)
+      onDone();
   });
   useEffect(() => {
     window.addEventListener('keydown', cancel);
@@ -160,6 +183,7 @@ export function EditTags({
 
   return (
     <form
+      hidden={!visible}
       aria-labelledby={titleId}
       onSubmit={save}
       className={css({
@@ -211,6 +235,16 @@ export function EditTags({
           <p className={label}>
             {tracks.length} 曲 · タイトルは1曲ずつ直せます
           </p>
+        )}
+        {onLookup && (
+          <button
+            type='button'
+            onClick={onLookup}
+            disabled={saving || readingCover}
+            className={cx(button(), css({ alignSelf: 'flex-start', mt: '2' }))}
+          >
+            MusicBrainz でアルバムを検索
+          </button>
         )}
       </header>
       <div

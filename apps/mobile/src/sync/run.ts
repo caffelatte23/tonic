@@ -47,14 +47,9 @@ export type SyncPorts = {
   keepCovers(ids: ReadonlySet<CoverId>): void;
 
   allSongs(): Promise<StoredSong[]>;
-  saveSong(
-    track: SyncTrack,
-    pcId: PcId,
-    legacyPcId?: PcId | null,
-  ): Promise<void>;
-  saveMetadata(changed: readonly SyncTrack[]): Promise<void>;
-  /** Replaces every playlist on the phone. */
-  savePlaylists(all: readonly SyncPlaylist[]): Promise<void>;
+  saveSong(track: SyncTrack, pcId: PcId): Promise<void>;
+  saveMetadata(changed: readonly SyncTrack[], pcId: PcId): Promise<void>;
+  savePlaylists(all: readonly SyncPlaylist[], pcId: PcId): Promise<void>;
 
   /** Oldest first. */
   allPlays(): Promise<StoredPlay[]>;
@@ -189,7 +184,7 @@ export async function runSync(
     const { transfer: songs, metadata: changed } = plan;
     if (playlists) {
       const started = performance.now();
-      await ports.savePlaylists(playlists);
+      await ports.savePlaylists(playlists, pc.pcId);
       checkCancelled();
       const count = playlists.reduce(
         (sum, { trackIds }) => sum + trackIds.length,
@@ -268,7 +263,7 @@ export async function runSync(
     checkCancelled();
     committing = true;
     onProgress({ status: 'finishing', ...counts });
-    if (changed.length) await ports.saveMetadata(changed);
+    if (changed.length) await ports.saveMetadata(changed, snapshotPc.pcId);
     const kept = await ports.allSongs();
     ports.keepOnly(kept);
     if (counts.failed === 0 && coversComplete)
@@ -424,15 +419,21 @@ export function planSync(
   { tracks: wanted, metadataOnly = [] }: TrackList,
   hasFile: SyncPorts['hasFile'],
 ) {
-  const byId = new Map(stored.map((song) => [song.id, song]));
+  const owned = new Map(
+    stored
+      .filter(({ pcId }) => pcId === pc.pcId)
+      .map((song) => [song.id, song]),
+  );
+  const unassigned = new Map(
+    stored.filter(({ pcId }) => pcId === null).map((song) => [song.id, song]),
+  );
   const selected = new Set<TrackId>();
   const add: SyncTrack[] = [];
   const transfer: SyncTrack[] = [];
   const metadata: SyncTrack[] = [];
   for (const track of wanted) {
     selected.add(track.id);
-    const saved = byId.get(track.id);
-    if (saved && !isFrom(pc, saved.pcId)) continue;
+    const saved = owned.get(track.id) ?? unassigned.get(track.id);
     if (!saved) add.push(track);
     // A metadata update is safe only while the row still points to the same, complete file.
     if (
@@ -442,10 +443,11 @@ export function planSync(
       !hasFile(saved)
     )
       transfer.push(track);
-    else if (metadataChanged(saved, track)) metadata.push(track);
+    else if (saved.pcId === null || metadataChanged(saved, track))
+      metadata.push(track);
   }
   for (const track of metadataOnly) {
-    const saved = byId.get(track.id);
+    const saved = owned.get(track.id) ?? unassigned.get(track.id);
     if (!saved || selected.has(track.id) || !isFrom(pc, saved.pcId)) continue;
     // Editing tags changes the PC file's hash. Keep the phone's audio identity and properties.
     const { hash, size, format, durationMs, sampleRate, bitDepth } = saved;
@@ -458,7 +460,8 @@ export function planSync(
       sampleRate,
       bitDepth,
     };
-    if (metadataChanged(saved, update)) metadata.push(update);
+    if (saved.pcId === null || metadataChanged(saved, update))
+      metadata.push(update);
   }
   return { add, transfer, metadata };
 }
@@ -481,5 +484,5 @@ async function bring(
     if (hash !== track.hash) throw new Error(`hash is ${hash}`);
     await ports.finishPart(track);
   }
-  await ports.saveSong(track, pc.pcId, pc.legacyPcId);
+  await ports.saveSong(track, pc.pcId);
 }

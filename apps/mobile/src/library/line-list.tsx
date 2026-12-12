@@ -23,6 +23,7 @@ import { queueFrom, type GroupView, type Line } from '@/library/browse';
 import { DeleteSheet } from '@/library/delete-sheet';
 import { stillListed, toggled, type Selection } from '@/library/selection';
 import { SelectionBar } from '@/library/selection-bar';
+import { songKey } from '@/library/song-id';
 import { SongSheet } from '@/library/song-sheet';
 import { useAlbumSheet } from '@/library/use-album-sheet';
 import { currentSong } from '@/player/player';
@@ -74,7 +75,7 @@ export function LineList({
   const height = useRowHeight();
   const state = usePlayer();
   const playingKey =
-    state.status === 'idle' ? null : String(currentSong(state).id);
+    state.status === 'idle' ? null : songKey(currentSong(state));
   const [chosen, setChosen] = useState<
     | {
         track: StoredSong;
@@ -143,7 +144,7 @@ export function LineList({
         searchResults={searchResults}
         playing={item.type === 'song' && item.key === playingKey}
         selecting={selecting}
-        selected={item.type === 'song' && selection?.has(item.track.id)}
+        selected={item.type === 'song' && selection?.has(songKey(item.track))}
         onPress={onPress}
         onChoose={onChoose}
       />
@@ -178,7 +179,7 @@ export function LineList({
       )}
       {chosen === 'selection' && selection && (
         <DeleteSheet
-          ids={[...selection.keys()]}
+          ids={[...selection.values()]}
           onClose={() => setChosen(null)}
           onDeleted={endSelection}
         />

@@ -9,6 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Cover } from '@/components/cover';
 import { IconButton } from '@/components/icon-button';
 import { groupHref } from '@/library/browse';
+import { songKey } from '@/library/song-id';
 import { FailedSong, PlayButton } from '@/player/parts';
 import { currentSong } from '@/player/player';
 import { SeekBar } from '@/player/seek-bar';
@@ -127,7 +128,7 @@ export default function PlayerScreen() {
         </View>
         {state.failed !== null && <FailedSong title={state.failed} />}
       </View>
-      <SeekBar key={track.id} durationMs={track.durationMs} />
+      <SeekBar key={songKey(track)} durationMs={track.durationMs} />
       <View
         style={{
           flexDirection: 'row',

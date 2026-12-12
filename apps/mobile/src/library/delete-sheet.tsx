@@ -4,7 +4,7 @@ import { Button } from '@/components/button';
 import { Sheet } from '@/components/sheet';
 import { useLibrary } from '@/library/use-library';
 
-import type { TrackId } from '@tonic/core/sync';
+import type { SongId } from '@/library/song-id';
 
 /** Asks whether to delete the songs, and deletes them. */
 export function DeleteSheet({
@@ -13,7 +13,7 @@ export function DeleteSheet({
   onClose,
   onDeleted,
 }: {
-  ids: readonly TrackId[];
+  ids: readonly SongId[];
   /** The album's title, if the songs are all of an album. */
   album?: string;
   onClose: () => void;

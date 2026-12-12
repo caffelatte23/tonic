@@ -20,13 +20,7 @@ export function AlbumSheet({
   if (confirm) {
     const tracks =
       songs.status === 'ready' ? albumSongs(songs.find, album.key) : [];
-    return (
-      <DeleteSheet
-        ids={tracks.map(({ id }) => id)}
-        album={album.title}
-        onClose={onClose}
-      />
-    );
+    return <DeleteSheet ids={tracks} album={album.title} onClose={onClose} />;
   }
   return (
     <Sheet title={album.title} onClose={onClose}>

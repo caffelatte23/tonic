@@ -31,6 +31,7 @@ import {
   type TrackList,
 } from '@tonic/core/sync';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 import QRCode from 'qrcode';
 
@@ -39,6 +40,8 @@ import { openPairing, type Pairing } from './pairing.ts';
 
 import type { Library } from '../library/library.ts';
 import type { AddressInfo } from 'node:net';
+
+const limitSyncBody = bodyLimit({ maxSize: 4 * 1024 * 1024 });
 
 /** What the phone's side needs from the rest of the PC. */
 export type SyncHost = {
@@ -122,6 +125,7 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
 
   app.post(
     '/v1/tracks',
+    limitSyncBody,
     notJson(refuseTracks),
     sValidator('json', trackListRequest, (result, c) =>
       result.success ? undefined : refuseTracks(c),
@@ -230,6 +234,7 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
 
   app.post(
     '/v1/plays',
+    limitSyncBody,
     notJson(refusePlays),
     sValidator('json', playReport, (result, c) =>
       result.success ? undefined : refusePlays(c),

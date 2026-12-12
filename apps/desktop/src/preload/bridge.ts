@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 
+import type { LookupEdit, LookupQuery, LookupResults } from '../tagLookup.ts';
 import type {
   AudioFormat,
   CoverArt,
@@ -78,6 +79,7 @@ export type Cover = { mime: 'image/jpeg' | 'image/png'; data: Uint8Array };
 export const maxTrackNo = 255;
 export const maxDiscNo = 255;
 export const maxYear = 9999;
+export const maxTagTextLength = 1000;
 
 const starts = (data: Uint8Array, magic: number[]) =>
   magic.every((byte, i) => data[i] === byte);
@@ -94,7 +96,14 @@ export function coverOf(data: Uint8Array): Cover {
 
 const invalid = (what: string) => `library:edit-tags: ${what}`;
 const text = (key: string) =>
-  v.pipe(v.string(invalid(`${key} is not text`)), v.trim());
+  v.pipe(
+    v.string(invalid(`${key} is not text`)),
+    v.maxLength(
+      maxTagTextLength,
+      invalid(`${key} must be at most ${maxTagTextLength} characters`),
+    ),
+    v.trim(),
+  );
 const number = (key: string, label: string, max: number) =>
   v.nullable(
     v.pipe(
@@ -237,6 +246,12 @@ export type Bridge = {
   ): () => void;
   /** Writes `edit` into each song's file; resolves with the songs left as they were. The list follows through onLibraryChanged. */
   editTags(ids: TrackId[], edit: TagEdit): Promise<TagEditError[]>;
+  lookupReleases(ids: TrackId[], query: LookupQuery): Promise<LookupResults>;
+  previewReleaseCover(releaseId: string): Promise<Cover | null>;
+  saveLookupTags(
+    releaseId: string,
+    edits: LookupEdit[],
+  ): Promise<TagEditError[]>;
   /** Opens the image picker. Null when cancelled, a message when the image is not a JPEG or PNG. */
   pickCover(): Promise<Cover | string | null>;
   /** A new playlist with `trackIds` in it; `name` is trimmed and must be 1 to `maxPlaylistName` characters. */

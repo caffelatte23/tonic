@@ -106,6 +106,25 @@ function setup(change: Partial<SyncHost['library']> = {}) {
 
 const titles = (tracks: SyncTrack[]) => tracks.map(({ title }) => title);
 
+test.each([
+  ['/v1/tracks', '{"heldTrackIds":[]}'],
+  ['/v1/plays', '{"events":[]}'],
+])(
+  '%s rejects a body over 4 MiB with or without Content-Length',
+  async (path, json) => {
+    const { app, headers } = setup();
+    const body = json.padEnd(4 * 1024 * 1024 + 1);
+    for (const length of [{}, { 'content-length': String(body.length) }]) {
+      const response = await app.request(path, {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json', ...length },
+        body,
+      });
+      expect(response.status).toBe(413);
+    }
+  },
+);
+
 test('none of the song routes answers without a token', async () => {
   const { app, onProgress } = setup();
   expect((await app.request('/v1/tracks', { method: 'POST' })).status).toBe(
@@ -159,6 +178,18 @@ test('serves only known cover IDs, with JPEG size and bytes', async () => {
 });
 
 describe('POST /v1/tracks', () => {
+  test('accepts 200,000 held track IDs and rejects any more', async () => {
+    const { post } = setup();
+    const heldTrackIds = Array.from({ length: 200_000 }, (_, i) => i + 1);
+    expect(
+      (await post('/v1/tracks', JSON.stringify({ heldTrackIds }))).status,
+    ).toBe(200);
+    heldTrackIds.push(200_001);
+    expect(
+      (await post('/v1/tracks', JSON.stringify({ heldTrackIds }))).status,
+    ).toBe(400);
+  });
+
   test.each(['{', '{}', '{"heldTrackIds":[0]}'])(
     'rejects an invalid request (%s)',
     async (body) => {

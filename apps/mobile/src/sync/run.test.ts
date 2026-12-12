@@ -574,13 +574,25 @@ test('a PC that lists nothing deletes nothing', async () => {
   expect(contents(xperia)).toEqual(contents(phone(before)));
 });
 
-test('another PC cannot overwrite a held song with the same ID', async () => {
-  const edited = song(2, 'another song');
-  const xperia = phone(before, 'another-PC' as PcId);
-  await xperia.sync([edited], {
-    metadataOnly: [song(9, 'different metadata')],
+test('preview requests all selected songs from a new PC even when track IDs overlap', async () => {
+  const oldPcId = 'another-PC' as PcId;
+  const stored = [1, 2, 3].map((id) => ({
+    ...song(id, `old ${id}`),
+    pcId: oldPcId,
+  }));
+  const own = { ...song(5, 'held from this PC'), pcId: pairing.pcId };
+  const tracks = [1, 2, 3, 4].map((id) => song(id, `new ${id}`));
+  const syncSnapshot = vi.fn<SyncPorts['syncSnapshot']>(async () => ({
+    tracks,
+    metadataOnly: [{ ...stored[0]!, title: 'foreign metadata' }],
+  }));
+  const plan = await previewSync(pairing, {
+    allSongs: async () => [...stored, own],
+    hasFile: () => true,
+    syncSnapshot,
   });
-  expect(contents(xperia)).toEqual(contents(phone(before)));
+  expect(syncSnapshot).toHaveBeenCalledWith(pairing, [own.id]);
+  expect(plan).toEqual({ add: tracks, transfer: tracks, metadata: [] });
 });
 
 test('a song whose file was lost or cut short comes again', async () => {
