@@ -201,12 +201,12 @@ function matchRelease(locals: LookupTrack[], edition: Release) {
   });
 
   const representation = edition['text-representation'];
-  const japanese = Boolean(
-    (representation?.language === 'jpn' && representation.script !== 'Latn') ||
-    /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(
-      edition.title + remote.map(({ title }) => title).join(' '),
-    ),
-  );
+  const trackTitles = remote.map(({ title }) => title).join(' ');
+  const japanese =
+    /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(trackTitles) ||
+    (representation?.script !== 'Latn' &&
+      (representation?.language === 'jpn' ||
+        (edition.country === 'JP' && /\p{Script=Han}/u.test(trackTitles))));
   const candidate: LookupCandidate = {
     id: edition.id,
     title: edition.title,

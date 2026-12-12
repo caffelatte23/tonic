@@ -104,14 +104,14 @@ describe('MusicBrainz album lookup', () => {
   });
 
   test('prefers Japanese track titles over a similarly matching romanized release', () => {
-    const romanized = structuredClone(bootleg);
+    const romanized = structuredClone(vinyl);
     romanized.id = firstLove.id;
     romanized['text-representation'] = { language: 'jpn', script: 'Latn' };
     for (const track of romanized.media[0]!.tracks)
       track.title = `Track ${track.position}`;
     expect(
-      rankReleases(localsOf(bootleg), [romanized, bootleg]).map(({ id }) => id),
-    ).toEqual([bootleg.id, firstLove.id]);
+      rankReleases(localsOf(vinyl), [romanized, vinyl]).map(({ id }) => id),
+    ).toEqual([vinyl.id, firstLove.id]);
   });
 
   test('uses the original year for a reissue and offers no unregistered genre', () => {
