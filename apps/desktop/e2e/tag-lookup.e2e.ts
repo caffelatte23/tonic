@@ -68,6 +68,7 @@ test('saves only the picked MusicBrainz tags and cover in the album', async () =
   ]);
   const artwork = readFileSync(artworkPath);
   const beforeAudio = paths.map(audioMd5);
+  const beforeFiles = paths.map((path) => readFileSync(path));
   const beforeTags = await Promise.all(paths.map((path) => parseFile(path)));
 
   const edition = structuredClone(bootleg);
@@ -92,6 +93,7 @@ test('saves only the picked MusicBrainz tags and cover in the album', async () =
         const requests: { url: string; agent: string | null; time: number }[] =
           [];
         Object.assign(globalThis, { lookupRequests: requests });
+        let firstOriginal = true;
         globalThis.fetch = async (input, options) => {
           const url = new URL(String(input));
           requests.push({
@@ -104,10 +106,15 @@ test('saves only the picked MusicBrainz tags and cover in the album', async () =
               return Response.json({ releases: [{ id: edition.id }] });
             return Response.json(edition);
           }
-          if (url.hostname === 'coverartarchive.org')
+          if (url.hostname === 'coverartarchive.org') {
+            if (firstOriginal && url.pathname.endsWith('/front')) {
+              firstOriginal = false;
+              return new Response('GIF89a');
+            }
             return new Response(new Uint8Array(artwork), {
               headers: { 'Content-Type': 'image/png' },
             });
+          }
           throw new Error('Unexpected lookup host');
         };
       },
@@ -160,7 +167,16 @@ test('saves only the picked MusicBrainz tags and cover in the album', async () =
     expect(await cover.isChecked()).toBe(false);
     await title.click();
     await cover.click();
-    await page.getByRole('button', { name: '2 曲に選んだ項目を保存' }).click();
+    const save = page.getByRole('button', { name: '2 曲に選んだ項目を保存' });
+    await save.click();
+    await page.getByText(/JPEG か PNG/).waitFor();
+    expect(paths.map((path) => readFileSync(path))).toEqual(beforeFiles);
+    const screenshotDir = process.env.SCREENSHOT_DIR;
+    if (screenshotDir)
+      await page.screenshot({
+        path: join(screenshotDir, 'tag-lookup-cover-error.png'),
+      });
+    await save.click();
     await lookup.waitFor({ state: 'hidden' });
 
     const [first, second] = await Promise.all(
@@ -186,12 +202,13 @@ test('saves only the picked MusicBrainz tags and cover in the album', async () =
       `/ws/2/release/${edition.id}`,
       `/release/${edition.id}/front-250`,
       `/release/${edition.id}/front`,
+      `/release/${edition.id}/front`,
     ]);
     expect(new URL(calls[0]!.url).searchParams.get('query')).toBe(
       'release:"BOOTLEG" AND artist:"米津玄師"',
     );
     expect(calls.map(({ agent }) => agent)).toEqual(
-      Array.from({ length: 4 }, () =>
+      Array.from({ length: 5 }, () =>
         expect.stringMatching(
           /^Tonic\/\S+ \( https:\/\/github\.com\/caffelatte23\/tonic \)$/,
         ),

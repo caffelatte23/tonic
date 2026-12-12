@@ -523,6 +523,7 @@ describe('parseTagEdit', () => {
     ['nothing to change', [id], {}],
     ['an unknown field', [id], { discTotal: 3 }],
     ['a field of the wrong type', [id], { artist: 3 }],
+    ['oversized tag text', [id], { title: 'T'.repeat(1001) }],
     ['a track number below 1', [id], { trackNo: 0 }],
     ['a fractional track number', [id], { trackNo: 1.5 }],
     ['a fractional year', [id], { year: 2024.5 }],
