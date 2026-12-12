@@ -8,7 +8,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 
-import { coverFile } from '@/library/files';
+import { artworkFile } from '@/library/files';
 import { useAppTheme } from '@/theme/app-theme';
 
 import type { SyncTrack } from '@tonic/core/sync';
@@ -37,7 +37,7 @@ export function Cover({
   const [tl, tr = tl, br = tl, bl = tr] = coverDesign.figureRadius[shape]
     .split(' ')
     .map(radiusOf);
-  const art = track.cover ? coverFile(track.cover.id) : null;
+  const art = track.cover ? artworkFile(track.cover.id) : null;
   const borderRadius = round ? theme.radii.pill : theme.radii.control;
   const tile = (
     <View

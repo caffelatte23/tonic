@@ -6,6 +6,7 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
 
+import type { StorageLocation } from '@/library/storage-volume';
 import type {
   ContentHash,
   PcId,
@@ -39,6 +40,7 @@ export const songs = sqliteTable(
     albumTrackCount: integer(),
     /** The PC the song came from; null on songs saved before this was kept. */
     pcId: text().$type<PcId>(),
+    location: text().$type<StorageLocation>().notNull().default('internal'),
   },
   ({ id, pcId }) => [
     uniqueIndex('songs_song').on(pcId, id),
@@ -47,6 +49,12 @@ export const songs = sqliteTable(
       .where(sql`${pcId} is null`),
   ],
 );
+
+export const songStorage = sqliteTable('song_storage', {
+  id: integer().primaryKey(),
+  location: text().$type<StorageLocation>().notNull(),
+  source: text().$type<StorageLocation>(),
+});
 
 /** The PC's chosen playlists as of the last sync; `id` is the PC's. */
 export const playlists = sqliteTable(
