@@ -439,10 +439,13 @@ export function planSync(
   { tracks: wanted, removed = [] }: TrackList,
   hasFile: SyncPorts['hasFile'],
 ) {
-  const byId = new Map(
+  const owned = new Map(
     stored
       .filter(({ pcId }) => pcId === pc.pcId)
       .map((song) => [song.id, song]),
+  );
+  const unassigned = new Map(
+    stored.filter(({ pcId }) => pcId === null).map((song) => [song.id, song]),
   );
   const selected = new Set<TrackId>();
   const add: SyncTrack[] = [];
@@ -450,7 +453,7 @@ export function planSync(
   const metadata: SyncTrack[] = [];
   for (const track of wanted) {
     selected.add(track.id);
-    const saved = byId.get(track.id);
+    const saved = owned.get(track.id) ?? unassigned.get(track.id);
     if (!saved) add.push(track);
     // A metadata update is safe only while the row still points to the same, complete file.
     if (
@@ -460,7 +463,8 @@ export function planSync(
       !hasFile(saved)
     )
       transfer.push(track);
-    else if (metadataChanged(saved, track)) metadata.push(track);
+    else if (saved.pcId === null || metadataChanged(saved, track))
+      metadata.push(track);
   }
   const removals = new Map(removed.map((entry) => [entry.id, entry]));
   const remove: { song: StoredSong; reason: SyncRemovalReason | null }[] = [];
