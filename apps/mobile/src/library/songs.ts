@@ -77,9 +77,10 @@ async function openDb() {
 type LibraryDb = Awaited<ReturnType<typeof openDb>>;
 
 export async function migrateLibrary(db: ReturnType<typeof drizzle>) {
-  const hasOldSongKey = db.get(sql`
+  // all, not get: on Android a half-read statement keeps the migration's DROP TABLE from running
+  const hasOldSongKey = db.all(sql`
     select 1 from pragma_table_info('songs') where name = 'id' and pk = 1
-  `);
+  `).length;
   if (!hasOldSongKey) return migrate(db, migrations);
 
   const saved = await readSavedPairing();

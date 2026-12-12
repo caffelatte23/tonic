@@ -180,8 +180,13 @@ vi.mock('expo-sqlite', () => ({
     const run = (sql: string, params: SQLInputValue[], arrays: boolean) => {
       const statement = db.prepare(sql);
       statement.setReturnArrays(arrays);
-      const rows = statement.all(...params);
-      return { getAllSync: () => rows, getFirstSync: () => rows[0] };
+      // like expo-sqlite: execute steps once, and reading only the first row leaves the statement open
+      const rows = statement.iterate(...params);
+      const first = rows.next();
+      return {
+        getAllSync: () => (first.done ? [] : [first.value, ...rows]),
+        getFirstSync: () => first.value,
+      };
     };
     return {
       prepareSync: (sql: string) => ({
