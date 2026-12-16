@@ -90,6 +90,20 @@ describe('selectedTracks', () => {
     expect(pick([2], [albumB])).toEqual([4, 5]);
   });
 
+  test('a limited smart playlist still picks in playlist order', () => {
+    const playlist = playlists[1]!;
+    const rule = {
+      ...playlist.rule!,
+      rules: [],
+      sort: { by: 'title' as const, desc: true },
+      limit: 1,
+    };
+    const library = { tracks, playlists: [{ ...playlist, rule }] };
+    const selection = { playlists: [playlist.id], albums: [] };
+    expect([...selectedTracks(selection, library, now)]).toEqual(
+      selectedPlaylists(selection, library, now)[0]!.trackIds,
+    );
+  });
   test('a missing playlist or an album no song has adds nothing', () => {
     expect(pick([99], ['gone\u0000album'])).toEqual([]);
     expect(pick([], [])).toEqual([]);
@@ -205,6 +219,18 @@ describe('keepSongsOf', () => {
     const left = { tracks: tracks.filter(({ id }) => id !== 3), playlists: [] };
     expect(selectedTracks(after, left, now)).toEqual(new Set([6]));
   });
+});
+
+test('a grouped album follows an album artist edit for both saved keys', () => {
+  const track = { ...song(1, 'A', 'X'), derivedAlbumArtist: 'Group' };
+  const grouped = albumKey(track)!;
+  expect(grouped).toBe('Group\u0000A');
+  for (const key of [albumA, grouped]) {
+    const selection = { playlists: [], albums: [key] };
+    expect(
+      followAlbums(selection, [track], { albumArtist: 'New' }).albums,
+    ).toContain('New\u0000A');
+  }
 });
 
 describe('followAlbums', () => {

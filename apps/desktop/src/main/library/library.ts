@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 import {
+  groupAlbums,
   parseOrThrow,
   parseSmartQuery,
   planScan,
@@ -726,42 +727,47 @@ export function openLibrary(
           .orderBy(asc(roots.path))
           .all()
           .map((root) => root.path),
-        tracks: db
-          .select({
-            id: tracks.id,
-            title: tracks.title,
-            artist: tracks.artist,
-            albumArtist: tracks.albumArtist,
-            album: tracks.album,
-            trackNo: tracks.trackNo,
-            discNo: tracks.discNo,
-            year: tracks.year,
-            genre: tracks.genre,
-            durationMs: tracks.durationMs,
-            sampleRate: tracks.sampleRate,
-            bitDepth: tracks.bitDepth,
-            coverId: tracks.coverId,
-            coverColor: tracks.coverColor,
-            format: tracks.format,
-            root: roots.path,
-            relPath: tracks.relPath,
-            playCount: sql<number>`coalesce(${plays.count}, 0)`,
-            lastPlayedAt: plays.last,
-            addedAt: tracks.addedAt,
-            size: tracks.size,
-          })
-          .from(tracks)
-          .innerJoin(roots, eq(roots.id, tracks.rootId))
-          .leftJoin(plays, eq(plays.trackId, tracks.id))
-          .where(isNull(tracks.removedAt))
-          .all()
-          // unordered: each browse view sorts its own way in the renderer
-          .map(({ relPath, coverId, coverColor, ...track }) => ({
-            ...track,
-            cover:
-              coverId && coverColor ? { id: coverId, color: coverColor } : null,
-            folder: relPath.slice(0, Math.max(0, relPath.lastIndexOf('/'))),
-          })),
+        tracks: groupAlbums(
+          db
+            .select({
+              id: tracks.id,
+              title: tracks.title,
+              artist: tracks.artist,
+              albumArtist: tracks.albumArtist,
+              album: tracks.album,
+              trackNo: tracks.trackNo,
+              discNo: tracks.discNo,
+              year: tracks.year,
+              genre: tracks.genre,
+              durationMs: tracks.durationMs,
+              sampleRate: tracks.sampleRate,
+              bitDepth: tracks.bitDepth,
+              coverId: tracks.coverId,
+              coverColor: tracks.coverColor,
+              format: tracks.format,
+              root: roots.path,
+              relPath: tracks.relPath,
+              playCount: sql<number>`coalesce(${plays.count}, 0)`,
+              lastPlayedAt: plays.last,
+              addedAt: tracks.addedAt,
+              size: tracks.size,
+            })
+            .from(tracks)
+            .innerJoin(roots, eq(roots.id, tracks.rootId))
+            .leftJoin(plays, eq(plays.trackId, tracks.id))
+            .where(isNull(tracks.removedAt))
+            .all()
+            // unordered: each browse view sorts its own way in the renderer
+            .map(({ relPath, coverId, coverColor, ...track }) => ({
+              ...track,
+              cover:
+                coverId && coverColor
+                  ? { id: coverId, color: coverColor }
+                  : null,
+              folder: relPath.slice(0, Math.max(0, relPath.lastIndexOf('/'))),
+            })),
+          (track) => track,
+        ),
       };
     },
 

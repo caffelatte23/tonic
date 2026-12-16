@@ -8,6 +8,7 @@ import {
   type BrowseTrack,
 } from './browse.ts';
 import { collator } from './smart.ts';
+import { groupAlbums } from './tags.ts';
 
 type Song = BrowseTrack & { id: number };
 type BrowseView = keyof typeof views;
@@ -22,6 +23,31 @@ const track = (tags: Partial<Song>): Song => ({
   trackNo: null,
   discNo: null,
   ...tags,
+});
+
+test('disc folders order a compilation without changing the file tags or grouping other roots', () => {
+  const songs = (
+    [
+      ['A', 'CD2', 'Last'],
+      ['A', 'Disc 1', 'First'],
+      ['B', 'CD2', 'Other'],
+    ] as const
+  ).map(([root, folder, artist]) => ({
+    ...track({ album: 'Festival', artist, trackNo: 1 }),
+    root,
+    folder,
+  }));
+  const grouped = groupAlbums(songs, (t) => t);
+  const albums = browser(views, grouped)('albums', '');
+  expect(albums).toHaveLength(2);
+  expect(
+    albums
+      .find((a) => a.sub === '複数のアーティスト')
+      ?.tracks.map((t) => t.artist),
+  ).toEqual(['First', 'Last']);
+  expect(
+    grouped.every((t) => t.albumArtist === null && t.discNo === null),
+  ).toBe(true);
 });
 
 const library = [
