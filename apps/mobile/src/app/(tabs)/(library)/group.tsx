@@ -18,13 +18,14 @@ import {
 } from '@/library/browse';
 import { Tile } from '@/library/cover-grid';
 import { LineList } from '@/library/line-list';
-import { allPlays, type StoredPlay, type StoredSong } from '@/library/songs';
+import { type Song } from '@/library/phone-music';
+import { allPlays, type StoredPlay } from '@/library/songs';
 import { useLibrary } from '@/library/use-library';
 import { player } from '@/player/use-player';
 import { useAppTheme, useTileWidth } from '@/theme/app-theme';
 
 /** Turns shuffle on and plays the songs from a random one. */
-const playShuffled = (queue: StoredSong[]) =>
+const playShuffled = (queue: Song[]) =>
   void player.play(queue, Math.floor(Math.random() * queue.length), true);
 
 const openAlbum = (key: string) => router.push(groupHref('albums', key));
@@ -54,7 +55,7 @@ export default function GroupScreen() {
     return (
       <View style={{ gap: space[6], padding: layout.phonePaddingX }}>
         <Text style={[theme.text.body, { color: colors.textSub }]}>
-          この一覧は、もうありません。曲を削除したか、同期で変わったためです。
+          この一覧は、もうありません。ライブラリの内容が変わりました。
         </Text>
         <Button
           label='ライブラリに戻る'

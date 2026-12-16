@@ -11,11 +11,12 @@ import {
   type Repeat,
 } from '@tonic/core/queue';
 
+import { isSynced, type Song } from '@/library/phone-music';
 import { songKey, type SongId } from '@/library/song-id';
 import { countPlays } from '@/player/plays';
 
 import type { StoredPlay, StoredSong } from '@/library/songs';
-import type { CoverId, SyncTrack } from '@tonic/core/sync';
+import type { CoverId } from '@tonic/core/sync';
 
 /** What the lock screen and the notification say about a song. */
 export type SongInfo = {
@@ -57,7 +58,7 @@ export type NativePlaylist = {
   next(): void;
   previous(): void;
   seek(ms: number): void;
-  insert(track: StoredSong, index: number): void;
+  insert(track: Song, index: number): void;
   remove(index: number): void;
   /** The current song starts over at its end; next and previous, here and on the lock screen, still move on. */
   repeatOne(on: boolean): void;
@@ -72,10 +73,10 @@ export type NativePlaylist = {
 export type PlayerPorts = {
   /** Called before every play; the sound settings are made once. */
   prepare(): Promise<void>;
-  sdMissing?(track: StoredSong): boolean;
+  sdMissing?(track: Song): boolean;
   showMissingSd?(): void;
   open(
-    tracks: readonly StoredSong[],
+    tracks: readonly Song[],
     onEvent: (event: NativeEvent) => void,
   ): NativePlaylist;
 };
@@ -84,12 +85,12 @@ export type PlayerPorts = {
 type Mode = { repeat: Repeat; shuffle: boolean };
 type Active = Mode & {
   status: 'active';
-  order: Order<StoredSong>;
+  order: Order<Song>;
   playing: boolean;
   /** The title of a song that was skipped because it cannot be played, until another song or play comes. */
   failed: string | null;
   /** The queue before it was cleared, which undo brings back, until the queue changes again. */
-  cleared: Order<StoredSong> | null;
+  cleared: Order<Song> | null;
 };
 export type PlayerState = (Mode & { status: 'idle' }) | Active;
 
@@ -119,7 +120,7 @@ const heardMs = 1000;
 const takeOverMs = 2000;
 
 /** A song in the native playlist: the version of it that the playlist got, and its place in the queue. */
-type Given = { track: StoredSong; place: number };
+type Given = { track: Song; place: number };
 
 type Opened = {
   list: NativePlaylist;
@@ -133,12 +134,14 @@ type Opened = {
   controlsAt: number | null;
 };
 
-const sameFile = (a: StoredSong, b: StoredSong) =>
-  a.id === b.id &&
-  a.pcId === b.pcId &&
-  a.hash === b.hash &&
-  a.format === b.format &&
-  a.location === b.location;
+const sameFile = (a: Song, b: Song) =>
+  !isSynced(a) || !isSynced(b)
+    ? songKey(a) === songKey(b)
+    : a.id === b.id &&
+      a.pcId === b.pcId &&
+      a.hash === b.hash &&
+      a.format === b.format &&
+      a.location === b.location;
 
 /** The places of the songs to come. Under repeat one too, because next still moves on. */
 function placesAfter({ order: { list, index }, repeat }: Active): number[] {
@@ -163,7 +166,7 @@ const infoOf = ({
   albumArtist,
   album,
   cover,
-}: SyncTrack): SongInfo => ({
+}: Song): SongInfo => ({
   title,
   artist: artist ?? albumArtist ?? undefined,
   albumTitle: album ?? undefined,
@@ -308,7 +311,9 @@ export function createPlayer(
     const { song, positionMs: atMs } = look(from);
     const at = goTo(state, song.place);
     if (event.error === null) return goOn({ ...at, playing: true });
-    console.warn(`[player] song ${song.track.id}: ${event.error}`);
+    if (isSynced(song.track))
+      console.warn(`[player] song ${song.track.id}: ${event.error}`);
+    else console.warn('[player] phone song unavailable');
     recover(from, at, atMs);
   }
 
@@ -375,7 +380,7 @@ export function createPlayer(
 
   /** Changes the order or the modes while the current song plays on. */
   function edit(
-    change: (order: Order<StoredSong>) => Order<StoredSong>,
+    change: (order: Order<Song>) => Order<Song>,
     mode: Partial<Mode> = {},
   ) {
     // the song may have changed and the event not have arrived yet
@@ -396,7 +401,7 @@ export function createPlayer(
 
   /** `shuffle` turns shuffle on or off with it; left out, it stays as it is. */
   async function play(
-    queue: readonly StoredSong[],
+    queue: readonly Song[],
     index: number,
     shuffle = state.shuffle,
   ) {
@@ -443,6 +448,37 @@ export function createPlayer(
     setState({ status: 'idle', repeat, shuffle });
   }
 
+  /**
+   * Takes songs that are being deleted out of the queue, and ends undo, which would bring them back. If the current
+   * one is among them, the next one left takes over; after the last one, the first, as at the end of the queue.
+   */
+  function retain(stays: (track: Song) => boolean) {
+    if (opened) follow(opened);
+    if (state.status === 'idle') return;
+    const { list, index, unshuffled } = state.order;
+    const left = list.filter(stays);
+    if (left.length === 0) return close(plays.leave);
+    const place = list.slice(0, index).filter(stays).length;
+    const atEnd = place === left.length;
+    const next: Active = {
+      ...state,
+      order: {
+        list: left,
+        index: atEnd ? 0 : place,
+        unshuffled: unshuffled && unshuffled.filter(stays),
+      },
+      cleared: null,
+    };
+    if (stays(currentSong(state))) {
+      setState(next);
+      if (opened) fill(opened, next);
+      return;
+    }
+    plays.leave();
+    const playing = next.playing && !(atEnd && next.repeat === 'off');
+    open({ ...next, playing, failed: null });
+  }
+
   return {
     state: () => state,
     positionMs: () => positionMs,
@@ -452,7 +488,7 @@ export function createPlayer(
     play,
 
     /** Puts a song right after the current one. With no queue there is no such place, so it plays, and this is false. */
-    playNext(track: StoredSong): boolean {
+    playNext(track: Song): boolean {
       const queued = state.status === 'active';
       if (queued) edit((order) => playNext(order, [track]));
       else void play([track], 0);
@@ -533,43 +569,21 @@ export function createPlayer(
 
     stop: () => close(plays.drop),
 
-    /**
-     * Takes songs that are being deleted out of the queue, and ends undo, which would bring them back. If the current
-     * one is among them, the next one left takes over; after the last one, the first, as at the end of the queue.
-     */
     removeDeleted(ids: readonly SongId[]) {
-      if (opened) follow(opened);
-      if (state.status === 'idle') return;
       const gone = new Set(ids.map(songKey));
-      const stays = (track: StoredSong) => !gone.has(songKey(track));
-      const { list, index, unshuffled } = state.order;
-      const left = list.filter(stays);
-      if (left.length === 0) return close(plays.leave);
-      const place = list.slice(0, index).filter(stays).length;
-      const atEnd = place === left.length;
-      const next: Active = {
-        ...state,
-        order: {
-          list: left,
-          index: atEnd ? 0 : place,
-          unshuffled: unshuffled && unshuffled.filter(stays),
-        },
-        cleared: null,
-      };
-      if (stays(currentSong(state))) {
-        setState(next);
-        if (opened) fill(opened, next);
-        return;
-      }
-      plays.leave();
-      const playing = next.playing && !(atEnd && next.repeat === 'off');
-      open({ ...next, playing, failed: null });
+      retain((track) => !gone.has(songKey(track)));
     },
-
     /** After a sync: the queue's songs as they are now. What is playing plays on, and its new file comes if the old one breaks off. */
-    refresh(tracks: readonly StoredSong[]) {
+    refresh(tracks: readonly Song[]) {
       const current = new Map(tracks.map((track) => [songKey(track), track]));
-      const renew = (list: readonly StoredSong[]) =>
+      const missing = (track: Song) =>
+        !isSynced(track) && !current.has(songKey(track));
+      if (
+        state.status === 'active' &&
+        (state.order.list.some(missing) || state.cleared?.list.some(missing))
+      )
+        retain((track) => !missing(track));
+      const renew = (list: readonly Song[]) =>
         list.map((track) => current.get(songKey(track)) ?? track);
       edit(({ list, index, unshuffled }) => ({
         list: renew(list),

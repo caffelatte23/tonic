@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { isSynced, type Song } from '@/library/phone-music';
 import {
   createPlayer,
   currentSong,
@@ -10,7 +11,7 @@ import {
 } from '@/player/player';
 
 import type { StoredSong } from '@/library/songs';
-import type { ContentHash, PcId, SyncTrack, TrackId } from '@tonic/core/sync';
+import type { ContentHash, PcId, TrackId } from '@tonic/core/sync';
 
 const song = (id: number, tags: Partial<StoredSong> = {}): StoredSong => ({
   id: id as TrackId,
@@ -36,6 +37,7 @@ const songs = (count: number) =>
 function phone() {
   /** Versions of a song that cannot be played. */
   const broken = new Set<string>();
+  const isBroken = (track: Song) => isSynced(track) && broken.has(track.hash);
   const lists = new Set<ReturnType<typeof playlist>>();
   let lockScreen: { list: object; song: SongInfo } | null = null;
   const lockScreenLog: (string | null)[] = [];
@@ -48,10 +50,7 @@ function phone() {
    * As ExoPlayer under expo-audio: it opens the current file after the call, and an error ends it for good. What it
    * reports waits until `run`, so the app can be late to hear of it.
    */
-  function playlist(
-    tracks: SyncTrack[],
-    onEvent: (event: NativeEvent) => void,
-  ) {
+  function playlist(tracks: Song[], onEvent: (event: NativeEvent) => void) {
     let index = 0;
     let positionMs = 0;
     let wanted = false;
@@ -82,7 +81,7 @@ function phone() {
       /** The file opens or does not, and the app hears what happened since. */
       run() {
         if (phase === 'opening') {
-          const bad = broken.has(tracks[index]!.hash);
+          const bad = isBroken(tracks[index]!);
           phase = bad ? 'dead' : 'ready';
           report(bad ? { error: 'no such file' } : {});
         }
@@ -108,7 +107,7 @@ function phone() {
         const to = repeatsOne ? index : index + 1;
         const next = tracks[to];
         positionMs = tracks[index]!.durationMs;
-        if (next && broken.has(next.hash)) {
+        if (next && isBroken(next)) {
           positionMs -= 300;
           phase = 'dead';
           return report({ error: 'no such file' });
@@ -141,7 +140,7 @@ function phone() {
         positionMs = ms;
         report();
       },
-      insert(track: SyncTrack, at: number) {
+      insert(track: Song, at: number) {
         beforeEdit();
         expect(at).toBeLessThanOrEqual(tracks.length);
         tracks.splice(at, 0, track);
@@ -189,10 +188,8 @@ function phone() {
       void counted.push(pcId ? `${kind} ${pcId} ${id}` : `${kind} ${id}`),
     ports: {
       prepare: () => Promise.resolve(),
-      open: (
-        tracks: readonly SyncTrack[],
-        onEvent: (event: NativeEvent) => void,
-      ) => playlist([...tracks], onEvent),
+      open: (tracks: readonly Song[], onEvent: (event: NativeEvent) => void) =>
+        playlist([...tracks], onEvent),
     },
     /** What can be heard; more than one song at once is a failure. */
     heard() {
@@ -273,7 +270,8 @@ test('playing a song on a missing SD card shows the message and can retry when i
   const player = createPlayer(
     {
       ...on.ports,
-      sdMissing: (track) => track.location === 'sd:test' && !mounted,
+      sdMissing: (track) =>
+        isSynced(track) && track.location === 'sd:test' && !mounted,
       showMissingSd,
     },
     on.record,
@@ -289,7 +287,7 @@ test('playing a song on a missing SD card shows the message and can retry when i
 });
 
 async function playing(
-  queue: StoredSong[],
+  queue: Song[],
   index: number,
   broken: number[] = [],
   before?: (player: ReturnType<typeof createPlayer>) => void,
@@ -342,6 +340,43 @@ async function playing(
   return { ...on, player, now, heardNext, hearFor, hearToEnd, queued };
 }
 const titles = (...ids: number[]) => ids.map((id) => `Song ${id}`);
+
+test('phone songs play next with lock screen metadata and never count in a mixed queue', async () => {
+  const local = {
+    id: '1',
+    volume: 'sd',
+    uri: 'content://media/sd/audio/media/1',
+    relativePath: null,
+    format: 'wav',
+    size: 1,
+    title: 'Local',
+    artist: null,
+    album: null,
+    albumArtist: null,
+    year: null,
+    genre: null,
+    trackNo: null,
+    discNo: null,
+    durationMs: 180000,
+  };
+  const on = await playing([song(1), local, song(2)], 0);
+  on.hearToEnd();
+  expect(on.heard()).toBe('Local');
+  expect(on.lockScreen()?.title).toBe('Local');
+  on.player.playNext(local);
+  on.hearToEnd();
+  on.hearFor(10000);
+  on.player.next();
+  on.settle();
+  expect(on.heard()).toBe('Song 2');
+  on.hearToEnd();
+  expect(on.counted).toEqual(['play 1', 'play 2']);
+  await on.player.play([local, song(1)], 0);
+  on.settle();
+  on.player.refresh([song(1)]);
+  on.settle();
+  expect(on.heard()).toBe('Song 1');
+});
 
 test('same-number songs play, refresh, count and leave the queue by PC', async () => {
   const home = song(1, { title: 'Home', pcId: 'home-pc' as PcId });
@@ -530,7 +565,7 @@ test('a song whose file a sync replaced plays from the new file', async () => {
   player.next();
   settle();
   expect(heard()).toBe('Song 2');
-  expect(list().now().hash).toBe('new 2');
+  expect(list().now()).toMatchObject({ hash: 'new 2' });
   expect(now()).toEqual({ title: 'Song 2', playing: true, failed: null });
 
   // a new file that is no good is not tried forever
@@ -1191,7 +1226,7 @@ describe('plays and skips', () => {
     player.refresh([song(1, { hash: 'new 1' as ContentHash })]);
     list().breakOff();
     settle();
-    expect(list().now().hash).toBe('new 1');
+    expect(list().now()).toMatchObject({ hash: 'new 1' });
     expect(counted).toEqual([]);
     hearFor(12_000);
     expect(counted).toEqual(['play 1']);

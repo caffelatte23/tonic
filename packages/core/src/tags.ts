@@ -1,4 +1,4 @@
-import type { AudioFormat, TrackTags } from './model.ts';
+import type { TrackTags } from './model.ts';
 
 /** The part of music-metadata's result this reads; its `IAudioMetadata` fits as is. */
 export type ParsedMetadata = {
@@ -51,7 +51,7 @@ export function audioFormatLabel({
   format,
   bitDepth,
   sampleRate,
-}: Pick<TrackTags, 'bitDepth' | 'sampleRate'> & { format: AudioFormat }) {
+}: Pick<TrackTags, 'bitDepth' | 'sampleRate'> & { format: string }) {
   const name = format.toUpperCase();
   if (sampleRate === null) return name;
   const kHz = sampleRate / 1000;

@@ -1,8 +1,16 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useState,
+  useMemo,
+  type ReactNode,
+} from 'react';
 
 import { finder, type BrowseView } from '@/library/browse';
+import { mergeSongs, type PhoneSong } from '@/library/phone-music';
 import { allPlaylists, allSongs } from '@/library/songs';
 import { LibraryContext, type Songs } from '@/library/use-library';
+import { usePhoneMusic } from '@/library/use-phone-music';
 import { player } from '@/player/use-player';
 import { useSync } from '@/sync/use-sync';
 
@@ -12,20 +20,26 @@ const logSince = (started: number, what: string) =>
     `[library] ${what} ${Math.round(performance.now() - started)} ms`,
   );
 
-async function readSongs(): Promise<Songs> {
-  let started = performance.now();
-  const [tracks, playlists] = await Promise.all([allSongs(), allPlaylists()]);
+type Synced = {
+  tracks: Awaited<ReturnType<typeof allSongs>>;
+  playlists: Awaited<ReturnType<typeof allPlaylists>>;
+};
+function librarySongs(
+  synced: Synced | 'loading' | 'failed',
+  phone: PhoneSong[],
+): Songs {
+  if (typeof synced === 'string') return { status: synced };
+  const started = performance.now();
+  const tracks = mergeSongs(synced.tracks, phone);
+  const playlists = synced.playlists;
   const count = tracks.length;
-  logSince(started, `${count} songs read`);
-  player.refresh(tracks);
-
-  started = performance.now();
   const find = finder(tracks, playlists);
   logSince(started, `index ${count} songs`);
 
   const sorted = new Set<BrowseView>();
   return {
     status: 'ready',
+    tracks,
     count,
     find(view, query) {
       const from = performance.now();
@@ -39,18 +53,33 @@ async function readSongs(): Promise<Songs> {
 
 /** The songs and playlists on the phone, read once and again after each sync, and the sync itself. */
 export function LibraryProvider({ children }: { children: ReactNode }) {
-  const [songs, setSongs] = useState<Songs>({ status: 'loading' });
+  const [synced, setSynced] = useState<Synced | 'loading' | 'failed'>(
+    'loading',
+  );
+  const phone = usePhoneMusic();
+  const songs = useMemo(
+    () => librarySongs(synced, phone.songs),
+    [synced, phone.songs],
+  );
   const read = useCallback(() => {
-    readSongs().then(setSongs, (error: unknown) => {
-      console.warn('[library] not read', error);
-      setSongs((before) =>
-        before.status === 'ready' ? before : { status: 'failed' },
-      );
-    });
+    const started = performance.now();
+    Promise.all([allSongs(), allPlaylists()]).then(
+      ([tracks, playlists]) => {
+        logSince(started, `${tracks.length} songs read`);
+        setSynced({ tracks, playlists });
+      },
+      (error: unknown) => {
+        console.warn('[library] not read', error);
+        setSynced((before) => (typeof before === 'string' ? 'failed' : before));
+      },
+    );
   }, []);
   useEffect(read, [read]);
   const sync = useSync(read);
 
-  const library = { songs, sync };
+  useEffect(() => {
+    if (songs.status === 'ready') player.refresh(songs.tracks);
+  }, [songs]);
+  const library = { songs, sync, phone };
   return <LibraryContext value={library}>{children}</LibraryContext>;
 }

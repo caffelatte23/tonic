@@ -20,6 +20,7 @@ import {
   type GroupView,
   type Line,
 } from '@/library/browse';
+import { isSynced } from '@/library/phone-music';
 
 import type { StoredSong } from '@/library/songs';
 import type { ContentHash, PcId, PlaylistId, TrackId } from '@tonic/core/sync';
@@ -412,7 +413,7 @@ test("an artist's most played songs add the PC's count to this phone's plays, an
     [],
   )('artists', '');
   const [echo, slow, hour] = ['Echo', 'Slow', 'Hour'].map((title) =>
-    mikaGroup!.tracks.find((track) => track.title === title),
+    mikaGroup!.tracks.filter(isSynced).find((track) => track.title === title),
   );
   const play = (track: StoredSong, kind: 'play' | 'skip', at: number) => ({
     id: String(at),

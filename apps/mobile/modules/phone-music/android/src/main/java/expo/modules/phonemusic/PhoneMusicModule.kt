@@ -1,0 +1,67 @@
+package expo.modules.phonemusic
+
+import android.content.ContentUris
+import android.os.Build
+import android.provider.MediaStore
+import android.provider.MediaStore.Audio.Media
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+
+class PhoneMusicModule : Module() {
+  override fun definition() = ModuleDefinition {
+    Name("PhoneMusic")
+
+    AsyncFunction("read") { previous: String? ->
+      val context = requireNotNull(appContext.reactContext)
+      val volumes = if (Build.VERSION.SDK_INT >= 29)
+        MediaStore.getExternalVolumeNames(context).sorted()
+      else listOf("external")
+      // Before Android 11 the version alone cannot detect individual file changes.
+      val stamp = if (Build.VERSION.SDK_INT >= 30) volumes.joinToString("|") {
+        "$it:${MediaStore.getVersion(context, it)}:${MediaStore.getGeneration(context, it)}"
+      } else null
+      if (stamp != null && stamp == previous) return@AsyncFunction null
+
+      val songs = mutableListOf<Map<String, Any?>>()
+      for (volume in volumes) {
+        val uri = Media.getContentUri(volume)
+        val cursor = context.contentResolver.query(uri, null, "${Media.IS_MUSIC} = 1", null, null)
+        requireNotNull(cursor).use { rows ->
+          val columns = rows.columnNames.withIndex().associate { it.value to it.index }
+          fun tag(name: String) = columns[name]?.let { rows.getString(it) }
+            ?.trim()?.takeUnless { it.isEmpty() || it == "<unknown>" }
+          fun number(name: String) = tag(name)?.substringBefore('/')?.toIntOrNull()?.takeIf { it > 0 }
+          while (rows.moveToNext()) {
+            val duration = number(Media.DURATION) ?: continue
+            val id = rows.getLong(rows.getColumnIndexOrThrow(Media._ID))
+            val packed = number(Media.TRACK)
+            val file = tag(Media.DISPLAY_NAME)
+            val title = tag(Media.TITLE)
+            songs.add(mapOf(
+              "id" to id.toString(),
+              "volume" to volume,
+              "uri" to ContentUris.withAppendedId(uri, id).toString(),
+              "relativePath" to tag(Media.RELATIVE_PATH),
+              "title" to (title ?: file ?: ""),
+              "missingTitle" to (title == null),
+              "artist" to tag(Media.ARTIST),
+              "albumArtist" to tag(Media.ALBUM_ARTIST),
+              "album" to tag(Media.ALBUM),
+              "trackNo" to packed?.rem(1000)?.takeIf { it > 0 },
+              "discNo" to (number(Media.DISC_NUMBER) ?: packed?.div(1000)?.takeIf { it > 0 }),
+              "year" to number(Media.YEAR),
+              "genre" to tag(Media.GENRE),
+              "durationMs" to duration,
+              "sampleRate" to number(Media.SAMPLERATE),
+              "bitDepth" to number(Media.BITS_PER_SAMPLE),
+              "size" to tag(Media.SIZE)?.toLongOrNull(),
+              "format" to (file?.substringAfterLast('.', "")?.lowercase()?.ifEmpty { null }
+                ?: tag(Media.MIME_TYPE) ?: "audio")
+            ))
+          }
+        }
+      }
+      mapOf("stamp" to stamp, "songs" to songs)
+    }
+  }
+}

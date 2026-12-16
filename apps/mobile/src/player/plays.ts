@@ -5,11 +5,13 @@ import {
   type ListenEvent,
 } from '@tonic/core/listen';
 
+import { isSynced, type Song } from '@/library/phone-music';
+
 import type { StoredPlay, StoredSong } from '@/library/songs';
 
 /** What the native playlist is doing at the moment the player asks. */
 type Look = {
-  track: StoredSong;
+  track: Song;
   /** The queue is at another place than at the last look. */
   changed: boolean;
   positionMs: number;
@@ -98,7 +100,7 @@ export function countPlays(
         }
         last.positionMs = 0;
       }
-      if (!pass && loaded && playing) {
+      if (!pass && loaded && playing && isSynced(track)) {
         pass = { track, heard: startListen(track.id, track.durationMs) };
         hear({ type: 'position', ms: last.positionMs });
       }

@@ -9,7 +9,7 @@ import type { AccessibilityActionEvent } from 'react-native';
 /** What an album's row or tile can do besides opening it, and the sheet of that. Nothing for any other line. */
 export function useAlbumSheet(line: Line) {
   const [sheet, setSheet] = useState<'actions' | 'confirm' | null>(null);
-  if (!isAlbum(line)) return { actions: {}, sheet: null };
+  if (!isAlbum(line) || line.phoneOnly) return { actions: {}, sheet: null };
   return {
     actions: {
       onLongPress: () => {

@@ -1,13 +1,19 @@
 import { createContext, use } from 'react';
 
 import type { Find } from '@/library/browse';
+import type { Song } from '@/library/phone-music';
+import type { usePhoneMusic } from '@/library/use-phone-music';
 import type { useSync } from '@/sync/use-sync';
 
 export type Songs =
   | { status: 'loading' | 'failed' }
-  | { status: 'ready'; count: number; find: Find };
+  | { status: 'ready'; tracks: Song[]; count: number; find: Find };
 
-export type Library = { songs: Songs; sync: ReturnType<typeof useSync> };
+export type Library = {
+  phone: ReturnType<typeof usePhoneMusic>;
+  songs: Songs;
+  sync: ReturnType<typeof useSync>;
+};
 
 export const LibraryContext = createContext<Library | null>(null);
 
