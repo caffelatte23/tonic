@@ -8,8 +8,18 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class PhoneMusicModule : Module() {
+  private val covers = PhoneCovers()
+
   override fun definition() = ModuleDefinition {
     Name("PhoneMusic")
+
+    AsyncFunction("cover") { key: String ->
+      covers.load(requireNotNull(appContext.reactContext), key)
+    }
+
+    AsyncFunction("clearCovers") {
+      covers.replace(requireNotNull(appContext.reactContext), emptyMap())
+    }
 
     AsyncFunction("read") { previous: String? ->
       val context = requireNotNull(appContext.reactContext)
@@ -22,6 +32,7 @@ class PhoneMusicModule : Module() {
       } else null
       if (stamp != null && stamp == previous) return@AsyncFunction null
 
+      val sources = mutableMapOf<String, android.net.Uri>()
       // Before Q the external collection combines internal storage and removable cards.
       val roots = if (Build.VERSION.SDK_INT < 29)
         context.getExternalFilesDirs(null).mapIndexedNotNull { index, dir ->
@@ -41,6 +52,10 @@ class PhoneMusicModule : Module() {
           while (rows.moveToNext()) {
             val duration = number(Media.DURATION) ?: continue
             val id = rows.getLong(rows.getColumnIndexOrThrow(Media._ID))
+            val source = ContentUris.withAppendedId(uri, id)
+            val modified = tag(Media.DATE_MODIFIED)?.toLongOrNull() ?: 0L
+            val key = "$volume-$id-$modified"
+            sources[key] = source
             val packed = number(Media.TRACK)
             val file = tag(Media.DISPLAY_NAME)
             val title = tag(Media.TITLE)
@@ -49,7 +64,8 @@ class PhoneMusicModule : Module() {
             songs.add(mapOf(
               "id" to id.toString(),
               "volume" to (root?.second ?: volume),
-              "uri" to ContentUris.withAppendedId(uri, id).toString(),
+              "uri" to source.toString(),
+              "coverKey" to key,
               "relativePath" to if (data != null && root != null)
                 data.removePrefix(root.first).substringBeforeLast('/', "")
               else columns[Media.RELATIVE_PATH]?.let { rows.getString(it) },
@@ -72,6 +88,7 @@ class PhoneMusicModule : Module() {
           }
         }
       }
+      covers.replace(context, sources)
       mapOf("stamp" to stamp, "songs" to songs)
     }
   }

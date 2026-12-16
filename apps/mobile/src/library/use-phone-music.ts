@@ -3,6 +3,7 @@ import Storage from 'expo-sqlite/kv-store';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, PermissionsAndroid, Platform } from 'react-native';
 
+import { clearPhoneCovers, phoneCovers } from '@/library/native-covers';
 import {
   parseChoice,
   selectedSongs,
@@ -52,6 +53,8 @@ export function usePhoneMusic() {
     console.log(
       `[library] phone ${next.status} ${next.songs.length} songs ${Math.round(performance.now() - started)} ms`,
     );
+    if (next.status === 'denied') clearPhoneCovers();
+    else if (next.songs !== latest.current.songs) phoneCovers.scanned();
     if (next.status === 'denied' || mode) {
       const { folders } = parseChoice(Storage.getItemSync(key));
       save({
@@ -83,6 +86,7 @@ export function usePhoneMusic() {
     if (mode !== 'off') return refresh(mode);
     pending.current.attempt++;
     save({ ...choice, mode });
+    clearPhoneCovers();
     latest.current = off;
     setMusic(off);
     return false;
