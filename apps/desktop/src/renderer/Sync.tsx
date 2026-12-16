@@ -112,13 +112,13 @@ export function Sync({ library }: { library: LibraryView }) {
         change(withPlaylist(selection, id, on));
       } else {
         const key = value.slice(2);
-        const remove = new Set([key]);
-        if (!on)
-          for (const track of library.tracks)
-            if (track.derivedAlbumArtist && albumKey(track) === key)
-              remove.add(plainAlbumKey(track)!);
-        const rest = selection.albums.filter((k) => !remove.has(k));
-        change({ ...selection, albums: on ? [...rest, key] : rest });
+        // the plain keys too, so the songs stay chosen if a tag edit or a new file splits the album
+        const keys = new Set([key]);
+        for (const track of library.tracks)
+          if (track.derivedAlbumArtist && albumKey(track) === key)
+            keys.add(plainAlbumKey(track)!);
+        const rest = selection.albums.filter((k) => !keys.has(k));
+        change({ ...selection, albums: on ? [...rest, ...keys] : rest });
       }
     },
     [change, selection, kept, library.tracks],

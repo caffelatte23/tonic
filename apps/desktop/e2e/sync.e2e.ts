@@ -189,6 +189,23 @@ test('one compilation keeps raw tags and old album selections across two discs',
   );
   await box.click();
   await expect.poll(async () => (await tracks()).length).toBe(27);
+  // the first disc's 01 and a second 01 with its own album artist split the album
+  const ids = (await rows()).filter((t) => t.artist === guests[1]);
+  await page.evaluate(
+    ([id]) => window.tonic.editTags([id!], { albumArtist: 'Host', trackNo: 1 }),
+    ids.map(({ id }) => id),
+  );
+  await expect
+    .poll(async () => (await rows()).some((t) => t.derivedAlbumArtist))
+    .toBe(false);
+  expect(await tracks()).toHaveLength(27);
+  await page.evaluate(
+    ([id]) => window.tonic.editTags([id!], { albumArtist: '', trackNo: 2 }),
+    ids.map(({ id }) => id),
+  );
+  await expect
+    .poll(async () => (await rows()).every((t) => t.derivedAlbumArtist))
+    .toBe(true);
   await box.click();
   await expect.poll(tracks).toEqual([]);
   await app!.close();

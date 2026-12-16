@@ -1,4 +1,5 @@
 import { albumKey } from '@tonic/core';
+import { discOf } from '@tonic/core/browse';
 import {
   useCallback,
   useEffect,
@@ -119,9 +120,7 @@ function LibraryScreen({
     return library.tracks
       .filter((track) => albumKey(track) === key)
       .sort(
-        (a, b) =>
-          (a.discNo ?? 1) - (b.discNo ?? 1) ||
-          (a.trackNo ?? 0) - (b.trackNo ?? 0),
+        (a, b) => discOf(a) - discOf(b) || (a.trackNo ?? 0) - (b.trackNo ?? 0),
       );
   }, [tagTracks, library.tracks]);
   return (
