@@ -345,6 +345,7 @@ test('phone songs play next with lock screen metadata and never count in a mixed
   const local = {
     id: '1',
     volume: 'sd',
+    coverKey: 'sd-1-123',
     uri: 'content://media/sd/audio/media/1',
     relativePath: null,
     format: 'wav',
@@ -363,6 +364,7 @@ test('phone songs play next with lock screen metadata and never count in a mixed
   on.hearToEnd();
   expect(on.heard()).toBe('Local');
   expect(on.lockScreen()?.title).toBe('Local');
+  expect(on.lockScreen()?.coverKey).toBe(local.coverKey);
   on.player.playNext(local);
   on.hearToEnd();
   on.hearFor(10000);

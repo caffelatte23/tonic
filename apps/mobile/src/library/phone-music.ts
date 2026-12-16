@@ -6,6 +6,7 @@ export type PhoneSong = Omit<
 > & {
   id: string;
   volume: string;
+  coverKey: string;
   missingTitle?: boolean;
   uri: string;
   relativePath: string | null;

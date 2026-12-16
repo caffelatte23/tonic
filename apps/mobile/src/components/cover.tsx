@@ -1,5 +1,6 @@
 import { generatedCover } from '@tonic/core/cover';
 import { coverDesign } from '@tonic/tokens';
+import { useEffect, useState } from 'react';
 import {
   Image,
   StyleSheet,
@@ -9,9 +10,9 @@ import {
 } from 'react-native';
 
 import { artworkFile } from '@/library/files';
+import { phoneCovers } from '@/library/native-covers';
+import { isSynced, type Song } from '@/library/phone-music';
 import { useAppTheme } from '@/theme/app-theme';
-
-import type { SyncTrack } from '@tonic/core/sync';
 
 const radiusOf = (value: string) =>
   value.endsWith('%') ? value : Number(value);
@@ -23,7 +24,7 @@ export function Cover({
   round,
   glow,
 }: {
-  track: Pick<SyncTrack, 'album' | 'cover'>;
+  track: Song;
   style?: StyleProp<ViewStyle>;
   round?: boolean;
   /** A shadow in the cover's own color around it. */
@@ -59,6 +60,9 @@ export function Cover({
           borderBottomLeftRadius: bl,
         }}
       />
+      {!isSynced(track) && (
+        <PhoneImage key={track.coverKey} coverKey={track.coverKey} />
+      )}
       {art && (
         <Image
           source={{ uri: art.uri }}
@@ -88,6 +92,23 @@ export function Cover({
       {tile}
     </View>
   );
+}
+
+function PhoneImage({ coverKey }: { coverKey: string }) {
+  const [uri, setUri] = useState<string>();
+  const [retry, setRetry] = useState(false);
+  useEffect(() => phoneCovers.subscribe(coverKey, setUri), [coverKey, retry]);
+  return uri ? (
+    <Image
+      source={{ uri }}
+      style={styles.image}
+      resizeMode='cover'
+      onError={() => {
+        setUri(undefined);
+        setRetry(true);
+      }}
+    />
+  ) : null;
 }
 
 const styles = StyleSheet.create({

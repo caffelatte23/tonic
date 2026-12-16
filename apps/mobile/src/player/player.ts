@@ -24,6 +24,7 @@ export type SongInfo = {
   artist?: string;
   albumTitle?: string;
   coverId?: CoverId;
+  coverKey?: string;
 };
 
 /** What a native playlist is doing at the moment it is asked. */
@@ -160,17 +161,12 @@ function placesBefore({ order: { index } }: Active): number[] {
   return Array.from({ length: index - first }, (_, nth) => first + nth);
 }
 
-const infoOf = ({
-  title,
-  artist,
-  albumArtist,
-  album,
-  cover,
-}: Song): SongInfo => ({
-  title,
-  artist: artist ?? albumArtist ?? undefined,
-  albumTitle: album ?? undefined,
-  ...(cover && { coverId: cover.id }),
+const infoOf = (song: Song): SongInfo => ({
+  title: song.title,
+  artist: song.artist ?? song.albumArtist ?? undefined,
+  albumTitle: song.album ?? undefined,
+  ...(song.cover && { coverId: song.cover.id }),
+  ...(!isSynced(song) && { coverKey: song.coverKey }),
 });
 
 function signal() {

@@ -36,6 +36,7 @@ const phone: PhoneSong = {
   ...metadata,
   id: '1',
   volume: 'sd',
+  coverKey: 'sd-1-123',
   uri: 'content://media/sd/audio/media/1',
   relativePath: 'Music/',
   format: 'wav',

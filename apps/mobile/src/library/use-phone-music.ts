@@ -3,6 +3,7 @@ import Storage from 'expo-sqlite/kv-store';
 import { useEffect, useRef, useState } from 'react';
 import { AppState, PermissionsAndroid, Platform } from 'react-native';
 
+import { clearPhoneCovers, phoneCovers } from '@/library/native-covers';
 import { off, readPhoneMusic, type Scan } from '@/library/phone-music';
 
 const key = 'phone-music';
@@ -41,6 +42,8 @@ export function usePhoneMusic() {
     );
     if (next.status === 'denied') Storage.removeItemSync(key);
     else if (request) Storage.setItemSync(key, 'all');
+    if (next.status === 'denied') clearPhoneCovers();
+    else if (next.songs !== latest.current.songs) phoneCovers.scanned();
     latest.current = next;
     setMusic(next);
   }
@@ -64,6 +67,7 @@ export function usePhoneMusic() {
     if (enabled) return void refresh(true);
     pending.current.attempt++;
     Storage.removeItemSync(key);
+    clearPhoneCovers();
     latest.current = off;
     setMusic(off);
   }
