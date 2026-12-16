@@ -1,8 +1,14 @@
 import { requireNativeModule } from 'expo';
 import Storage from 'expo-sqlite/kv-store';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, PermissionsAndroid, Platform } from 'react-native';
 
+import {
+  parseChoice,
+  selectedSongs,
+  toggleFolder,
+  type PhoneChoice,
+} from '@/library/phone-folders';
 import { off, readPhoneMusic, type Scan } from '@/library/phone-music';
 
 const key = 'phone-music';
@@ -12,20 +18,27 @@ const permission =
     : PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE;
 
 export function usePhoneMusic() {
+  const [choice, setChoice] = useState(() =>
+    parseChoice(Storage.getItemSync(key)),
+  );
+  function save(next: PhoneChoice) {
+    Storage.setItemSync(key, JSON.stringify(next));
+    setChoice(next);
+  }
   const [music, setMusic] = useState(off);
   const latest = useRef(off);
   const pending = useRef({ attempt: 0 });
   const asking = useRef(false);
 
-  async function refresh(request: boolean) {
+  async function refresh(mode?: 'all' | 'folders') {
     if (asking.current) return;
-    asking.current = request;
+    asking.current = !!mode;
     const attempt = ++pending.current.attempt;
     const started = performance.now();
     const next = await readPhoneMusic(
       latest.current,
       async () =>
-        request
+        mode
           ? (await PermissionsAndroid.request(permission)) ===
             PermissionsAndroid.RESULTS.GRANTED
           : PermissionsAndroid.check(permission),
@@ -34,21 +47,27 @@ export function usePhoneMusic() {
           read(previous: string | null): Promise<Scan | null>;
         }>('PhoneMusic').read(stamp),
     );
-    if (request) asking.current = false;
+    if (mode) asking.current = false;
     if (attempt !== pending.current.attempt) return;
     console.log(
       `[library] phone ${next.status} ${next.songs.length} songs ${Math.round(performance.now() - started)} ms`,
     );
-    if (next.status === 'denied') Storage.removeItemSync(key);
-    else if (request) Storage.setItemSync(key, 'all');
+    if (next.status === 'denied' || mode) {
+      const { folders } = parseChoice(Storage.getItemSync(key));
+      save({
+        mode: next.status === 'denied' ? 'off' : (mode ?? 'off'),
+        folders,
+      });
+    }
     latest.current = next;
     setMusic(next);
+    return next.status !== 'denied';
   }
 
   useEffect(() => {
     const request = pending.current;
     const resume = () => {
-      if (Storage.getItemSync(key) === 'all') void refresh(false);
+      if (parseChoice(Storage.getItemSync(key)).mode !== 'off') void refresh();
     };
     resume();
     const subscription = AppState.addEventListener('change', (state) => {
@@ -60,12 +79,27 @@ export function usePhoneMusic() {
     };
   }, []);
 
-  function choose(enabled: boolean) {
-    if (enabled) return void refresh(true);
+  async function choose(mode: PhoneChoice['mode']) {
+    if (mode !== 'off') return refresh(mode);
     pending.current.attempt++;
-    Storage.removeItemSync(key);
+    save({ ...choice, mode });
     latest.current = off;
     setMusic(off);
+    return false;
   }
-  return { status: music.status, songs: music.songs, choose };
+  const songs = useMemo(
+    () => selectedSongs(music.songs, choice),
+    [music.songs, choice],
+  );
+  function toggle(folder: string) {
+    save({ ...choice, folders: toggleFolder(choice.folders, folder) });
+  }
+  return {
+    ...choice,
+    status: music.status,
+    songs,
+    scanned: music.songs,
+    choose,
+    toggle,
+  };
 }
