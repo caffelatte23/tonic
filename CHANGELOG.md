@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [1.3.0] — 2026-12-16
+
+- スマホの中の音楽（スマホ）: もともとスマホにある曲を、同期した曲と同じ一覧で探して聴ける。端末の音楽すべてか、選んだフォルダだけかを設定で選ぶ（最初は「使わない」）。同じ曲が両方にあるときは 1 つにまとめる。ファイルは読むだけで、削除の対象にならず、再生回数も数えない
+- 修正（PC・スマホ）: アルバムアーティストのタグがない 1 枚のアルバムが、曲のアーティストごとに分かれていた。同じフォルダの同じアルバム名を 1 枚にまとめ、「複数のアーティスト」と表示する。「Disc 1」「CD2」のようなフォルダは、ディスクの順に並べる。ファイルのタグは変えない
+
 ## [1.2.0] — 2026-12-12
 
 - 同期はコピーに（スマホ）: PC で選択から外した曲や PC から消した曲も、スマホに残る。スマホの曲を消すのは、スマホでの削除と「すべて削除する」だけ。タグ・ジャケットの変更と再生回数のやり取りはこれまでどおり
@@ -28,7 +33,8 @@
 - PC の接続が Wi-Fi から有線 LAN に変わっても、スマホが PC を見つける
 - テーマ: 端末の設定に合わせる・ダーク・白黒
 
-[Unreleased]: https://github.com/caffelatte23/tonic/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/caffelatte23/tonic/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/caffelatte23/tonic/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/caffelatte23/tonic/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/caffelatte23/tonic/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/caffelatte23/tonic/releases/tag/v1.0.0
