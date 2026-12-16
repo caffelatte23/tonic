@@ -1,3 +1,5 @@
+import { groupPhoneAlbums, normalize } from '@/library/phone-albums';
+
 import type { StoredSong } from '@/library/songs';
 
 export type PhoneSong = Omit<
@@ -15,9 +17,6 @@ export type PhoneSong = Omit<
 };
 export type Song = StoredSong | PhoneSong;
 export const isSynced = (song: Song): song is StoredSong => 'pcId' in song;
-
-const normalize = (tag: string | null) =>
-  tag?.normalize('NFKC').trim().toLowerCase();
 
 function tags(song: Song) {
   const fields = [song.title, song.artist, song.album].map(normalize);
@@ -90,7 +89,9 @@ export async function readPhoneMusic(
   try {
     if (!(await allowed())) return { ...off, status: 'denied' };
     const scan = await read(previous.stamp);
-    return scan ? { ...scan, status: 'ready' } : previous;
+    return scan
+      ? { ...scan, songs: groupPhoneAlbums(scan.songs), status: 'ready' }
+      : previous;
   } catch {
     // the songs stay, or a passing failure would take them out of the queue
     return { ...previous, stamp: null, status: 'failed' };

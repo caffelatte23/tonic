@@ -48,6 +48,108 @@ const phone: PhoneSong = {
   format: 'wav',
 };
 
+async function scanSongs(songs: PhoneSong[]) {
+  const result = await readPhoneMusic(
+    off,
+    async () => true,
+    async () => ({ songs, stamp: '1' }),
+  );
+  return result.songs;
+}
+
+test('a soundtrack with 27 artists and no album artist appears once', async () => {
+  const songs = Array.from({ length: 27 }, (_, i) => ({
+    ...phone,
+    id: String(i),
+    artist: `Band ${i}`,
+  }));
+  const scanned = await scanSongs(songs);
+  expect(finder(scanned, [])('albums', '')).toHaveLength(1);
+  expect(scanned).toEqual(
+    songs.map((song) => ({ ...song, albumArtist: '複数のアーティスト' })),
+  );
+});
+
+test('keeps a single artist and matching partial album tags unchanged', async () => {
+  const songs = [phone, { ...phone, artist: ' ＡRTIST ' }];
+  expect(await scanSongs(songs)).toEqual(songs);
+  expect(
+    await scanSongs([
+      ...songs,
+      { ...phone, albumArtist: 'Artist', artist: 'Guest' },
+    ]),
+  ).toEqual([...songs, { ...phone, albumArtist: 'Artist', artist: 'Guest' }]);
+});
+
+test('per-song album artists combine only with complete unique track numbers', async () => {
+  const first = { ...phone, albumArtist: phone.artist, discNo: null };
+  const second = {
+    ...first,
+    id: '2',
+    artist: 'Guest',
+    albumArtist: 'Guest',
+    trackNo: 2,
+  };
+  const combined = await scanSongs([first, second]);
+  expect(finder(combined, [])('albums', '')).toHaveLength(1);
+  for (const trackNo of [1, null]) {
+    const separate = await scanSongs([first, { ...second, trackNo }]);
+    expect(finder(separate, [])('albums', '')).toHaveLength(2);
+  }
+  expect(
+    (
+      await scanSongs([
+        first,
+        { ...second, albumArtist: null, album: ' ＡLBUM ' },
+      ])
+    )[1]?.albumArtist,
+  ).toBe('複数のアーティスト');
+});
+
+test('keeps unrelated folders, volumes and songs without albums separate', async () => {
+  for (const change of [
+    { relativePath: 'Elsewhere/' },
+    { volume: 'other' },
+    { album: null, relativePath: 'Music/CD4/', discNo: null },
+  ]) {
+    const songs = [phone, { ...phone, artist: 'Guest', ...change }];
+    expect(await scanSongs(songs)).toEqual(songs);
+  }
+});
+
+test('orders four disc folders, respects tags and still merges the synced copy', async () => {
+  const songs = [4, 3, 2, 1].flatMap((disc) =>
+    (disc === 2 ? [1] : [2, 1]).map((trackNo) => ({
+      ...phone,
+      id: `${disc}-${trackNo}`,
+      trackNo,
+      discNo: null,
+      relativePath: disc === 2 ? 'Music/CD2/' : `Music/Disc ${disc}/`,
+      artist: trackNo === 1 ? 'Artist' : 'Guest',
+      albumArtist: trackNo === 1 ? 'Artist' : 'Guest',
+    })),
+  );
+  const scanned = await scanSongs(songs);
+  const find = finder(scanned, []);
+  expect(find('albums', '')).toHaveLength(1);
+  expect(find('albums', '')[0]!.tracks.map((song) => song.id)).toEqual([
+    '1-1',
+    '1-2',
+    '2-1',
+    '3-1',
+    '3-2',
+    '4-1',
+    '4-2',
+  ]);
+  expect(mergeSongs([synced], scanned)).toEqual([
+    synced,
+    ...scanned.filter((song) => song.id !== '2-1'),
+  ]);
+  expect(
+    (await scanSongs([{ ...phone, relativePath: 'Music/CD4/' }]))[0]?.discNo,
+  ).toBe(2);
+});
+
 test('normalizes each tag and prefers the synced copy until deletion', () => {
   const other = {
     ...phone,
