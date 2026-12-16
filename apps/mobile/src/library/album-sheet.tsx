@@ -20,6 +20,7 @@ export function AlbumSheet({
   if (confirm) {
     const tracks =
       songs.status === 'ready' ? albumSongs(songs.find, album.key) : [];
+    if (!tracks.length) return null;
     return <DeleteSheet ids={tracks} album={album.title} onClose={onClose} />;
   }
   return (

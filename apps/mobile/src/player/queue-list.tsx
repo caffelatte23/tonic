@@ -21,8 +21,8 @@ import { Icon, IconButton } from '@/components/icon-button';
 import { player } from '@/player/use-player';
 import { useAppTheme, useRowHeight } from '@/theme/app-theme';
 
+import type { Song } from '@/library/phone-music';
 import type { Order, Repeat } from '@tonic/core/queue';
-import type { SyncTrack } from '@tonic/core/sync';
 
 /** A row held by its handle, in places of the queue. */
 type Drag = {
@@ -66,7 +66,7 @@ export function QueueList({
   order,
   repeat,
 }: {
-  order: Order<SyncTrack>;
+  order: Order<Song>;
   repeat: Repeat;
 }) {
   const { theme } = useAppTheme();
@@ -79,7 +79,7 @@ export function QueueList({
   const last = order.list.length - 1;
   const songs = order.list.slice(start);
 
-  const list = useRef<FlatList<SyncTrack>>(null);
+  const list = useRef<FlatList<Song>>(null);
   const [heldTop] = useState(() => new Animated.Value(0));
   const motion = useRef<Motion>({
     scrollY: 0,
@@ -154,7 +154,7 @@ export function QueueList({
     list.current?.scrollToOffset({ offset: 0, animated: false });
   };
 
-  const renderSong = ({ item, index }: { item: SyncTrack; index: number }) => {
+  const renderSong = ({ item, index }: { item: Song; index: number }) => {
     const place = start + index;
     return (
       <View collapsable={false} style={drag && makeWay(drag, place, height)}>
@@ -331,7 +331,7 @@ const QueueRow = memo(function QueueRow({
   onStep,
   onPlay,
 }: {
-  track: SyncTrack;
+  track: Song;
   place: number;
   height: number;
   current?: boolean;

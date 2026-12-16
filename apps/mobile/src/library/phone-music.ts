@@ -1,0 +1,96 @@
+import type { StoredSong } from '@/library/songs';
+
+export type PhoneSong = Omit<
+  StoredSong,
+  'pcId' | 'id' | 'location' | 'hash' | 'format' | 'size'
+> & {
+  id: string;
+  volume: string;
+  missingTitle?: boolean;
+  uri: string;
+  relativePath: string | null;
+  format: string;
+  size: number | null;
+};
+export type Song = StoredSong | PhoneSong;
+export const isSynced = (song: Song): song is StoredSong => 'pcId' in song;
+
+const normalize = (tag: string | null) =>
+  tag?.normalize('NFKC').trim().toLowerCase();
+
+function tags(song: Song) {
+  const fields = [song.title, song.artist, song.album].map(normalize);
+  return fields.every(Boolean) ? JSON.stringify(fields) : null;
+}
+
+// Index a number under itself and a wildcard. Missing phone numbers query the wildcard.
+const indexKeys = (n: number | null) => [n, '*'];
+const lookupKeys = (n: number | null) => (n === null ? ['*'] : [n, null]);
+const tolerance = 2000;
+
+export function mergeSongs(synced: StoredSong[], phone: PhoneSong[]): Song[] {
+  if (!phone.length) return synced;
+  const index = new Map<string, { min: number; max: number }>();
+  for (const song of synced) {
+    const key = tags(song);
+    if (!key) continue;
+    const ms = song.durationMs;
+    for (const track of indexKeys(song.trackNo)) {
+      for (const disc of indexKeys(song.discNo)) {
+        const id = `${key}:${track}:${disc}:${Math.floor(ms / tolerance)}`;
+        const range = index.get(id);
+        if (!range) index.set(id, { min: ms, max: ms });
+        else {
+          range.min = Math.min(range.min, ms);
+          range.max = Math.max(range.max, ms);
+        }
+      }
+    }
+  }
+  return [
+    ...synced,
+    ...phone.filter((song) => {
+      if (song.missingTitle) return true;
+      const key = tags(song);
+      if (!key) return true;
+      const ms = song.durationMs;
+      // Every duration in the same bucket matches. Only the nearest edge matters on either side.
+      const bucket = Math.floor(ms / tolerance);
+      for (const track of lookupKeys(song.trackNo)) {
+        for (const disc of lookupKeys(song.discNo)) {
+          const prefix = `${key}:${track}:${disc}:`;
+          for (let i = bucket - 1; i <= bucket + 1; i++) {
+            const range = index.get(prefix + i);
+            if (
+              range &&
+              range.max >= ms - tolerance &&
+              range.min <= ms + tolerance
+            )
+              return false;
+          }
+        }
+      }
+      return true;
+    }),
+  ];
+}
+
+export type Scan = { stamp: string | null; songs: PhoneSong[] };
+export type PhoneMusic = Scan & {
+  status: 'off' | 'denied' | 'ready' | 'failed';
+};
+export const off: PhoneMusic = { status: 'off', stamp: null, songs: [] };
+
+export async function readPhoneMusic(
+  previous: PhoneMusic,
+  allowed: () => Promise<boolean>,
+  read: (stamp: string | null) => Promise<Scan | null>,
+): Promise<PhoneMusic> {
+  try {
+    if (!(await allowed())) return { ...off, status: 'denied' };
+    const scan = await read(previous.stamp);
+    return scan ? { ...scan, status: 'ready' } : previous;
+  } catch {
+    return { ...off, status: 'failed' };
+  }
+}

@@ -1,8 +1,7 @@
 import { Button } from '@/components/button';
 import { Sheet } from '@/components/sheet';
 import { DeleteSheet } from '@/library/delete-sheet';
-
-import type { StoredSong } from '@/library/songs';
+import { isSynced, type Song } from '@/library/phone-music';
 
 /** What can be done with a song; with `confirm`, only whether to delete it. */
 export function SongSheet({
@@ -13,14 +12,15 @@ export function SongSheet({
   onConfirm,
   onClose,
 }: {
-  track: StoredSong;
+  track: Song;
   confirm: boolean;
-  onPlayNext: (track: StoredSong) => void;
+  onPlayNext: (track: Song) => void;
   onSelect: () => void;
   onConfirm: () => void;
   onClose: () => void;
 }) {
-  if (confirm) return <DeleteSheet ids={[track]} onClose={onClose} />;
+  if (confirm && isSynced(track))
+    return <DeleteSheet ids={[track]} onClose={onClose} />;
   return (
     <Sheet title={track.title} onClose={onClose}>
       <Button
@@ -30,8 +30,12 @@ export function SongSheet({
           onPlayNext(track);
         }}
       />
-      <Button label='選択' kind='secondary' onPress={onSelect} />
-      <Button label='スマホから削除' kind='danger' onPress={onConfirm} />
+      {isSynced(track) && (
+        <>
+          <Button label='選択' kind='secondary' onPress={onSelect} />
+          <Button label='スマホから削除' kind='danger' onPress={onConfirm} />
+        </>
+      )}
       <Button label='キャンセル' kind='secondary' onPress={onClose} />
     </Sheet>
   );

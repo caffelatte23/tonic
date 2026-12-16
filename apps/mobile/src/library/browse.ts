@@ -8,21 +8,22 @@ import {
   type Group,
 } from '@tonic/core/browse';
 
+import { isSynced, type Song } from '@/library/phone-music';
 import { songKey } from '@/library/song-id';
 
-import type { StoredPlay, StoredPlaylist, StoredSong } from '@/library/songs';
+import type { StoredPlay, StoredPlaylist } from '@/library/songs';
 
 export type BrowseView = keyof typeof views | 'playlists';
 /** The views that list groups to open. */
 export type GroupView = Exclude<BrowseView, 'songs'>;
-export type SongGroup = Group<StoredSong>;
+export type SongGroup = Group<Song>;
 export type Find = (view: BrowseView, query: string) => SongGroup[];
 
 /**
  * The shared views over the phone's songs, and its playlists as groups, in their own order.
  */
 export function finder(
-  songs: readonly StoredSong[],
+  songs: readonly Song[],
   playlists: readonly Omit<StoredPlaylist, 'smart'>[],
 ): Find {
   const find = browser(views, songs);
@@ -42,7 +43,7 @@ export type Line =
   | {
       type: 'song';
       key: string;
-      track: StoredSong;
+      track: Song;
       /** Its place in the album; absent where the list is not one album. */
       no?: string;
       title: string;
@@ -57,7 +58,8 @@ type GroupLine = {
   title: string;
   sub: string;
   /** An album's song whose cover shows it: one with a cover, if any has one. */
-  cover?: StoredSong;
+  cover?: Song;
+  phoneOnly?: boolean;
 };
 
 const joined = (...parts: (string | null | undefined)[]) =>
@@ -73,11 +75,7 @@ function artistText(group: SongGroup) {
   return albums === 0 ? songCount(group) : `${albums} 枚・${songCount(group)}`;
 }
 
-const songLine = (
-  track: StoredSong,
-  sub: string | null,
-  no?: string,
-): Line => ({
+const songLine = (track: Song, sub: string | null, no?: string): Line => ({
   type: 'song',
   key: songKey(track),
   track,
@@ -102,6 +100,7 @@ export const albumTile = (
   key: group.key,
   title: group.label,
   sub: sub ?? '',
+  ...(!group.tracks.some(isSynced) && { phoneOnly: true }),
   cover: group.tracks.find(({ cover }) => cover) ?? group.tracks[0],
 });
 
@@ -117,9 +116,11 @@ export type AlbumLine = GroupLine & { view: 'albums' };
 export const isAlbum = (line: Line): line is AlbumLine =>
   line.type === 'group' && line.view === 'albums' && line.key !== '';
 
-/** The songs on the phone of the album with this key. */
-export const albumSongs = (find: Find, key: string): StoredSong[] =>
-  find('albums', '').find((album) => album.key === key)?.tracks ?? [];
+/** Only the synced tracks in this album can be deleted. */
+export const albumSongs = (find: Find, key: string) =>
+  find('albums', '')
+    .find((album) => album.key === key)
+    ?.tracks.filter(isSynced) ?? [];
 
 export function recentAlbums(find: Find, keys: readonly string[]): SongGroup[] {
   if (keys.length === 0) return [];
@@ -219,7 +220,7 @@ export function pcOnlyCount({ tracks }: SongGroup): number {
     0,
     ...tracks.map(({ albumTrackCount }) => albumTrackCount ?? 0),
   );
-  return Math.max(0, onPc - tracks.length);
+  return Math.max(0, onPc - tracks.filter(isSynced).length);
 }
 
 /**
@@ -230,7 +231,7 @@ export function groupLines(view: GroupView, group: SongGroup): Line[] {
   if (view === 'playlists') return mixedLines(group);
   // the screen already names this artist, so only another one is worth a second line
   const named = view === 'artists' ? group.key : group.sub;
-  const other = ({ artist }: StoredSong) => (artist === named ? null : artist);
+  const other = ({ artist }: Song) => (artist === named ? null : artist);
 
   if (view === 'artists')
     return browser(views, group.tracks)('albums', '').flatMap(

@@ -97,8 +97,7 @@ export default function HomeScreen() {
       {songs.status === 'ready' &&
         (songs.count === 0 ? (
           <Note>
-            まだ曲がありません。PCの Tonic
-            で曲を選んでから、「同期」タブで取り込んでください。
+            まだ曲がありません。設定で「端末の音楽すべて」を選ぶか、「同期」タブからPCの曲を取り込んでください。
           </Note>
         ) : (
           <HomeLibrary find={songs.find} recentKeys={keys} />
@@ -174,7 +173,7 @@ function RecentAlbums({
   if (recent.length === 0)
     return (
       <Note>
-        まだ再生したアルバムがありません。「同期」タブで曲を取り込んで再生すると、ここに表示されます。
+        まだ再生したアルバムがありません。曲を再生すると、ここに表示されます。
       </Note>
     );
   return (

@@ -3,7 +3,11 @@
 import { createRequire } from 'node:module';
 
 import { nativeFontFamily, themes } from '@tonic/tokens';
-import { withProjectBuildGradle, type ConfigPlugin } from 'expo/config-plugins';
+import {
+  withAndroidManifest,
+  withProjectBuildGradle,
+  type ConfigPlugin,
+} from 'expo/config-plugins';
 
 import type { ExpoConfig } from 'expo/config';
 
@@ -73,6 +77,7 @@ const config: ExpoConfig = {
     allowBackup: false,
     // Android 17 asks before an app reaches the PC on the LAN (src/sync/pc.ts requests it)
     permissions: ['android.permission.ACCESS_LOCAL_NETWORK'],
+    blockedPermissions: ['android.permission.WRITE_EXTERNAL_STORAGE'],
   },
   plugins: [
     'expo-router',
@@ -110,4 +115,21 @@ const config: ExpoConfig = {
   experiments: { reactCompiler: true },
 };
 
-export default withShortCMakeObjectPaths(config);
+export default withAndroidManifest(withShortCMakeObjectPaths(config), (mod) => {
+  const manifest = mod.modResults.manifest;
+  const legacy = 'android.permission.READ_EXTERNAL_STORAGE';
+  const audio = 'android.permission.READ_MEDIA_AUDIO';
+  const legacyAttributes = {
+    'android:name': legacy,
+    'android:maxSdkVersion': '32',
+    'tools:replace': 'android:maxSdkVersion',
+  };
+  manifest['uses-permission'] = [
+    ...(manifest['uses-permission'] ?? []).filter(
+      ({ $ }) => ![legacy, audio].includes($['android:name']),
+    ),
+    { $: legacyAttributes },
+    { $: { 'android:name': audio } },
+  ];
+  return mod;
+});

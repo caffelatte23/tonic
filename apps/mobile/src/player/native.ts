@@ -6,14 +6,16 @@ import {
 import { Alert } from 'react-native';
 
 import { artworkFile, playbackFile } from '@/library/files';
+import { isSynced, type Song } from '@/library/phone-music';
 import { sdMissingMessage } from '@/library/storage-volume';
 
-import type { StoredSong } from '@/library/songs';
 import type { PlayerPorts, SongInfo } from '@/player/player';
 
 let prepared: Promise<void> | undefined;
-const sourceOf = (track: StoredSong) => ({
-  uri: playbackFile(track)?.uri ?? 'file:///__tonic_unmounted_sd__',
+const sourceOf = (track: Song) => ({
+  uri: !isSynced(track)
+    ? track.uri
+    : (playbackFile(track)?.uri ?? 'file:///__tonic_unmounted_sd__'),
 });
 const metadataOf = ({ coverId, ...info }: SongInfo) => {
   const art = coverId ? artworkFile(coverId) : null;
@@ -21,7 +23,7 @@ const metadataOf = ({ coverId, ...info }: SongInfo) => {
 };
 
 export const native: PlayerPorts = {
-  sdMissing: (track) => playbackFile(track) === null,
+  sdMissing: (track) => isSynced(track) && playbackFile(track) === null,
   showMissingSd: () => Alert.alert(sdMissingMessage),
   // not at app start: it also resets the phone's call sound route, so it waits until there is something to play
   prepare: () =>

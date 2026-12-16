@@ -28,7 +28,11 @@ const themeOptions: [ThemePreference, string][] = [
 export default function SettingsScreen() {
   const { theme, pref, choose } = useAppTheme();
   const { colors, space, sizes, radii, layout } = theme;
-  const { unpair, clearDownloads, restoreSongs } = useLibrary().sync;
+  const {
+    phone,
+    sync: { unpair, clearDownloads, restoreSongs },
+  } = useLibrary();
+  const enabled = phone.status === 'ready' || phone.status === 'failed';
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pcName, setPcName] = useState<string | null>();
   const [deletedCount, setDeletedCount] = useState(0);
@@ -161,6 +165,44 @@ export default function SettingsScreen() {
           })}
         </View>
       </View>
+      <View style={{ gap: space[1] }}>
+        <Text accessibilityRole='header' style={section}>
+          スマホの中の音楽
+        </Text>
+        <View
+          accessibilityRole='radiogroup'
+          accessibilityLabel='スマホの中の音楽'
+        >
+          {[false, true].map((value) => {
+            const checked = enabled === value;
+            return (
+              <Pressable
+                key={String(value)}
+                accessibilityRole='radio'
+                accessibilityState={{ checked }}
+                disabled={checked}
+                onPress={() => phone.choose(value)}
+                android_ripple={{ color: colors.selected }}
+                style={row}
+              >
+                <Text style={[body, checked && { color: colors.accent }]}>
+                  {value ? '端末の音楽すべて' : '使わない'}
+                  {checked ? '（使用中）' : ''}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <Text style={caption}>
+          {phone.status === 'denied'
+            ? '音楽の読み取りが許可されていません。スマホの設定で「アプリ」→「Tonic」→「権限」から許可してください。'
+            : phone.status === 'failed'
+              ? '音楽を読み込めませんでした。アプリを開き直すと再試行します。'
+              : phone.status === 'ready'
+                ? `端末に${phone.songs.length}曲見つかりました。同期した曲と重なるものはまとめて表示します。`
+                : 'スマホにある音楽もライブラリに表示できます。'}
+        </Text>
+      </View>
       <StorageSettings />
       {pcName !== undefined && (
         <View style={{ gap: space[1] }}>
@@ -211,7 +253,7 @@ export default function SettingsScreen() {
       )}
       <View style={{ gap: space[1] }}>
         <Text accessibilityRole='header' style={section}>
-          スマホに入れた曲
+          PCから同期した曲
         </Text>
         <Pressable
           accessibilityRole='button'
@@ -239,8 +281,8 @@ export default function SettingsScreen() {
         )}
       </View>
       <Sheet
-        title='スマホに入れた曲をすべて削除しますか？'
-        text='PCの曲は消えません。次の同期で、また受け取れます。'
+        title='PCから同期した曲をすべて削除しますか？'
+        text='PCの曲やスマホにもともとある曲は消えません。次の同期で、また受け取れます。'
         visible={confirmDelete}
         onClose={dismissDelete}
       >

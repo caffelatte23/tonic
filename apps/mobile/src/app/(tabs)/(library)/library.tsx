@@ -104,7 +104,7 @@ function Empty() {
           { color: colors.textSub, textAlign: 'center' },
         ]}
       >
-        PCの Tonic の「同期」で曲を選んでから、「同期」タブで同期してください。
+        ホームの設定で「端末の音楽すべて」を選ぶか、「同期」タブからPCの曲を取り込んでください。
       </Text>
     </View>
   );

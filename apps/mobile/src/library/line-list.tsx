@@ -21,6 +21,7 @@ import { Cover } from '@/components/cover';
 import { Icon } from '@/components/icon-button';
 import { queueFrom, type GroupView, type Line } from '@/library/browse';
 import { DeleteSheet } from '@/library/delete-sheet';
+import { isSynced, type Song } from '@/library/phone-music';
 import { stillListed, toggled, type Selection } from '@/library/selection';
 import { SelectionBar } from '@/library/selection-bar';
 import { songKey } from '@/library/song-id';
@@ -30,7 +31,6 @@ import { currentSong } from '@/player/player';
 import { player, usePlayer } from '@/player/use-player';
 import { useAppTheme, useRowHeight } from '@/theme/app-theme';
 
-import type { StoredSong } from '@/library/songs';
 import type { PressableProps } from 'react-native';
 
 type RowLine = Exclude<Line, { type: 'heading' }>;
@@ -40,7 +40,7 @@ const keyOf = (line: Line) =>
     ? `${line.view}:${line.key}`
     : `${line.type}:${line.key}`;
 
-function playNext(track: StoredSong) {
+function playNext(track: Song) {
   if (player.playNext(track))
     ToastAndroid.show(`次に再生します：${track.title}`, ToastAndroid.SHORT);
   // it plays now, as after a tap
@@ -78,7 +78,7 @@ export function LineList({
     state.status === 'idle' ? null : songKey(currentSong(state));
   const [chosen, setChosen] = useState<
     | {
-        track: StoredSong;
+        track: Song;
         /** Deleting it is chosen, and has to be confirmed. */
         confirm: boolean;
       }
@@ -97,7 +97,9 @@ export function LineList({
     if (
       chosen &&
       chosen !== 'selection' &&
-      stillListed(toggled(new Map(), chosen.track), lines).size === 0
+      !lines.some(
+        (line) => line.type === 'song' && line.key === songKey(chosen.track),
+      )
     )
       setChosen(null);
   }
@@ -114,7 +116,7 @@ export function LineList({
       };
     }, [selecting]),
   );
-  const onChoose = (track: StoredSong, confirm = false) => {
+  const onChoose = (track: Song, confirm = false) => {
     Keyboard.dismiss();
     setChosen({ track, confirm });
   };
@@ -233,15 +235,18 @@ type RowProps = {
   line: RowLine;
   height: number;
   ruled?: boolean;
-  cover?: StoredSong;
+  cover?: Song;
   searchResults?: boolean;
   playing?: boolean;
   /** Songs are being selected; `selected` is whether this one is. */
   selecting?: boolean;
   selected?: boolean;
   onPress: (line: RowLine) => void;
-  onChoose?: (track: StoredSong, confirm?: boolean) => void;
+  onChoose?: (track: Song, confirm?: boolean) => void;
 };
+
+const selectable = (line: RowLine) =>
+  line.type === 'song' && isSynced(line.track);
 
 /** What a row does besides its press. */
 function rowActions({
@@ -259,6 +264,7 @@ function rowActions({
 }): PressableProps {
   if (line.type === 'group')
     return selecting ? { disabled: true } : albumActions;
+  if (selecting && !selectable(line)) return { disabled: true };
   if (selecting)
     return {
       onLongPress: () => onPress(line),
@@ -269,7 +275,9 @@ function rowActions({
     onLongPress: () => onChoose?.(line.track),
     accessibilityActions: [
       { name: 'playNext', label: '次に再生' },
-      { name: 'delete', label: 'スマホから削除' },
+      ...(isSynced(line.track)
+        ? [{ name: 'delete', label: 'スマホから削除' }]
+        : []),
     ],
     onAccessibilityAction: ({ nativeEvent: { actionName } }) => {
       if (actionName === 'delete') onChoose?.(line.track, true);
@@ -372,12 +380,10 @@ export const LineRow = memo(function LineRow({
           row,
           rule,
           selected && { backgroundColor: colors.selected },
-          selecting && line.type === 'group' && { opacity: 0.4 },
+          selecting && !selectable(line) && { opacity: 0.4 },
         ]}
       >
-        {selecting && line.type === 'song' && (
-          <SelectionMark selected={selected} />
-        )}
+        {selecting && selectable(line) && <SelectionMark selected={selected} />}
         {line.type === 'song' && line.no !== undefined && (
           <Text
             style={[
