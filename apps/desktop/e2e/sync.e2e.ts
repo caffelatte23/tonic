@@ -62,7 +62,7 @@ afterEach(async () => {
 
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
-async function launch(userData: string): Promise<Page> {
+async function launch(userData: string, folder = music): Promise<Page> {
   app = await _electron.launch({
     executablePath,
     args: [appDir],
@@ -74,7 +74,7 @@ async function launch(userData: string): Promise<Page> {
   });
   await app.evaluate(({ dialog }, dir) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
-  }, music);
+  }, folder);
   return app.firstWindow();
 }
 
@@ -105,6 +105,110 @@ async function addMusic(page: Page) {
     )
     .toBe(30);
 }
+
+test('one compilation keeps raw tags and old album selections across two discs', async () => {
+  const folder = join(work, 'compilation');
+  const dir = join(work, 'grouped');
+  mkdirSync(dir);
+  const albumName = 'Festival';
+  const guests = Array.from({ length: 27 }, (_, i) => 'Guest ' + i);
+  await makeFixtureLibrary(folder, {
+    count: 27,
+    seconds: 2,
+    plan: (i) => ({
+      ext: 'flac',
+      relPath: 'CD' + (i < 14 ? 1 : 2) + '/' + i + '.flac',
+      tags: {
+        title: 'Song ' + i,
+        album: albumName,
+        artist: guests[i]!,
+        track: String((i % 14) + 1),
+      },
+    }),
+  });
+  writeFileSync(
+    join(dir, 'sync-selection.json'),
+    JSON.stringify({
+      playlists: [],
+      albums: [
+        albumKey({ album: albumName, artist: guests[0]!, albumArtist: null }),
+      ],
+    }),
+  );
+  const page = await launch(dir, folder);
+
+  await importWelcomeFolder(page);
+  const rows = () =>
+    page.evaluate(async () => (await window.tonic.library()).tracks);
+  await expect.poll(async () => (await rows()).length).toBe(27);
+  await nav(page).getByText('アルバム', { exact: true }).click();
+  const buttons = page
+    .getByRole('list', { name: 'アルバム' })
+    .getByRole('button');
+  await expect.poll(() => buttons.count()).toBe(1);
+  await buttons.first().click();
+  const table = page.getByRole('table', { name: albumName });
+  await table.getByText('Song 0', { exact: true }).waitFor();
+  expect(
+    await table
+      .locator('tbody tr')
+      .nth(1)
+      .getByText('Song 1', { exact: true })
+      .count(),
+  ).toBe(1);
+  await page
+    .getByRole('button', { name: 'アルバムのタグ編集', exact: true })
+    .click();
+  const editor = page.getByRole('form', { name: 'タグを編集' });
+  expect(await editor.getByLabel('アルバムアーティスト').inputValue()).toBe('');
+  await editor.getByLabel('年', { exact: true }).fill('2020');
+  await editor.getByRole('button', { name: '保存' }).click();
+  await editor.waitFor({ state: 'hidden' });
+  expect(
+    (await rows()).every(
+      (t) => t.year === 2020 && t.albumArtist === null && t.discNo === null,
+    ),
+  ).toBe(true);
+  const { snapshot, tracks, file } = await pairPhone(page);
+  await openSync(page);
+  const box = album(page, albumName);
+  await expect.poll(() => box.getAttribute('aria-checked')).toBe('mixed');
+  const held = (await rows()).find((t) => t.artist === guests[14])!;
+  const result = await snapshot([held.id]);
+  expect(result.tracks).toMatchObject([
+    { albumArtist: '複数のアーティスト', discNo: 1, albumTrackCount: 27 },
+  ]);
+  expect(result.metadataOnly).toMatchObject([
+    { albumArtist: '複数のアーティスト', discNo: 2 },
+  ]);
+  const first = result.tracks[0]!;
+  expect(first.hash).toBe(
+    createHash('sha256')
+      .update(await file(first.id))
+      .digest('hex'),
+  );
+  await box.click();
+  await expect.poll(async () => (await tracks()).length).toBe(27);
+  await box.click();
+  await expect.poll(tracks).toEqual([]);
+  await app!.close();
+  app = undefined;
+  const albums = guests.map((artist) =>
+    albumKey({ album: albumName, artist, albumArtist: null }),
+  );
+  writeFileSync(
+    join(dir, 'sync-selection.json'),
+    JSON.stringify({ playlists: [], albums }),
+  );
+  const reopened = await launch(dir, folder);
+  await openSync(reopened);
+  const all = album(reopened, albumName);
+  await expect.poll(() => all.getAttribute('aria-checked')).toBe('true');
+  await all.click();
+  await expect
+    .poll(() => status(reopened).first().textContent())
+    .toContain('選んだ曲 0 曲');
+});
 
 /** A stand-in phone that pairs, and then talks to the PC as the real one does. */
 async function pairPhone(page: Page) {

@@ -321,6 +321,18 @@ test.each([
   },
 );
 
+test('album grouping updates a held song without downloading it', async () => {
+  const saved = song(1, 'saved');
+  const edited = { ...saved, albumArtist: '複数のアーティスト', discNo: 2 };
+  const xperia = phone([saved]);
+  expect(xperia.preview({ tracks: [edited] })).toMatchObject({
+    transfer: [],
+    metadata: [edited],
+  });
+  await xperia.sync([edited]);
+  expect(xperia.rows.get(saved.id)).toEqual(edited);
+});
+
 test('a sync that needs more room leaves song info for the successful retry', async () => {
   const saved = song(1, 'saved');
   const edited = { ...saved, artist: 'Edited artist' };

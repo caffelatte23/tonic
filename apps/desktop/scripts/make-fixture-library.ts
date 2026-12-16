@@ -84,8 +84,13 @@ export function fixtureTrack(i: number): FixtureTrack {
   };
 }
 
-async function writeTrack(dir: string, i: number, seconds: number) {
-  const { relPath, ext, tags } = fixtureTrack(i);
+async function writeTrack(
+  dir: string,
+  i: number,
+  seconds: number,
+  plan: typeof fixtureTrack,
+) {
+  const { relPath, ext, tags } = plan(i);
   const out = join(dir, relPath);
   if (existsSync(out)) return out;
   mkdirSync(dirname(out), { recursive: true });
@@ -108,7 +113,7 @@ async function writeTrack(dir: string, i: number, seconds: number) {
 /** Writes tracks `from` .. `from + count - 1` into `dir`; returns their paths. */
 export async function makeFixtureLibrary(
   dir: string,
-  { count = 1000, seconds = 30, from = 0 } = {},
+  { count = 1000, seconds = 30, from = 0, plan = fixtureTrack } = {},
 ) {
   const indexes = Array.from({ length: count }, (_, k) => from + k);
   // base clips first, so parallel writers never race to create them
@@ -118,7 +123,7 @@ export async function makeFixtureLibrary(
   const paths: string[] = [];
   const worker = async () => {
     for (let i = indexes.shift(); i !== undefined; i = indexes.shift())
-      paths.push(await writeTrack(dir, i, seconds));
+      paths.push(await writeTrack(dir, i, seconds, plan));
   };
   await Promise.all(Array.from({ length: 8 }, worker));
   return paths;
