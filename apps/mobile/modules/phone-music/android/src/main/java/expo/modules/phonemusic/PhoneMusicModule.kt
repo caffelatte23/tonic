@@ -33,6 +33,13 @@ class PhoneMusicModule : Module() {
       if (stamp != null && stamp == previous) return@AsyncFunction null
 
       val sources = mutableMapOf<String, android.net.Uri>()
+      // Before Q the external collection combines internal storage and removable cards.
+      val roots = if (Build.VERSION.SDK_INT < 29)
+        context.getExternalFilesDirs(null).mapIndexedNotNull { index, dir ->
+          dir?.absolutePath?.substringBefore("/Android/")?.let { root ->
+            root + "/" to if (index == 0) "external_primary" else root.substringAfterLast('/').lowercase()
+          }
+        } else emptyList()
       val songs = mutableListOf<Map<String, Any?>>()
       for (volume in volumes) {
         val uri = Media.getContentUri(volume)
@@ -52,12 +59,16 @@ class PhoneMusicModule : Module() {
             val packed = number(Media.TRACK)
             val file = tag(Media.DISPLAY_NAME)
             val title = tag(Media.TITLE)
+            val data = if (Build.VERSION.SDK_INT < 29) tag(Media.DATA) else null
+            val root = roots.firstOrNull { data?.startsWith(it.first) == true }
             songs.add(mapOf(
               "id" to id.toString(),
-              "volume" to volume,
+              "volume" to (root?.second ?: volume),
               "uri" to source.toString(),
               "coverKey" to key,
-              "relativePath" to tag(Media.RELATIVE_PATH),
+              "relativePath" to if (data != null && root != null)
+                data.removePrefix(root.first).substringBeforeLast('/', "")
+              else columns[Media.RELATIVE_PATH]?.let { rows.getString(it) },
               "title" to (title ?: file ?: ""),
               "missingTitle" to (title == null),
               "artist" to tag(Media.ARTIST),
