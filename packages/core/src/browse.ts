@@ -1,7 +1,7 @@
 // How a library is grouped, ordered and searched, the same on the PC and the phone. The phone imports this as
 // @tonic/core/browse, so it must not import the DB schema.
 import { collator } from './smart.ts';
-import { albumKey } from './tags.ts';
+import { albumKey, type AlbumHints } from './tags.ts';
 
 import type { TrackTags } from './model.ts';
 
@@ -11,7 +11,8 @@ export { clock, playTime } from './clock.ts';
 export type BrowseTrack = Pick<
   TrackTags,
   'title' | 'artist' | 'albumArtist' | 'album' | 'trackNo' | 'discNo'
->;
+> &
+  AlbumHints;
 
 export type Group<T> = {
   key: string;
@@ -80,9 +81,10 @@ export const compareBy =
     return 0;
   };
 
-export const artistOf = (t: BrowseTrack) => t.albumArtist ?? t.artist;
+export const artistOf = (t: BrowseTrack) =>
+  t.derivedAlbumArtist ?? t.albumArtist ?? t.artist;
 /** Most single-disc albums carry no disc tag. */
-export const discOf = (t: BrowseTrack) => t.discNo ?? 1;
+export const discOf = (t: BrowseTrack) => t.discNo ?? t.derivedDiscNo ?? 1;
 /** The order inside an album. */
 export const inAlbum: Field<BrowseTrack>[] = [
   discOf,

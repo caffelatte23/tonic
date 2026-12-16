@@ -149,10 +149,7 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
           const key = albumKey(track);
           if (key !== null)
             albumCounts.set(key, (albumCounts.get(key) ?? 0) + 1);
-          return [
-            track.id,
-            { key, cover: track.cover, playCount: track.playCount },
-          ];
+          return [track.id, { key, track }];
         }),
       );
       const { heldTrackIds } = c.req.valid('json');
@@ -165,8 +162,10 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
         const listed = info
           ? {
               ...track,
-              cover: info.cover,
-              playCount: info.playCount,
+              cover: info.track.cover,
+              playCount: info.track.playCount,
+              albumArtist: info.track.derivedAlbumArtist ?? track.albumArtist,
+              discNo: track.discNo ?? info.track.derivedDiscNo ?? null,
               albumTrackCount:
                 info.key === null ? null : albumCounts.get(info.key),
             }

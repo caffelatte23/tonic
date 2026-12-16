@@ -146,12 +146,15 @@ export function evaluate(
   tracks: readonly SmartTrack[],
   { match, rules, sort, limit }: SmartQuery,
   now: number,
+  order: 'playlist' | 'membership' = 'playlist',
 ): TrackId[] {
   const picked = tracks.filter((track) =>
     match === 'all'
       ? rules.every((rule) => test(track, rule, now))
       : rules.length === 0 || rules.some((rule) => test(track, rule, now)),
   );
+  if (order === 'membership' && limit === null)
+    return picked.map((track) => track.id);
   const value = sortValue[sort.by];
   return picked
     .sort(

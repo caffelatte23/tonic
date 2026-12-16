@@ -1,10 +1,10 @@
 import * as v from 'valibot';
 
 import { evaluate, type SmartQuery, type SmartTrack } from './smart.ts';
-import { albumKey } from './tags.ts';
+import { albumKey, plainAlbumKey, type AlbumTags } from './tags.ts';
 import { parseOrNull, rowId } from './valid.ts';
 
-import type { PlaylistId, TrackId, TrackTags } from './model.ts';
+import type { PlaylistId, TrackId } from './model.ts';
 import type { SyncPlaylist } from './sync/index.ts';
 
 /** What the user chose to send. Albums by `albumKey` (tags.ts), the key the アルバム view groups by. */
@@ -48,6 +48,7 @@ export function selectedPlaylists(
     playlists: readonly SelectablePlaylist[];
   },
   now: number,
+  order: 'playlist' | 'membership' = 'playlist',
 ): SyncPlaylist[] {
   const chosen = new Set(selection.playlists);
   return library.playlists
@@ -55,8 +56,20 @@ export function selectedPlaylists(
     .map(({ id, name, rule, trackIds }) => ({
       id,
       name,
-      trackIds: rule ? evaluate(library.tracks, rule, now) : [...trackIds],
+      trackIds: rule
+        ? evaluate(library.tracks, rule, now, order)
+        : [...trackIds],
     }));
+}
+
+function albumSelected(albums: ReadonlySet<string>, track: AlbumTags) {
+  const key = albumKey(track);
+  return (
+    key !== null &&
+    (albums.has(key) ||
+      (track.derivedAlbumArtist !== undefined &&
+        albums.has(plainAlbumKey(track)!)))
+  );
 }
 
 /**
@@ -66,8 +79,7 @@ export function selectedPlaylists(
 export function selectedTracks(
   selection: SyncSelection,
   library: {
-    tracks: readonly (SmartTrack &
-      Pick<TrackTags, 'album' | 'albumArtist' | 'artist'>)[];
+    tracks: readonly (SmartTrack & AlbumTags)[];
     playlists: readonly SelectablePlaylist[];
   },
   now: number,
@@ -76,14 +88,18 @@ export function selectedTracks(
   const albums = new Set(selection.albums);
   if (albums.size > 0) {
     for (const track of library.tracks) {
-      const key = albumKey(track);
-      if (key !== null && albums.has(key)) ids.add(track.id);
+      if (albumSelected(albums, track)) ids.add(track.id);
     }
   }
   const own = new Set(selection.tracks);
   if (own.size > 0)
     for (const { id } of library.tracks) if (own.has(id)) ids.add(id);
-  for (const { trackIds } of selectedPlaylists(selection, library, now))
+  for (const { trackIds } of selectedPlaylists(
+    selection,
+    library,
+    now,
+    'membership',
+  ))
     for (const id of trackIds) ids.add(id);
   return ids;
 }
@@ -118,7 +134,7 @@ export function keepSongsOf(
  */
 export function followAlbums(
   selection: SyncSelection,
-  tracks: readonly Pick<TrackTags, 'album' | 'albumArtist' | 'artist'>[],
+  tracks: readonly AlbumTags[],
   edit: { album?: string; albumArtist?: string; artist?: string },
 ): SyncSelection {
   const chosen = new Set(selection.albums);
@@ -126,8 +142,7 @@ export function followAlbums(
   const edited = (text: string | undefined, before: string | null) =>
     text === undefined ? before : text.trim() || null;
   for (const track of tracks) {
-    const before = albumKey(track);
-    if (before === null || !chosen.has(before)) continue;
+    if (!albumSelected(chosen, track)) continue;
     const after = albumKey({
       albumArtist: edited(edit.albumArtist, track.albumArtist),
       album: edited(edit.album, track.album),

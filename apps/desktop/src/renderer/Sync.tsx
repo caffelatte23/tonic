@@ -1,4 +1,6 @@
 import {
+  albumKey,
+  plainAlbumKey,
   bytes,
   selectedTracks,
   totalBytes,
@@ -50,6 +52,7 @@ type Item = {
   name: string;
   detail: string;
   art: Art | null;
+  plainKeys?: string[];
   smart?: boolean;
   count?: number;
   bytes?: number;
@@ -109,11 +112,16 @@ export function Sync({ library }: { library: LibraryView }) {
         change(withPlaylist(selection, id, on));
       } else {
         const key = value.slice(2);
-        const rest = selection.albums.filter((k) => k !== key);
+        const remove = new Set([key]);
+        if (!on)
+          for (const track of library.tracks)
+            if (track.derivedAlbumArtist && albumKey(track) === key)
+              remove.add(plainAlbumKey(track)!);
+        const rest = selection.albums.filter((k) => !remove.has(k));
         change({ ...selection, albums: on ? [...rest, key] : rest });
       }
     },
-    [change, selection, kept],
+    [change, selection, kept, library.tracks],
   );
   const checked = useMemo(
     () =>
@@ -343,6 +351,9 @@ function Contents({
         : [
             {
               value: `a:${group.key}`,
+              plainKeys: [
+                ...new Set(group.tracks.map((t) => 'a:' + plainAlbumKey(t))),
+              ],
               name: group.label,
               detail: group.sub ? `アルバム・${group.sub}` : 'アルバム',
               art: group.tracks[0] ?? null,
@@ -356,6 +367,8 @@ function Contents({
       ...opened.albums.map((key) => `a:${key}`),
       ...(opened.tracks ? ['kept'] : []),
     ]);
+    for (const item of albums)
+      if (item.plainKeys?.some((key) => first.has(key))) first.add(item.value);
     const items = [...playlists, ...kept, ...albums];
     return [
       ...items.filter((item) => first.has(item.value)),
@@ -380,7 +393,9 @@ function Contents({
       <li key={item.value}>
         <Pick
           value={item.value}
-          checked={checked.has(item.value)}
+          checked={
+            checked.has(item.value) || albumCheck(item.plainKeys, checked)
+          }
           onToggle={onToggle}
           className={css({
             display: 'grid',
@@ -488,6 +503,11 @@ function Contents({
   );
 }
 
+function albumCheck(keys: string[] | undefined, checked: ReadonlySet<string>) {
+  if (!keys || !keys.some((key) => checked.has(key))) return false;
+  return keys.every((key) => checked.has(key)) ? true : 'indeterminate';
+}
+
 /** One checkable line; `value` comes back with the new state. */
 export function Pick({
   value,
@@ -497,7 +517,7 @@ export function Pick({
   className,
 }: {
   value: string;
-  checked: boolean;
+  checked: boolean | 'indeterminate';
   onToggle: (value: string, on: boolean) => void;
   children: ReactNode;
   className?: string;
@@ -532,13 +552,18 @@ export function Pick({
           rounded: 'thumb',
           cursor: 'pointer',
           _checked: { bg: 'accent', borderColor: 'accent' },
+          '&[aria-checked=mixed]': { bg: 'accent', borderColor: 'accent' },
         })}
       >
         <Checkbox.Indicator
           aria-hidden
           className={css({ color: 'onAccent', textStyle: 'caption' })}
         >
-          <Icon name='check' size='inline' />
+          {checked === 'indeterminate' ? (
+            '−'
+          ) : (
+            <Icon name='check' size='inline' />
+          )}
         </Checkbox.Indicator>
       </Checkbox.Root>
       {children}

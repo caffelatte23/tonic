@@ -9,6 +9,7 @@ import type {
   SmartQuery,
   SyncSelection,
   TrackId,
+  AlbumHints,
   TrackTags,
 } from '@tonic/core';
 import type { PhoneStorage, SyncProgress } from '@tonic/core/sync';
@@ -27,23 +28,24 @@ export type TrackRow = Pick<
   | 'durationMs'
   | 'sampleRate'
   | 'bitDepth'
-> & {
-  id: TrackId;
-  format: AudioFormat;
-  cover: CoverArt | null;
-  /** The music folder the file is in, as the user added it. */
-  root: string;
-  /** The file's folder relative to `root`, `/`-separated; `''` for the root itself. */
-  folder: string;
-  /** Plays recorded for the song; skips do not count. */
-  playCount: number;
-  /** epoch ms of the latest play, or null if never played. */
-  lastPlayedAt: number | null;
-  /** epoch ms the song came into the library. */
-  addedAt: number;
-  /** The file's size in bytes. */
-  size: number;
-};
+> &
+  AlbumHints & {
+    id: TrackId;
+    format: AudioFormat;
+    cover: CoverArt | null;
+    /** The music folder the file is in, as the user added it. */
+    root: string;
+    /** The file's folder relative to `root`, `/`-separated; `''` for the root itself. */
+    folder: string;
+    /** Plays recorded for the song; skips do not count. */
+    playCount: number;
+    /** epoch ms of the latest play, or null if never played. */
+    lastPlayedAt: number | null;
+    /** epoch ms the song came into the library. */
+    addedAt: number;
+    /** The file's size in bytes. */
+    size: number;
+  };
 
 export type PlaylistRow = {
   id: PlaylistId;
