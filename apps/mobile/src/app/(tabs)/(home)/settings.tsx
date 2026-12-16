@@ -1,4 +1,4 @@
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useNavigation } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
   Alert,
@@ -32,7 +32,8 @@ export default function SettingsScreen() {
     phone,
     sync: { unpair, clearDownloads, restoreSongs },
   } = useLibrary();
-  const enabled = phone.status === 'ready' || phone.status === 'failed';
+  const navigation = useNavigation();
+  const openFolders = () => router.push('/phone-folders');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pcName, setPcName] = useState<string | null>();
   const [deletedCount, setDeletedCount] = useState(0);
@@ -173,35 +174,49 @@ export default function SettingsScreen() {
           accessibilityRole='radiogroup'
           accessibilityLabel='スマホの中の音楽'
         >
-          {[false, true].map((value) => {
-            const checked = enabled === value;
+          {(
+            [
+              ['off', '使わない'],
+              ['all', '端末の音楽すべて'],
+              ['folders', '選んだフォルダだけ'],
+            ] as const
+          ).map(([value, label]) => {
+            const checked = phone.mode === value;
             return (
               <Pressable
-                key={String(value)}
+                key={value}
                 accessibilityRole='radio'
                 accessibilityState={{ checked }}
                 disabled={checked}
-                onPress={() => phone.choose(value)}
+                onPress={async () => {
+                  if (
+                    (await phone.choose(value)) &&
+                    value === 'folders' &&
+                    navigation.isFocused()
+                  )
+                    openFolders();
+                }}
                 android_ripple={{ color: colors.selected }}
                 style={row}
               >
                 <Text style={[body, checked && { color: colors.accent }]}>
-                  {value ? '端末の音楽すべて' : '使わない'}
+                  {label}
                   {checked ? '（使用中）' : ''}
                 </Text>
               </Pressable>
             );
           })}
         </View>
-        <Text style={caption}>
-          {phone.status === 'denied'
-            ? '音楽の読み取りが許可されていません。スマホの設定で「アプリ」→「Tonic」→「権限」から許可してください。'
-            : phone.status === 'failed'
-              ? '音楽を読み込めませんでした。アプリを開き直すと再試行します。'
-              : phone.status === 'ready'
-                ? `端末に${phone.songs.length}曲見つかりました。同期した曲と重なるものはまとめて表示します。`
-                : 'スマホにある音楽もライブラリに表示できます。'}
-        </Text>
+        {phone.mode === 'folders' && (
+          <Pressable
+            accessibilityRole='button'
+            style={row}
+            onPress={openFolders}
+          >
+            <Text style={[body, { color: colors.accent }]}>フォルダを選ぶ</Text>
+          </Pressable>
+        )}
+        <Text style={caption}>{phoneSummary(phone)}</Text>
       </View>
       <StorageSettings />
       {pcName !== undefined && (
@@ -291,4 +306,20 @@ export default function SettingsScreen() {
       </Sheet>
     </ScrollView>
   );
+}
+
+function phoneSummary(phone: ReturnType<typeof useLibrary>['phone']) {
+  if (phone.status === 'denied')
+    return '音楽の読み取りが許可されていません。スマホの設定で「アプリ」→「Tonic」→「権限」から許可してください。';
+  if (phone.status === 'failed')
+    return '音楽を読み込めませんでした。アプリを開き直すと再試行します。';
+  if (phone.status !== 'ready')
+    return 'スマホにある音楽もライブラリに表示できます。';
+  if (phone.mode === 'folders' && !phone.folders.length)
+    return 'フォルダが選ばれていないため、スマホの曲は表示されません。';
+  const source =
+    phone.mode === 'folders'
+      ? `選択中の${phone.folders.length}フォルダに`
+      : '端末に';
+  return `${source}${phone.songs.length}曲見つかりました。同期した曲と重なるものはまとめて表示します。`;
 }

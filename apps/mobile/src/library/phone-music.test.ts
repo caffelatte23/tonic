@@ -2,6 +2,12 @@ import { expect, test, vi } from 'vitest';
 
 import { albumSongs, finder, viewLines } from '@/library/browse';
 import {
+  folderRows,
+  parseChoice,
+  selectedSongs,
+  toggleFolder,
+} from '@/library/phone-folders';
+import {
   mergeSongs,
   off,
   readPhoneMusic,
@@ -153,4 +159,63 @@ test('unchanged generation reuses songs, a failed read keeps them', async () => 
   );
   // the next read must not be skipped as unchanged
   expect(failed).toEqual({ ...previous, stamp: null, status: 'failed' });
+});
+
+test('keeps legacy all and remembered folders but rejects malformed settings', () => {
+  expect(selectedSongs([phone], parseChoice('all'))).toEqual([phone]);
+  const saved = { mode: 'off', folders: ['sd/Music/'] };
+  expect(parseChoice(JSON.stringify(saved))).toEqual(saved);
+  for (const raw of [
+    null,
+    '{',
+    'null',
+    '{}',
+    '{"mode":"other","folders":[]}',
+    '{"mode":"all","folders":[1]}',
+    '{"mode":"folders","folders":["sd/A"]}',
+  ]) {
+    expect(parseChoice(raw)).toEqual({ mode: 'off', folders: [] });
+  }
+});
+
+test('matches whole folders and future descendants on one volume only', () => {
+  const a = { ...phone, relativePath: 'Music/A' };
+  const child = { ...phone, relativePath: 'Music/A/Live/' };
+  const songs = [
+    a,
+    child,
+    { ...phone, relativePath: 'Music/AB/' },
+    { ...a, volume: 'external_primary' },
+  ];
+  expect(selectedSongs(songs, { mode: 'folders', folders: [] })).toEqual([]);
+  expect(
+    selectedSongs(songs, { mode: 'folders', folders: ['sd/Music/A/'] }),
+  ).toEqual([a, child]);
+  expect(folderRows(songs, [], '')).toEqual([
+    { key: 'external_primary/', count: 1, hasChildren: true },
+    { key: 'sd/', count: 3, hasChildren: true },
+  ]);
+  expect(folderRows(songs, [], 'sd/Music/')).toEqual([
+    { key: 'sd/Music/A/', count: 2, hasChildren: true },
+    { key: 'sd/Music/AB/', count: 1, hasChildren: false },
+  ]);
+});
+
+test('choosing a storage replaces its children and protects inherited checks', () => {
+  const folders = toggleFolder(['sd/A/', 'sd/B/', 'other/A/'], 'sd/');
+  expect(folders).toEqual(['other/A/', 'sd/']);
+  expect(toggleFolder(folders, 'sd/A/')).toEqual(folders);
+  expect(toggleFolder(folders, 'sd/')).toEqual(['other/A/']);
+  expect(selectedSongs([phone], { mode: 'folders', folders })).toEqual([phone]);
+});
+
+test('a missing card remains browsable and matches again when reinserted', () => {
+  const folders = ['sd/Music/'];
+  expect(folderRows([], folders, '')).toEqual([
+    { key: 'sd/', count: 0, hasChildren: true },
+  ]);
+  expect(folderRows([], folders, 'sd/')).toEqual([
+    { key: 'sd/Music/', count: 0, hasChildren: false },
+  ]);
+  expect(selectedSongs([phone], { mode: 'folders', folders })).toEqual([phone]);
 });
