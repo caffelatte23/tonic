@@ -39,7 +39,8 @@ function librarySongs(
   const sorted = new Set<BrowseView>();
   return {
     status: 'ready',
-    tracks,
+    // unmerged, so a queued phone song plays on when a sync brings the same song
+    playable: [...synced.tracks, ...phone],
     count,
     find(view, query) {
       const from = performance.now();
@@ -78,7 +79,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const sync = useSync(read);
 
   useEffect(() => {
-    if (songs.status === 'ready') player.refresh(songs.tracks);
+    if (songs.status === 'ready') player.refresh(songs.playable);
   }, [songs]);
   const library = { songs, sync, phone };
   return <LibraryContext value={library}>{children}</LibraryContext>;

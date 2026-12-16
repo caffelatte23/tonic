@@ -7,7 +7,7 @@ import type { useSync } from '@/sync/use-sync';
 
 export type Songs =
   | { status: 'loading' | 'failed' }
-  | { status: 'ready'; tracks: Song[]; count: number; find: Find };
+  | { status: 'ready'; playable: Song[]; count: number; find: Find };
 
 export type Library = {
   phone: ReturnType<typeof usePhoneMusic>;

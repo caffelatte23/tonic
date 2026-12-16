@@ -91,6 +91,7 @@ export async function readPhoneMusic(
     const scan = await read(previous.stamp);
     return scan ? { ...scan, status: 'ready' } : previous;
   } catch {
-    return { ...off, status: 'failed' };
+    // the songs stay, or a passing failure would take them out of the queue
+    return { ...previous, stamp: null, status: 'failed' };
   }
 }

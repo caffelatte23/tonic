@@ -130,7 +130,7 @@ test('denied and revoked permission discard cached songs without reading', async
   }
   expect(read).not.toHaveBeenCalled();
 });
-test('unchanged generation reuses songs, failure leaves synced songs available', async () => {
+test('unchanged generation reuses songs, a failed read keeps them', async () => {
   const previous = {
     ...off,
     status: 'ready' as const,
@@ -151,6 +151,6 @@ test('unchanged generation reuses songs, failure leaves synced songs available',
       throw new Error();
     },
   );
-  expect(failed.status).toBe('failed');
-  expect(mergeSongs([synced], failed.songs)).toEqual([synced]);
+  // the next read must not be skipped as unchanged
+  expect(failed).toEqual({ ...previous, stamp: null, status: 'failed' });
 });

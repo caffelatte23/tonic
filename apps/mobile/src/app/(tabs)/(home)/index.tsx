@@ -173,7 +173,7 @@ function RecentAlbums({
   if (recent.length === 0)
     return (
       <Note>
-        まだ再生したアルバムがありません。曲を再生すると、ここに表示されます。
+        まだ再生したアルバムがありません。PCから同期した曲を再生すると、ここに表示されます。
       </Note>
     );
   return (
