@@ -119,6 +119,8 @@ export default withAndroidManifest(withShortCMakeObjectPaths(config), (mod) => {
   const manifest = mod.modResults.manifest;
   const legacy = 'android.permission.READ_EXTERNAL_STORAGE';
   const audio = 'android.permission.READ_MEDIA_AUDIO';
+  const video = 'android.permission.READ_MEDIA_VIDEO';
+  const selected = 'android.permission.READ_MEDIA_VISUAL_USER_SELECTED';
   const legacyAttributes = {
     'android:name': legacy,
     'android:maxSdkVersion': '32',
@@ -126,10 +128,12 @@ export default withAndroidManifest(withShortCMakeObjectPaths(config), (mod) => {
   };
   manifest['uses-permission'] = [
     ...(manifest['uses-permission'] ?? []).filter(
-      ({ $ }) => ![legacy, audio].includes($['android:name']),
+      ({ $ }) => ![legacy, audio, video, selected].includes($['android:name']),
     ),
     { $: legacyAttributes },
-    { $: { 'android:name': audio } },
+    ...[audio, video, selected].map((name) => ({
+      $: { 'android:name': name },
+    })),
   ];
   return mod;
 });
