@@ -1,7 +1,7 @@
 import { requireNativeModule } from 'expo';
 import Storage from 'expo-sqlite/kv-store';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, PermissionsAndroid, Platform } from 'react-native';
+import { Alert, AppState, PermissionsAndroid, Platform } from 'react-native';
 
 import { clearPhoneCovers, phoneCovers } from '@/library/native-covers';
 import {
@@ -10,7 +10,14 @@ import {
   toggleFolder,
   type PhoneChoice,
 } from '@/library/phone-folders';
-import { off, readPhoneMusic, type Scan } from '@/library/phone-music';
+import {
+  mp4Notice,
+  mp4Scope,
+  type Mp4,
+  off,
+  readPhoneMusic,
+  type Scan,
+} from '@/library/phone-music';
 
 const key = 'phone-music';
 const permission =
@@ -18,6 +25,15 @@ const permission =
     ? PermissionsAndroid.PERMISSIONS.READ_MEDIA_AUDIO
     : PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE;
 
+const searchKey = 'phone-mp4';
+const video = PermissionsAndroid.PERMISSIONS.READ_MEDIA_VIDEO;
+function nativeMusic() {
+  return requireNativeModule<{
+    read(previous: string | null): Promise<Scan | null>;
+    findMp4(folders: string[] | null): Promise<Mp4[]>;
+    renameMp4(uris: string[]): Promise<number>;
+  }>('PhoneMusic');
+}
 export function usePhoneMusic() {
   const [choice, setChoice] = useState(() =>
     parseChoice(Storage.getItemSync(key)),
@@ -31,22 +47,96 @@ export function usePhoneMusic() {
   const pending = useRef({ attempt: 0 });
   const asking = useRef(false);
 
-  async function refresh(mode?: 'all' | 'folders') {
+  const [files, setFiles] = useState<Mp4[]>([]);
+  const [busy, setBusy] = useState(false);
+  const search = useRef(0);
+  const notice = useMemo(() => mp4Notice(files, choice), [files, choice]);
+  async function scan(scope: PhoneChoice, request = false) {
+    const id = ++search.current;
+    const folders = mp4Scope(scope);
+    if (folders?.length === 0 || !Storage.getItemSync(searchKey)) {
+      setFiles([]);
+      return;
+    }
+    try {
+      if (Number(Platform.Version) >= 33) {
+        if (request)
+          await PermissionsAndroid.requestMultiple(
+            Number(Platform.Version) >= 34
+              ? [
+                  video,
+                  PermissionsAndroid.PERMISSIONS
+                    .READ_MEDIA_VISUAL_USER_SELECTED,
+                ]
+              : [video],
+          );
+        if (!(await PermissionsAndroid.check(video))) {
+          if (id === search.current) setFiles([]);
+          if (request)
+            Alert.alert(
+              '音楽だけを表示します',
+              'すべての動画へのアクセスが許可されていません。',
+            );
+          return;
+        }
+      }
+      if (id !== search.current) return;
+      const found = await nativeMusic().findMp4(folders);
+      if (id !== search.current) return;
+      setFiles(found);
+      if (request && !found.length)
+        Alert.alert('拡張子が .mp4 の曲は見つかりませんでした。');
+    } catch {
+      if (id === search.current) setFiles([]);
+      if (request) Alert.alert('曲を探せませんでした。');
+    }
+  }
+  async function findMp4() {
+    if (asking.current) return;
+    asking.current = true;
+    setBusy(true);
+    try {
+      Storage.setItemSync(searchKey, '1');
+      await scan(choice, true);
+    } finally {
+      asking.current = false;
+      setBusy(false);
+    }
+  }
+  async function renameMp4() {
+    if (!notice || asking.current) return;
+    asking.current = true;
+    setBusy(true);
+    try {
+      const renamed = await nativeMusic().renameMp4(
+        notice.matches.map((file) => file.uri),
+      );
+      Alert.alert(
+        renamed + ' 曲の名前を変えました',
+        notice.matches.length - renamed + ' 曲をスキップしました。',
+      );
+    } catch {
+      Alert.alert('名前の変更を完了できませんでした。');
+    } finally {
+      asking.current = false;
+      setBusy(false);
+      if (parseChoice(Storage.getItemSync(key)).mode !== 'off')
+        await refresh(undefined, true);
+    }
+  }
+  async function refresh(mode?: 'all' | 'folders', force = false) {
     if (asking.current) return;
     asking.current = !!mode;
     const attempt = ++pending.current.attempt;
     const started = performance.now();
     const next = await readPhoneMusic(
-      latest.current,
+      force ? { ...latest.current, stamp: null } : latest.current,
       async () =>
         mode
           ? (await PermissionsAndroid.request(permission)) ===
             PermissionsAndroid.RESULTS.GRANTED
           : PermissionsAndroid.check(permission),
-      (stamp) =>
-        requireNativeModule<{
-          read(previous: string | null): Promise<Scan | null>;
-        }>('PhoneMusic').read(stamp),
+      (stamp) => nativeMusic().read(stamp),
     );
     if (mode) asking.current = false;
     if (attempt !== pending.current.attempt) return;
@@ -64,6 +154,7 @@ export function usePhoneMusic() {
     }
     latest.current = next;
     setMusic(next);
+    void scan(parseChoice(Storage.getItemSync(key)));
     return next.status !== 'denied';
   }
 
@@ -83,12 +174,14 @@ export function usePhoneMusic() {
   }, []);
 
   async function choose(mode: PhoneChoice['mode']) {
+    if (asking.current) return false;
     if (mode !== 'off') return refresh(mode);
     pending.current.attempt++;
     save({ ...choice, mode });
     clearPhoneCovers();
     latest.current = off;
     setMusic(off);
+    void scan({ ...choice, mode });
     return false;
   }
   const songs = useMemo(
@@ -96,11 +189,18 @@ export function usePhoneMusic() {
     [music.songs, choice],
   );
   function toggle(folder: string) {
-    save({ ...choice, folders: toggleFolder(choice.folders, folder) });
+    if (asking.current) return;
+    const next = { ...choice, folders: toggleFolder(choice.folders, folder) };
+    save(next);
+    void scan(next);
   }
   return {
     ...choice,
     status: music.status,
+    notice,
+    busy,
+    findMp4,
+    renameMp4,
     songs,
     scanned: music.songs,
     choose,

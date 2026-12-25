@@ -13,6 +13,7 @@ import {
 } from '@/library/browse';
 import { CoverGrid } from '@/library/cover-grid';
 import { LineList } from '@/library/line-list';
+import { Mp4Notice } from '@/library/mp4-notice';
 import { useLibrary } from '@/library/use-library';
 import { ViewSwitch } from '@/library/view-switch';
 import { useAppTheme } from '@/theme/app-theme';
@@ -21,6 +22,7 @@ export default function LibraryScreen() {
   const { songs } = useLibrary();
   return (
     <Screen title='ライブラリ'>
+      <Mp4Notice />
       {songs.status === 'failed' && (
         <Note text='曲の一覧を読み込めませんでした。アプリを開き直してください。' />
       )}
