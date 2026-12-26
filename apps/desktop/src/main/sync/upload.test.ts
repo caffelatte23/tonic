@@ -43,9 +43,9 @@ test('safe paths, identical retries, collisions and incomplete uploads', async (
     const send = (text: string) =>
       receiveSong(root, info, new Response(text).body!);
     const dir = join(root, 'スマホから', '_CON', '_');
-    expect(await send('one')).toBe(true);
-    expect(await send('two')).toBe(true);
-    expect(await send('two')).toBe(true);
+    expect(await send('one')).toBe(join(dir, 'a_b.mp3'));
+    expect(await send('two')).toBe(join(dir, 'a_b (2).mp3'));
+    expect(await send('two')).toBe(join(dir, 'a_b (2).mp3'));
     expect(await send('x')).toBe(false);
     await expect(
       receiveSong(

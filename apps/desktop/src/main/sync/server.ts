@@ -15,6 +15,7 @@ import {
   type TrackId,
 } from '@tonic/core';
 import {
+  hashRequest,
   helloQuery,
   missingSongs,
   phoneTracks,
@@ -52,7 +53,13 @@ const limitSyncBody = bodyLimit({ maxSize: 4 * 1024 * 1024 });
 export type SyncHost = {
   library: Pick<
     Library,
-    'view' | 'syncTracks' | 'pathOf' | 'hasCover' | 'record'
+    | 'byHash'
+    | 'importUpload'
+    | 'view'
+    | 'syncTracks'
+    | 'pathOf'
+    | 'hasCover'
+    | 'record'
   >;
   coverPath(id: CoverId): string;
   selection(): SyncSelection | null;
@@ -216,6 +223,15 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
       );
     },
   );
+  app.post(
+    '/v1/track-by-hash',
+    limitSyncBody,
+    notJson(refuseTracks),
+    sValidator('json', hashRequest, (result, c) =>
+      result.success ? undefined : refuseTracks(c),
+    ),
+    (c) => c.json(host.library.byHash(c.req.valid('json').hashes)),
+  );
   app.post('/v1/upload', async (c) => {
     const root = host.library.view().roots[0];
     if (!root) return c.body(null, 409);
@@ -235,7 +251,14 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
       !formatOf(info.fileName)
     )
       return c.body(null, 400);
-    return c.body(null, (await receiveSong(root, info, body)) ? 204 : 400);
+    const path = await receiveSong(root, info, body);
+    if (!path) return c.body(null, 400);
+    const id = await host.library.importUpload(root, path);
+    if (!id) return c.body(null, 422);
+    const track = host.library.syncTracks([id])[0];
+    if (!track || (info.sha256 && track.hash !== info.sha256))
+      return c.body(null, 422);
+    return c.json({ id });
   });
 
   app.get('/v1/files/:id{[0-9]+}', async (c) => {

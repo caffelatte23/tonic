@@ -2,8 +2,10 @@ import { randomUUID } from 'expo-crypto';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import Storage from 'expo-sqlite/kv-store';
 import { useCallback, useRef, useState } from 'react';
+import { Platform } from 'react-native';
 
 import {
+  songFile,
   coverIds,
   downloadPart,
   finishPart,
@@ -22,6 +24,7 @@ import {
   deleteSongs as deleteStoredSongs,
   hasPendingDownloadDeletion,
   removePlays,
+  restoreMovedSong,
   restoreDeletedSongs,
   saveMetadata,
   savePlaylists,
@@ -35,10 +38,13 @@ import {
   sdVolume,
   type StorageLocation,
 } from '@/library/storage-volume';
+import { nativeMusic } from '@/library/use-phone-music';
 import { useStorage } from '@/library/use-storage';
 import { player } from '@/player/use-player';
+import { moveSongs, type Move } from '@/sync/move';
 import {
   allowLocalNetwork,
+  idsByHash,
   missingOnPc,
   uploadSong,
   downloadCover,
@@ -53,6 +59,8 @@ import {
   syncSnapshot as pcSnapshot,
 } from '@/sync/pc';
 import {
+  bring,
+  heldTrackIds,
   previewSync,
   runSync,
   withoutDeleted,
@@ -84,6 +92,17 @@ const syncSnapshot: SyncPorts['syncSnapshot'] = async (pc, heldTrackIds) =>
     await allDeletedSongs(),
   );
 
+function transfer(location: StorageLocation) {
+  return {
+    checkStorage: () => availableStorage(location),
+    hasFile: (track) => hasFile({ ...track, location }),
+    downloadPart: (pc, track, onBytes, signal) =>
+      downloadPart(track, songRequest(pc, track.id), onBytes, signal, location),
+    hashPart: (track) => hashPart(track, location),
+    finishPart: (track) => finishPart(track, location),
+    saveSong: (track, pcId) => saveSong(track, pcId, location),
+  } satisfies Parameters<typeof bring>[0];
+}
 function syncNow(
   pairing: Pairing,
   confirmed: Extract<SyncView, { status: 'ready' }>,
@@ -102,21 +121,11 @@ function syncNow(
       reportStorage: (pc) =>
         reportStorage(pc, () => availableStorage(location)),
       newRun: randomUUID,
-      checkStorage: () => availableStorage(location),
+
       freeBytes: () => availableStorage(location).freeBytes,
       reclaimableBytes: (tracks) =>
         reclaimableBytes(withLocation(tracks), location),
-      hasFile: (track) => hasFile({ ...track, location }),
-      downloadPart: (pc, track, onBytes, signal) =>
-        downloadPart(
-          track,
-          songRequest(pc, track.id),
-          onBytes,
-          signal,
-          location,
-        ),
-      hashPart: (track) => hashPart(track, location),
-      finishPart: (track) => finishPart(track, location),
+      ...transfer(location),
       keepOnly: (tracks) => keepOnly(withLocation(tracks)),
       coverIds: () => coverIds(location),
       downloadCover: (pc, id) => downloadCover(pc, id, location),
@@ -127,7 +136,7 @@ function syncNow(
         keepCovers(ids, [location]);
       },
       allSongs,
-      saveSong: (track, pcId) => saveSong(track, pcId, location),
+
       saveMetadata,
       savePlaylists,
       allPlays,
@@ -357,7 +366,13 @@ export function useSync(onEnd: () => void, phone: PhoneSong[]) {
       for (const song of songs) {
         progress(`PC に送信中：${done} / ${songs.length} 曲`);
         // oxlint-disable-next-line react-doctor/async-await-in-loop -- keep one file in flight so cancel stops the transfer
-        await uploadSong(pc, song, controller.signal);
+        await uploadSong(
+          pc,
+          song,
+          controller.signal,
+          // oxlint-disable-next-line react-doctor/async-await-in-loop -- unknown sizes need an integrity check
+          song.size === null ? await nativeMusic().sha256(song.uri) : undefined,
+        );
         done++;
       }
       setOutgoing({
@@ -382,6 +397,156 @@ export function useSync(onEnd: () => void, phone: PhoneSong[]) {
     }
   }
 
+  const [pending, setPending] = useState<Move[]>(() =>
+    JSON.parse(Storage.getItemSync('moves') ?? '[]'),
+  );
+  const [moving, setMoving] = useState('');
+  const [result, setResult] = useState('');
+  const [confirming, setConfirming] = useState(false);
+  function persist(records: Move[]) {
+    Storage.setItemSync('moves', JSON.stringify(records));
+    setPending(records);
+  }
+  async function move(chosen: PhoneSong[], records = pending) {
+    if (busy.current) {
+      setResult('同期が終わってからもう一度お試しください。');
+      return;
+    }
+    busy.current = true;
+    const controller = new AbortController();
+    active.current = controller;
+    setMoving('PC を探しています…');
+    setResult('');
+    let count = 0;
+    let reason = 'ペアリングした PC に接続できません。';
+    try {
+      await activateKeepAwakeAsync(awakeTag);
+      const pairing = await loadPairing();
+      const pc =
+        pairing && (await allowLocalNetwork()) && (await findPc(pairing));
+      if (!pc) return;
+      reason = '保存場所と空き容量を確認してください。';
+      const selection = await storageSelection();
+      if (selection.source || hasPendingDownloadDeletion()) return;
+      const { location } = selection;
+      requireStorage(selection);
+      const stored = await allSongs();
+      let rows = stored;
+      const have = new Set(
+        stored
+          .filter((row) => row.pcId === pc.pcId && hasFile(row))
+          .map((row) => row.hash),
+      );
+      const needed = chosen.reduce(
+        (sum, song) =>
+          sum +
+          (records.some(
+            (record) => record.uri === song.uri && have.has(record.sha256),
+          )
+            ? 0
+            : (song.size ?? 0)),
+        0,
+      );
+      if (needed > availableStorage(location).freeBytes) return;
+      const native = nativeMusic();
+      reason = '通信または保存に失敗しました。もう一度お試しください。';
+      count = await moveSongs(
+        chosen,
+        records,
+        {
+          persist,
+          progress: setMoving,
+          hash: (uri) => native.sha256(uri),
+          lookup: (hashes) => idsByHash(pc, hashes),
+          upload: (song, hash) => uploadSong(pc, song, controller.signal, hash),
+          async save(moves) {
+            const ids = new Set(moves.map((record) => record.trackId!));
+            const list = await pcSnapshot(pc, [
+              ...new Set([...heldTrackIds(pc, stored), ...ids]),
+            ]);
+            const tracks = new Map(
+              [...list.tracks, ...(list.metadataOnly ?? [])].map((track) => [
+                track.id,
+                track,
+              ]),
+            );
+            const check = () => {
+              if (controller.signal.aborted) throw new Error('Cancelled');
+            };
+            let done = 0;
+            for (const id of ids) {
+              check();
+              const track = tracks.get(id);
+              if (
+                !track ||
+                moves.some(
+                  (record) =>
+                    record.trackId === id && record.sha256 !== track.hash,
+                )
+              )
+                throw new Error('Different song');
+              if (
+                !hasFile({ ...track, location }) &&
+                track.size > availableStorage(location).freeBytes
+              )
+                throw new Error('No space');
+              setMoving('保存中：' + done + ' / ' + ids.size + ' 曲');
+              // oxlint-disable-next-line react-doctor/async-await-in-loop -- one download at a time
+              await bring(
+                transfer(location),
+                pc,
+                track,
+                () => {},
+                check,
+                controller.signal,
+              );
+              // oxlint-disable-next-line react-doctor/async-await-in-loop -- only after the row is saved
+              await restoreMovedSong(id, pc.pcId, pc.legacyPcId);
+              done++;
+            }
+            rows = await allSongs();
+          },
+          async storedHash(record) {
+            const row = rows.find(
+              (song) => song.id === record.trackId && song.pcId === pc.pcId,
+            );
+            if (row?.hash !== record.sha256) return;
+            return songFile(row)?.digest('SHA-256');
+          },
+          trash(records) {
+            availableStorage(location);
+            active.current = undefined;
+            setConfirming(true);
+            return native.trash(JSON.stringify(records));
+          },
+        },
+        controller.signal,
+      );
+      reason =
+        Platform.OS === 'android' && Platform.Version < 30
+          ? 'この Android ではゴミ箱に移せません。'
+          : 'ファイルが変わったか、ゴミ箱への移動が許可されませんでした。';
+    } catch (error) {
+      console.warn('[move]', error);
+    } finally {
+      if (controller.signal.aborted) reason = '中止しました。';
+      setResult(
+        count +
+          ' 曲を移しました。' +
+          (chosen.length - count) +
+          ' 曲は元のファイルを残しました。' +
+          (count < chosen.length ? reason : ''),
+      );
+      setMoving('');
+      setConfirming(false);
+      active.current = undefined;
+      busy.current = false;
+      setCancelling(false);
+      setView({ status: 'unchecked' });
+      void deactivateKeepAwake(awakeTag);
+      onEnd();
+    }
+  }
   const storageView: SyncView | undefined = storage.missing
     ? { status: 'sd-missing' }
     : storage.selection?.source
@@ -394,6 +559,24 @@ export function useSync(onEnd: () => void, phone: PhoneSong[]) {
         : (storageView ?? view),
     check,
     outgoing,
+    move,
+    moving,
+    confirming,
+    result,
+    pending,
+    resume(scanned: PhoneSong[]) {
+      if (busy.current) return;
+      const songs = new Map(scanned.map((song) => [song.uri, song]));
+      const remaining = pending.filter((record) => songs.has(record.uri));
+      persist(remaining);
+      if (remaining.length)
+        void move(
+          remaining.map((record) => songs.get(record.uri)!),
+          remaining,
+        );
+      else setResult('元のファイルが見つかりませんでした。');
+    },
+    dismiss: () => setResult(''),
     send,
     cancel,
     cancelling,

@@ -332,6 +332,25 @@ export async function allDeletedSongs(): Promise<DeletedSong[]> {
 }
 
 /** The next sync brings them again. */
+export async function restoreMovedSong(
+  trackId: StoredSong['id'],
+  pcId: PcId,
+  legacyPcId: PcId | null = pcId,
+) {
+  await (
+    await library()
+  )
+    .delete(deletedSongs)
+    .where(
+      and(
+        eq(deletedSongs.trackId, trackId),
+        or(
+          eq(deletedSongs.pcId, pcId),
+          legacyPcId === pcId ? isNull(deletedSongs.pcId) : undefined,
+        ),
+      ),
+    );
+}
 export async function restoreDeletedSongs() {
   await (await library()).delete(deletedSongs);
 }

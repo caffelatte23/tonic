@@ -22,6 +22,8 @@ const json = { 'content-type': 'application/json' };
 const host: SyncHost = {
   library: {
     view: () => ({ lastCheckedAt: null, roots: [], tracks: [], playlists: [] }),
+    byHash: () => [],
+    importUpload: async () => undefined,
     syncTracks: () => [],
     pathOf: () => undefined,
     hasCover: () => false,

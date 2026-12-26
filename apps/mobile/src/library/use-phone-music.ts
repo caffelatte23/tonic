@@ -29,8 +29,10 @@ const permission =
 const settingsHint = 'Android の設定で「写真と動画」を許可すると探せます。';
 const searchKey = 'phone-mp4';
 const video = PermissionsAndroid.PERMISSIONS.READ_MEDIA_VIDEO;
-function nativeMusic() {
+export function nativeMusic() {
   return requireNativeModule<{
+    sha256(uri: string): Promise<import('@tonic/core/sync').ContentHash>;
+    trash(records: string): Promise<string[]>;
     read(previous: string | null): Promise<Scan | null>;
     findMp4(folders: string[] | null): Promise<Mp4[]>;
     renameMp4(uris: string[]): Promise<number>;

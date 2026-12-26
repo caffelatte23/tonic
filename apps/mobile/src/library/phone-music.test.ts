@@ -219,6 +219,9 @@ test('ids are distinct across volumes and legacy rows, even with identical tags'
 test('album and selection delete only synced tracks and phone-only albums have no action', () => {
   const find = finder([synced, { ...phone, title: 'Local' }], []);
   expect(albumSongs(find, find('albums', '')[0]!.key)).toEqual([synced]);
+  expect([...toggled(toggled(new Map(), phone), synced).values()]).toEqual([
+    phone,
+  ]);
   expect([...toggled(toggled(new Map(), synced), phone).values()]).toEqual([
     { pcId: null, id: 1 },
   ]);

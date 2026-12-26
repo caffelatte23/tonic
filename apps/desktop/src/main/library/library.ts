@@ -50,8 +50,10 @@ import type { SyncTrack } from '@tonic/core/sync';
 type Root = { id: number; path: string };
 
 // json_each takes the whole list as one parameter: no limit on its length, unlike `inArray`
-const inList = (column: Column, ids: readonly number[]) =>
-  sql`${column} in (select value from json_each(${JSON.stringify(ids)}))`;
+const inList = (
+  column: Column,
+  ids: readonly number[] | readonly ContentHash[],
+) => sql`${column} in (select value from json_each(${JSON.stringify(ids)}))`;
 
 const nameLength = `名前は 1〜${maxPlaylistName} 文字にしてください`;
 /** A playlist name from the renderer, trimmed, 1 to `maxPlaylistName` characters. */
@@ -791,6 +793,43 @@ export function openLibrary(
       return row && join(row.root, row.relPath);
     },
 
+    byHash(hashes: ContentHash[]) {
+      const rows = db
+        .select({ id: tracks.id, hash: tracks.hash })
+        .from(tracks)
+        .where(and(isNull(tracks.removedAt), inList(tracks.hash, hashes)))
+        .all();
+      const ids = new Map(rows.map((row) => [row.hash, row.id]));
+      return hashes.map((hash) => ids.get(hash) ?? null);
+    },
+    async importUpload(folder: string, path: string) {
+      let id: TrackId | undefined;
+      await serialize(async () => {
+        const root = liveRoots().find((row) => row.path === folder);
+        if (!root) return;
+        const rel = relative(folder, path).replaceAll('\\', '/');
+        await reconcile(root, [rel.slice(0, rel.lastIndexOf('/'))]);
+        const row = db
+          .select({ id: tracks.id, hash: tracks.hash })
+          .from(tracks)
+          .where(
+            and(
+              eq(tracks.rootId, root.id),
+              eq(tracks.relPath, rel),
+              isNull(tracks.removedAt),
+            ),
+          )
+          .get();
+        if (!row) return;
+        if (!row.hash) {
+          const hashed = await hasher.hash(path);
+          if (!hashed) return;
+          landHash(row.id, hashed);
+        }
+        id = row.id;
+      });
+      return id;
+    },
     /** The live songs among `ids` as the phone receives them; a song whose hash is not in yet is left out. */
     syncTracks(ids: Iterable<TrackId>): SyncTrack[] {
       return db
