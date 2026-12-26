@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./browse": "./src/browse.ts",
     "./cover": "./src/cover.ts",
+    "./tag-write": "./src/tag-write.ts",
     "./tags": "./src/tags.ts",
     "./listen": "./src/listen.ts",
     "./queue": "./src/queue.ts",
@@ -21,6 +22,8 @@
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
+    "music-metadata": "^13.0.4",
+    "node-taglib-sharp": "^6.0.3",
     "valibot": "^1.6.0"
   },
   "devDependencies": {
