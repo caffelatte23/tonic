@@ -41,7 +41,7 @@ import {
 import { nativeMusic } from '@/library/use-phone-music';
 import { useStorage } from '@/library/use-storage';
 import { player } from '@/player/use-player';
-import { moveSongs, type Move } from '@/sync/move';
+import { finishMoves, moveSongs, type Move } from '@/sync/move';
 import {
   allowLocalNetwork,
   idsByHash,
@@ -407,7 +407,9 @@ export function useSync(onEnd: () => void, phone: PhoneSong[]) {
     Storage.setItemSync('moves', JSON.stringify(records));
     setPending(records);
   }
-  async function move(chosen: PhoneSong[], records = pending) {
+  const verified = pending.filter((move) => move.verifiedPcId);
+  const interrupted = pending.filter((move) => !move.verifiedPcId);
+  async function move(chosen?: PhoneSong[], records = pending) {
     if (busy.current) {
       setResult('同期が終わってからもう一度お試しください。');
       return;
@@ -415,16 +417,16 @@ export function useSync(onEnd: () => void, phone: PhoneSong[]) {
     busy.current = true;
     const controller = new AbortController();
     active.current = controller;
-    setMoving('PC を探しています…');
+    setMoving(chosen ? 'PC を探しています…' : '元のファイルを確認中…');
     setResult('');
     let count = 0;
     let reason = 'ペアリングした PC に接続できません。';
     try {
       await activateKeepAwakeAsync(awakeTag);
-      const pairing = await loadPairing();
+      const pairing = chosen && (await loadPairing());
       const pc =
         pairing && (await allowLocalNetwork()) && (await findPc(pairing));
-      if (!pc) return;
+      if (chosen && !pc) return;
       reason = '保存場所と空き容量を確認してください。';
       const selection = await storageSelection();
       if (selection.source || hasPendingDownloadDeletion()) return;
@@ -432,96 +434,115 @@ export function useSync(onEnd: () => void, phone: PhoneSong[]) {
       requireStorage(selection);
       const stored = await allSongs();
       let rows = stored;
-      const have = new Set(
-        stored
-          .filter((row) => row.pcId === pc.pcId && hasFile(row))
-          .map((row) => row.hash),
-      );
-      const needed = chosen.reduce(
-        (sum, song) =>
-          sum +
-          (records.some(
-            (record) => record.uri === song.uri && have.has(record.sha256),
-          )
-            ? 0
-            : (song.size ?? 0)),
-        0,
-      );
-      if (needed > availableStorage(location).freeBytes) return;
+
       const native = nativeMusic();
-      reason = '通信または保存に失敗しました。もう一度お試しください。';
-      count = await moveSongs(
-        chosen,
-        records,
-        {
-          persist,
-          progress: setMoving,
-          hash: (uri) => native.sha256(uri),
-          lookup: (hashes) => idsByHash(pc, hashes),
-          upload: (song, hash) => uploadSong(pc, song, controller.signal, hash),
-          async save(moves) {
-            const ids = new Set(moves.map((record) => record.trackId!));
-            const list = await pcSnapshot(pc, [
-              ...new Set([...heldTrackIds(pc, stored), ...ids]),
-            ]);
-            const tracks = new Map(
-              [...list.tracks, ...(list.metadataOnly ?? [])].map((track) => [
-                track.id,
-                track,
-              ]),
-            );
-            const check = () => {
-              if (controller.signal.aborted) throw new Error('Cancelled');
-            };
-            let done = 0;
-            for (const id of ids) {
-              check();
-              const track = tracks.get(id);
-              if (
-                !track ||
-                moves.some(
-                  (record) =>
-                    record.trackId === id && record.sha256 !== track.hash,
-                )
-              )
-                throw new Error('Different song');
-              if (
-                !hasFile({ ...track, location }) &&
-                track.size > availableStorage(location).freeBytes
-              )
-                throw new Error('No space');
-              setMoving('保存中：' + done + ' / ' + ids.size + ' 曲');
-              // oxlint-disable-next-line react-doctor/async-await-in-loop -- one download at a time
-              await bring(
-                transfer(location),
-                pc,
-                track,
-                () => {},
-                check,
-                controller.signal,
-              );
-              // oxlint-disable-next-line react-doctor/async-await-in-loop -- only after the row is saved
-              await restoreMovedSong(id, pc.pcId, pc.legacyPcId);
-              done++;
-            }
-            rows = await allSongs();
-          },
-          async storedHash(record) {
-            const row = rows.find(
-              (song) => song.id === record.trackId && song.pcId === pc.pcId,
-            );
-            if (row?.hash !== record.sha256) return;
-            return songFile(row)?.digest('SHA-256');
-          },
-          trash(records) {
-            availableStorage(location);
-            active.current = undefined;
-            setConfirming(true);
-            return native.trash(JSON.stringify(records));
-          },
+      const check = () => {
+        if (controller.signal.aborted) throw new Error('Cancelled');
+      };
+      const local = {
+        persist,
+        progress: setMoving,
+        hash: (uri: string) => native.sha256(uri),
+        async originals() {
+          const scan = await native.read(null);
+          if (!scan) throw new Error('Missing scan');
+          return scan.songs;
         },
-        controller.signal,
-      );
+        async storedHash(record: Move) {
+          const row = rows.find(
+            (song) =>
+              song.id === record.trackId &&
+              song.pcId === (record.verifiedPcId ?? (pc && pc.pcId)),
+          );
+          if (!row || row.hash !== record.sha256) return null;
+          return songFile(row)?.digest('SHA-256');
+        },
+        trash(records: Move[]) {
+          availableStorage(location);
+          reason = 'ゴミ箱に移せませんでした。もう一度お試しください。';
+          active.current = undefined;
+          setConfirming(true);
+          return native.trash(JSON.stringify(records));
+        },
+      };
+      if (!chosen) {
+        reason = 'ファイルを確認できませんでした。もう一度お試しください。';
+        count = await finishMoves(verified, records, local, check);
+      } else if (pc) {
+        const have = new Set(
+          stored
+            .filter((row) => row.pcId === pc.pcId && hasFile(row))
+            .map((row) => row.hash),
+        );
+        const needed = chosen.reduce(
+          (sum, song) =>
+            sum +
+            (records.some(
+              (record) => record.uri === song.uri && have.has(record.sha256),
+            )
+              ? 0
+              : (song.size ?? 0)),
+          0,
+        );
+        if (needed > availableStorage(location).freeBytes) return;
+        reason = '通信または保存に失敗しました。もう一度お試しください。';
+        count = await moveSongs(
+          chosen,
+          records,
+          {
+            ...local,
+            pcId: pc.pcId,
+            lookup: (hashes) => idsByHash(pc, hashes),
+            upload: (song, hash) =>
+              uploadSong(pc, song, controller.signal, hash),
+            async save(moves) {
+              const ids = new Set(moves.map((record) => record.trackId!));
+              const list = await pcSnapshot(pc, [
+                ...new Set([...heldTrackIds(pc, stored), ...ids]),
+              ]);
+              const tracks = new Map(
+                [...list.tracks, ...(list.metadataOnly ?? [])].map((track) => [
+                  track.id,
+                  track,
+                ]),
+              );
+              let done = 0;
+              for (const id of ids) {
+                check();
+                const track = tracks.get(id);
+                if (
+                  !track ||
+                  moves.some(
+                    (record) =>
+                      record.trackId === id && record.sha256 !== track.hash,
+                  )
+                )
+                  throw new Error('Different song');
+                if (
+                  !hasFile({ ...track, location }) &&
+                  track.size > availableStorage(location).freeBytes
+                )
+                  throw new Error('No space');
+                setMoving('保存中：' + done + ' / ' + ids.size + ' 曲');
+                // oxlint-disable-next-line react-doctor/async-await-in-loop -- one download at a time
+                await bring(
+                  transfer(location),
+                  pc,
+                  track,
+                  () => {},
+                  check,
+                  controller.signal,
+                );
+                // oxlint-disable-next-line react-doctor/async-await-in-loop -- only after the row is saved
+                await restoreMovedSong(id, pc.pcId, pc.legacyPcId);
+                done++;
+              }
+              rows = await allSongs();
+            },
+          },
+          controller.signal,
+        );
+      }
       reason =
         Platform.OS === 'android' && Platform.Version < 30
           ? 'この Android ではゴミ箱に移せません。'
@@ -530,12 +551,13 @@ export function useSync(onEnd: () => void, phone: PhoneSong[]) {
       console.warn('[move]', error);
     } finally {
       if (controller.signal.aborted) reason = '中止しました。';
+      const total = chosen?.length ?? verified.length;
       setResult(
         count +
-          ' 曲を移しました。' +
-          (chosen.length - count) +
+          (chosen ? ' 曲を移しました。' : ' 曲をゴミ箱へ移しました。') +
+          (total - count) +
           ' 曲は元のファイルを残しました。' +
-          (count < chosen.length ? reason : ''),
+          (count < total ? reason : ''),
       );
       setMoving('');
       setConfirming(false);
@@ -563,16 +585,19 @@ export function useSync(onEnd: () => void, phone: PhoneSong[]) {
     moving,
     confirming,
     result,
-    pending,
+    pending: interrupted,
+    originals: verified.length,
+    retryTrash: () => move(),
     resume(scanned: PhoneSong[]) {
       if (busy.current) return;
       const songs = new Map(scanned.map((song) => [song.uri, song]));
-      const remaining = pending.filter((record) => songs.has(record.uri));
-      persist(remaining);
+      const remaining = interrupted.filter((record) => songs.has(record.uri));
+      const records = [...verified, ...remaining];
+      persist(records);
       if (remaining.length)
         void move(
           remaining.map((record) => songs.get(record.uri)!),
-          remaining,
+          records,
         );
       else setResult('元のファイルが見つかりませんでした。');
     },

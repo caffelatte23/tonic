@@ -72,7 +72,8 @@ export function MoveStatus() {
   const { sync, phone } = useLibrary();
   const { theme } = useAppTheme();
   const resume = sync.pending.length > 0 && phone.status === 'ready';
-  if (!sync.moving && !sync.result && !resume) return null;
+  const retry = sync.originals > 0 && phone.status === 'ready';
+  if (!sync.moving && !sync.result && !resume && !retry) return null;
   return (
     <View style={{ padding: theme.space[3], gap: theme.space[2] }}>
       {!!(sync.moving || sync.result) && (
@@ -92,6 +93,14 @@ export function MoveStatus() {
         />
       ) : (
         <>
+          {retry && (
+            <>
+              <Text style={[theme.text.body, { color: theme.colors.text }]}>
+                移した曲の元のファイルが {sync.originals} 曲残っています
+              </Text>
+              <Button compact label='ゴミ箱へ移す' onPress={sync.retryTrash} />
+            </>
+          )}
           {resume && (
             <Button
               compact
