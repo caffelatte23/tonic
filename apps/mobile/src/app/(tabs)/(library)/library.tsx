@@ -12,6 +12,7 @@ import {
   type Find,
 } from '@/library/browse';
 import { CoverGrid } from '@/library/cover-grid';
+import { DraftButton } from '@/library/draft-sheet';
 import { LineList } from '@/library/line-list';
 import { Mp4Notice } from '@/library/mp4-notice';
 import { useLibrary } from '@/library/use-library';
@@ -27,15 +28,22 @@ export default function LibraryScreen() {
         <Note text='曲の一覧を読み込めませんでした。アプリを開き直してください。' />
       )}
       {songs.status === 'ready' &&
-        (songs.count === 0 ? <Empty /> : <Browse find={songs.find} />)}
+        (songs.count === 0 && !songs.find('playlists', '').length ? (
+          <>
+            <DraftButton />
+            <Empty />
+          </>
+        ) : (
+          <Browse find={songs.find} empty={!songs.count} />
+        ))}
     </Screen>
   );
 }
 
-function Browse({ find }: { find: Find }) {
+function Browse({ find, empty }: { find: Find; empty: boolean }) {
   const { theme } = useAppTheme();
   const { space, layout } = theme;
-  const [view, setView] = useState<BrowseView>('albums');
+  const [view, setView] = useState<BrowseView>(empty ? 'playlists' : 'albums');
   const lines = useMemo(() => viewLines(find, view), [find, view]);
   return (
     <View style={{ flex: 1, gap: space[3] }}>
@@ -45,8 +53,13 @@ function Browse({ find }: { find: Find }) {
         onPress={() => router.push('/search')}
       />
       <ViewSwitch view={view} onChange={setView} />
+      {view === 'playlists' && <DraftButton />}
       {lines.length === 0 ? (
-        <Note text='スマホにはまだプレイリストがありません。PCの Tonic の「同期」でプレイリストを選んでから、「同期」タブで同期してください。' />
+        view === 'playlists' ? (
+          <Note text='曲を長押しして「プレイリストに追加」を選べます。' />
+        ) : (
+          <Empty />
+        )
       ) : (
         <View style={{ flex: 1, marginHorizontal: -layout.phonePaddingX }}>
           {view === 'albums' ? (

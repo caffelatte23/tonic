@@ -1,20 +1,22 @@
 import { Text, View } from 'react-native';
 
 import { Button } from '@/components/button';
+import { DraftButton } from '@/library/draft-sheet';
 import { useLibrary } from '@/library/use-library';
 import { useAppTheme } from '@/theme/app-theme';
 
 import type { PhoneSong } from '@/library/phone-music';
+import type { Selection } from '@/library/selection';
 
 /** Below a list whose songs are being selected: how many are, and what to do with them. */
 export function SelectionBar({
-  count,
+  selection,
   phone,
   synced,
   onCancel,
   onDelete,
 }: {
-  count: number;
+  selection: Selection;
   phone: PhoneSong[];
   synced: number;
   onCancel: () => void;
@@ -41,9 +43,12 @@ export function SelectionBar({
         accessibilityLiveRegion='polite'
         style={[theme.text.body, { flexGrow: 1, color: colors.text }]}
       >
-        {count}曲を選択中
+        {selection.size}曲を選択中
       </Text>
       <Button label='キャンセル' kind='secondary' compact onPress={onCancel} />
+      {selection.size > 0 && (
+        <DraftButton selection={selection} onDone={onCancel} />
+      )}
       {phone.length > 0 && (
         <Button
           label='Tonic の保存場所へ移す'

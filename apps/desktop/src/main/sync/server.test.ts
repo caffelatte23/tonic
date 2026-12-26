@@ -75,6 +75,7 @@ function setup(change: Partial<SyncHost['library']> = {}) {
   const onProgress = vi.fn<SyncHost['onProgress']>();
   const app = syncApp(pairing, 'DESK', {
     library: {
+      importPhonePlaylist: library.importPhonePlaylist,
       byHash: library.byHash,
       importUpload: library.importUpload,
       view: library.view,
@@ -85,6 +86,9 @@ function setup(change: Partial<SyncHost['library']> = {}) {
       ...change,
     },
     coverPath: (id) => join(work, `${id}.jpg`),
+    saveSelection: (value) => {
+      selection = value;
+    },
     selection: () => selection,
     onPaired: () => {},
     onStorage: () => {},
@@ -103,7 +107,16 @@ function setup(change: Partial<SyncHost['library']> = {}) {
       await (await post('/v1/tracks', JSON.stringify({ heldTrackIds }))).json(),
     )!;
   const list = async () => (await snapshot()).tracks;
-  return { app, headers, get, post, list, snapshot, onProgress };
+  return {
+    pcId: pairing.pcId,
+    app,
+    headers,
+    get,
+    post,
+    list,
+    snapshot,
+    onProgress,
+  };
 }
 
 const titles = (tracks: SyncTrack[]) => tracks.map(({ title }) => title);
@@ -555,4 +568,29 @@ test('hash lookup and verified upload with unknown size', async () => {
   const { id } = (await response.json()) as { id: TrackId };
   expect(library.syncTracks([id])[0]?.hash).toBe(hash);
   expect(await (await upload(hash)).json()).toEqual({ id });
+});
+
+test('a phone playlist survives a retry and joins the selection in order', async () => {
+  const { pcId, post, snapshot } = setup();
+  const [one, two] = library.view().tracks;
+  const body = JSON.stringify({
+    id: crypto.randomUUID(),
+    name: '朝',
+    songs: [
+      { id: two!.id, pcId },
+      { ...one, id: undefined },
+      { id: one!.id, pcId: crypto.randomUUID() },
+      { ...one, id: undefined, title: 'absent' },
+    ],
+  });
+  const send = async () => (await post('/v1/phone-playlist', body)).json();
+  const before = library.view().playlists.length;
+  const receipt = await send();
+  expect(receipt).toMatchObject({ dropped: 2 });
+  selection = emptySelection;
+  expect(await send()).toEqual(receipt);
+  expect(library.view().playlists).toHaveLength(before + 1);
+  expect((await snapshot()).playlists).toMatchObject([
+    { name: '朝', trackIds: [two!.id, one!.id] },
+  ]);
 });

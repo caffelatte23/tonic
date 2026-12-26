@@ -506,7 +506,8 @@ void app.whenReady().then(() => {
       startSync(join(app.getPath('userData'), 'pairing.json'), {
         library,
         coverPath: covers.smallPath,
-        selection: () => readSelection(selectionFile),
+        saveSelection: (selection) => saveSelection(selectionFile, selection),
+        selection: (missing) => readSelection(selectionFile, missing),
         onPaired: () => win.webContents.send('sync:paired'),
         onStorage: () => win.webContents.send('sync:storage'),
         onProgress: (device, progress) => {

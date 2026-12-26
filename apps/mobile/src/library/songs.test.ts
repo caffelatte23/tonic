@@ -34,6 +34,9 @@ import {
 } from '@/library/files';
 import { moveDownloads, MoveNoRoom } from '@/library/move-downloads';
 import {
+  allDrafts,
+  createDraft,
+  editDraft,
   allDeletedSongs,
   allPlaylists,
   allPlays,
@@ -2324,4 +2327,74 @@ describe('deleting songs', () => {
       expect(raw.prepare('select * from deleted_songs').all()).toEqual([]);
     }
   });
+});
+
+test('draft edits survive an old PC, failed upload and missing snapshot until the linked playlist arrives', async () => {
+  const id = crypto.randomUUID();
+  const one = { pcId, id: 1 as TrackId };
+  const two = { pcId, id: 2 as TrackId };
+  await createDraft({ id, name: '初', songs: [one, two] });
+  const current = async () => (await allDrafts()).find((d) => d.id === id)!;
+  await editDraft(await current(), { name: '朝', songs: [two, one] });
+  expect(await current()).toMatchObject({ name: '朝', songs: [two, one] });
+  await editDraft(await current(), { songs: [two] });
+  const notify = vi.fn<(message: string) => void>();
+  const playlistId = 123 as PlaylistId;
+  const sendPlaylist = vi
+    .fn<NonNullable<SyncPorts['drafts']>['sendPlaylist']>()
+    .mockResolvedValueOnce(null)
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue({ playlistId, dropped: 1 });
+  const drafts = { allDrafts, editDraft, notify, sendPlaylist };
+  await syncWith({ tracks: [], playlists: [] }, { drafts });
+  expect((await current()).sentTo).toBeNull();
+  await syncWith({ tracks: [], playlists: [] }, { drafts });
+  expect((await current()).sentTo).toBeNull();
+  await syncWith({ tracks: [], playlists: [] }, { drafts });
+  expect(await current()).toMatchObject({ songs: [two], sentTo: pcId });
+  await expect(editDraft(await current(), null)).rejects.toThrow(
+    'Playlist changed',
+  );
+  await syncWith(
+    { tracks: [], playlists: [{ id: playlistId, name: '朝', trackIds: [] }] },
+    { drafts },
+  );
+  expect(await current()).toBeUndefined();
+  expect(notify).toHaveBeenCalledWith(
+    expect.stringContaining('PC にない 1 曲'),
+  );
+  expect(sendPlaylist).toHaveBeenCalledTimes(3);
+});
+
+test('migration 0010 adds drafts without changing phone plays or PC playlists', async () => {
+  const name = 'before-drafts.db';
+  const raw = testDatabase(name);
+  const db = drizzle(openDatabaseSync(name));
+  await migrate(db, {
+    ...migrations,
+    journal: { entries: migrations.journal.entries.slice(0, 10) },
+  });
+  raw.exec(
+    "insert into playlists(id,name,trackIds) values(1,'Saved','[1,2]'); insert into phone_plays(id,songKey,kind,at) values('event','key','play',1)",
+  );
+  const previous = () =>
+    ['playlists', 'phone_plays'].map((table) =>
+      raw.prepare('select * from ' + table).all(),
+    );
+  const rows = previous();
+  await migrateLibrary(db);
+  expect(previous()).toEqual(rows);
+  expect(raw.prepare('select * from drafts').all()).toEqual([]);
+});
+test('deleting a draft leaves the other draft untouched', async () => {
+  const first = { id: crypto.randomUUID(), name: 'one', songs: [] };
+  const second = { ...first, id: crypto.randomUUID() };
+  await createDraft(first);
+  await createDraft(second);
+  await editDraft(
+    (await allDrafts()).find((item) => item.id === first.id)!,
+    null,
+  );
+  expect(await allDrafts()).toMatchObject([second]);
+  await editDraft((await allDrafts())[0]!, null);
 });

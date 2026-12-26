@@ -7,11 +7,12 @@ import {
   views,
   type Group,
 } from '@tonic/core/browse';
+import { phoneSongKey } from '@tonic/core/sync';
 
 import { isSynced, type Song } from '@/library/phone-music';
 import { songKey } from '@/library/song-id';
 
-import type { StoredPlay, StoredPlaylist } from '@/library/songs';
+import type { Draft, StoredPlay, StoredPlaylist } from '@/library/songs';
 
 export type BrowseView = keyof typeof views | 'playlists';
 /** The views that list groups to open. */
@@ -25,6 +26,7 @@ export type Find = (view: BrowseView, query: string) => SongGroup[];
 export function finder(
   songs: readonly Song[],
   playlists: readonly Omit<StoredPlaylist, 'smart'>[],
+  drafts: Draft[] = [],
 ): Find {
   const find = browser(views, songs);
   const byId = new Map(songs.map((track) => [songKey(track), track]));
@@ -33,6 +35,22 @@ export function finder(
     label: name,
     tracks: trackIds.flatMap((id) => byId.get(songKey({ id, pcId })) ?? []),
   }));
+  if (drafts.length) {
+    const tags = new Map(songs.map((song) => [phoneSongKey(song), song]));
+    groups.unshift(
+      ...drafts.map((draft) => ({
+        key: draft.id,
+        label: draft.name,
+        sub: draft.sentTo ? 'PC から受信待ち' : 'PC に送る前',
+        tracks: draft.songs.flatMap(
+          (song) =>
+            ('id' in song
+              ? byId.get(songKey(song))
+              : tags.get(phoneSongKey(song))) ?? [],
+        ),
+      })),
+    );
+  }
   return (view, query) => (view === 'playlists' ? groups : find(view, query));
 }
 

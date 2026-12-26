@@ -17,6 +17,7 @@ import {
   type Line,
 } from '@/library/browse';
 import { Tile } from '@/library/cover-grid';
+import { DraftButton } from '@/library/draft-sheet';
 import { LineList } from '@/library/line-list';
 import { type Song } from '@/library/phone-music';
 import { phoneHistory, allPlays, type StoredPlay } from '@/library/songs';
@@ -89,6 +90,7 @@ export default function GroupScreen() {
       >
         {group.label}
       </Text>
+      <EditDraft id={group.key} view={opened.view} />
       {groupFacts(opened.view, group).map((fact) => (
         <Text key={fact} style={[theme.text.body, { color: colors.textSub }]}>
           {fact}
@@ -189,4 +191,10 @@ export default function GroupScreen() {
       covers={artist}
     />
   );
+}
+
+function EditDraft({ id, view }: { id: string; view: string }) {
+  const draft = useLibrary().drafts.find((item) => item.id === id);
+  if (view !== 'playlists' || !draft || draft.sentTo) return null;
+  return <DraftButton draft={draft} onDeleted={() => router.back()} />;
 }

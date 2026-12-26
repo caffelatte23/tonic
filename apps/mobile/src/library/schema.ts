@@ -8,6 +8,7 @@ import {
 
 import type { StorageLocation } from '@/library/storage-volume';
 import type {
+  PhonePlaylist,
   ContentHash,
   PcId,
   PlaylistId,
@@ -125,3 +126,12 @@ export const deletedSongs = sqliteTable(
       .where(sql`${pcId} is null`),
   ],
 );
+
+export const drafts = sqliteTable('drafts', {
+  id: text().primaryKey(),
+  name: text().notNull(),
+  songs: text({ mode: 'json' }).$type<PhonePlaylist['songs']>().notNull(),
+  sentTo: text().$type<PcId>(),
+  playlistId: integer().$type<PlaylistId>(),
+  dropped: integer(),
+});

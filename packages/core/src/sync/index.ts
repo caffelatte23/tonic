@@ -376,3 +376,23 @@ export function matchingSongs<T extends SongTags>(
     return null;
   });
 }
+
+export const maxPlaylistName = 100;
+export const phonePlaylist = v.object({
+  id: uuid,
+  name: v.pipe(
+    v.string(),
+    v.trim(),
+    v.minLength(1),
+    v.maxLength(maxPlaylistName),
+  ),
+  songs: v.array(
+    v.union([v.object({ id: trackId, pcId: v.nullable(pcId) }), songTags]),
+  ),
+});
+export type PhonePlaylist = v.InferOutput<typeof phonePlaylist>;
+export const parsePlaylistReceipt = (value: unknown) =>
+  parseOrNull(
+    v.object({ playlistId: rowId<PlaylistId>(), dropped: count }),
+    value,
+  );

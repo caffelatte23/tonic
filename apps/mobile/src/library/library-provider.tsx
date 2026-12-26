@@ -8,7 +8,7 @@ import {
 
 import { finder, type BrowseView } from '@/library/browse';
 import { mergeSongs, type PhoneSong } from '@/library/phone-music';
-import { allPlaylists, allSongs } from '@/library/songs';
+import { allDrafts, allPlaylists, allSongs } from '@/library/songs';
 import { LibraryContext, type Songs } from '@/library/use-library';
 import { usePhoneMusic } from '@/library/use-phone-music';
 import { player } from '@/player/use-player';
@@ -21,6 +21,7 @@ const logSince = (started: number, what: string) =>
   );
 
 type Synced = {
+  drafts: Awaited<ReturnType<typeof allDrafts>>;
   tracks: Awaited<ReturnType<typeof allSongs>>;
   playlists: Awaited<ReturnType<typeof allPlaylists>>;
 };
@@ -33,7 +34,7 @@ function librarySongs(
   const tracks = mergeSongs(synced.tracks, phone);
   const playlists = synced.playlists;
   const count = tracks.length;
-  const find = finder(tracks, playlists);
+  const find = finder(tracks, playlists, synced.drafts);
   logSince(started, `index ${count} songs`);
 
   const sorted = new Set<BrowseView>();
@@ -64,10 +65,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
   const read = useCallback(() => {
     const started = performance.now();
-    Promise.all([allSongs(), allPlaylists()]).then(
-      ([tracks, playlists]) => {
+    Promise.all([allSongs(), allPlaylists(), allDrafts()]).then(
+      ([tracks, playlists, drafts]) => {
         logSince(started, `${tracks.length} songs read`);
-        setSynced({ tracks, playlists });
+        setSynced({ tracks, playlists, drafts });
       },
       (error: unknown) => {
         console.warn('[library] not read', error);
@@ -81,6 +82,12 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (songs.status === 'ready') player.refresh(songs.playable);
   }, [songs]);
-  const library = { songs, sync, phone };
+  const library = {
+    songs,
+    sync,
+    phone,
+    read,
+    drafts: typeof synced === 'string' ? [] : synced.drafts,
+  };
   return <LibraryContext value={library}>{children}</LibraryContext>;
 }

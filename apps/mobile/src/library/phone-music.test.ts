@@ -216,14 +216,16 @@ test('ids are distinct across volumes and legacy rows, even with identical tags'
   expect(new Set([synced, phone, other].map(songKey)).size).toBe(3);
   expect(mergeSongs([], [phone, other])).toEqual([phone, other]);
 });
-test('album and selection delete only synced tracks and phone-only albums have no action', () => {
+test('selection mixes sources, album deletion only includes synced tracks and phone-only albums have no action', () => {
   const find = finder([synced, { ...phone, title: 'Local' }], []);
   expect(albumSongs(find, find('albums', '')[0]!.key)).toEqual([synced]);
   expect([...toggled(toggled(new Map(), phone), synced).values()]).toEqual([
     phone,
+    { pcId: null, id: 1 },
   ]);
   expect([...toggled(toggled(new Map(), synced), phone).values()]).toEqual([
     { pcId: null, id: 1 },
+    phone,
   ]);
   expect(viewLines(finder([phone], []), 'albums')[0]).toMatchObject({
     phoneOnly: true,
@@ -324,4 +326,29 @@ test('a missing card remains browsable and matches again when reinserted', () =>
     { key: 'sd/Music/', count: 0, hasChildren: false },
   ]);
   expect(selectedSongs([phone], { mode: 'folders', folders })).toEqual([phone]);
+});
+
+test('a draft plays both sources in order and shows that it is pending', () => {
+  const local = { ...phone, title: 'Local' };
+  const find = finder(
+    [synced, local],
+    [],
+    [
+      {
+        id: 'draft',
+        name: '朝',
+        songs: [
+          { ...metadata, title: local.title },
+          { id: synced.id, pcId: null },
+        ],
+        sentTo: null,
+        playlistId: null,
+        dropped: null,
+      },
+    ],
+  );
+  expect(find('playlists', '')[0]?.tracks).toEqual([local, synced]);
+  expect(viewLines(find, 'playlists')[0]).toMatchObject({
+    sub: expect.stringContaining('PC に送る前'),
+  });
 });

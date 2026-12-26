@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { emptySelection, type PlaylistId } from '@tonic/core';
 import { expect, test } from 'vitest';
 
-import { loadSelection, saveSelection } from './selection.ts';
+import { readSelection, loadSelection, saveSelection } from './selection.ts';
 
 const tempFile = () =>
   join(mkdtempSync(join(tmpdir(), 'tonic-selection-')), 'sync-selection.json');
@@ -26,7 +26,9 @@ test.each(['', '{', 'null', '{"playlists":[0],"albums":[]}'])(
   (text) => {
     const file = tempFile();
     expect(loadSelection(file)).toEqual(emptySelection);
+    expect(readSelection(file, emptySelection)).toEqual(emptySelection);
     writeFileSync(file, text);
+    expect(readSelection(file, emptySelection)).toBeNull();
     expect(loadSelection(file)).toEqual(emptySelection);
   },
 );

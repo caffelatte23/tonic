@@ -1,6 +1,9 @@
+import { useState } from 'react';
+
 import { Button } from '@/components/button';
 import { Sheet } from '@/components/sheet';
 import { DeleteSheet } from '@/library/delete-sheet';
+import { DraftSheet } from '@/library/draft-sheet';
 import { isSynced, type Song } from '@/library/phone-music';
 
 /** What can be done with a song; with `confirm`, only whether to delete it. */
@@ -19,6 +22,8 @@ export function SongSheet({
   onConfirm: () => void;
   onClose: () => void;
 }) {
+  const [adding, setAdding] = useState(false);
+  if (adding) return <DraftSheet selected={[track]} onClose={onClose} />;
   if (confirm && isSynced(track))
     return <DeleteSheet ids={[track]} onClose={onClose} />;
   return (
@@ -29,6 +34,11 @@ export function SongSheet({
           onClose();
           onPlayNext(track);
         }}
+      />
+      <Button
+        label='プレイリストに追加'
+        kind='secondary'
+        onPress={() => setAdding(true)}
       />
       <Button label='選択' kind='secondary' onPress={onSelect} />
       {isSynced(track) && (

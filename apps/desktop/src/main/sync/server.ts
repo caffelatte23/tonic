@@ -6,6 +6,7 @@ import { Readable } from 'node:stream';
 import { createAdaptorServer } from '@hono/node-server';
 import { sValidator } from '@hono/standard-validator';
 import {
+  emptySelection,
   albumKey,
   isCoverId,
   selectedPlaylists,
@@ -18,6 +19,7 @@ import {
   hashRequest,
   helloQuery,
   matchingSongs,
+  phonePlaylist,
   phoneTracks,
   parseUploadInfo,
   formatOf,
@@ -53,6 +55,7 @@ const limitSyncBody = bodyLimit({ maxSize: 4 * 1024 * 1024 });
 export type SyncHost = {
   library: Pick<
     Library,
+    | 'importPhonePlaylist'
     | 'byHash'
     | 'importUpload'
     | 'view'
@@ -62,7 +65,8 @@ export type SyncHost = {
     | 'record'
   >;
   coverPath(id: CoverId): string;
-  selection(): SyncSelection | null;
+  saveSelection(selection: SyncSelection): void;
+  selection(missing?: SyncSelection): SyncSelection | null;
   onPaired(): void;
   onStorage(): void;
   onProgress(device: string, progress: SyncProgress): void;
@@ -205,6 +209,44 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
     },
   );
 
+  app.post(
+    '/v1/phone-playlist',
+    limitSyncBody,
+    sValidator('json', phonePlaylist),
+    (c) => {
+      const selection = host.selection(emptySelection);
+      const { roots, tracks } = host.library.view();
+      if (!selection || !roots.length) return c.body(null, 409);
+      const { id, name, songs } = c.req.valid('json');
+      const matches = matchingSongs(
+        tracks.map((track) => ({
+          ...track,
+          discNo: track.discNo ?? track.derivedDiscNo ?? null,
+        })),
+        songs.filter((song) => 'title' in song),
+      );
+      let index = 0;
+      const ids = songs.flatMap((song) =>
+        'id' in song
+          ? song.pcId === pairing.pcId
+            ? [song.id]
+            : []
+          : (matches[index++]?.id ?? []),
+      );
+      const { playlistId, dropped } = host.library.importPhonePlaylist(
+        id,
+        name,
+        ids,
+        songs.length,
+      );
+      if (!selection.playlists.includes(playlistId))
+        host.saveSelection({
+          ...selection,
+          playlists: [...selection.playlists, playlistId],
+        });
+      return c.json({ playlistId, dropped });
+    },
+  );
   for (const path of ['/v1/phone-tracks', '/v1/phone-track-ids'])
     app.post(path, limitSyncBody, sValidator('json', phoneTracks), (c) => {
       const { roots, tracks } = host.library.view();

@@ -1,4 +1,6 @@
 import {
+  parsePlaylistReceipt,
+  type PhonePlaylist,
   parseHashIds,
   parseUploaded,
   type ContentHash,
@@ -440,4 +442,17 @@ export async function uploadSong(
   } finally {
     signal.removeEventListener('abort', abort);
   }
+}
+
+export async function sendPlaylist(
+  pc: Pairing,
+  { id, name, songs }: PhonePlaylist,
+) {
+  const response = await post(pc, 'phone-playlist', { id, name, songs });
+  if (response.status === 404) return null;
+  const receipt = response.ok
+    ? parsePlaylistReceipt(await response.json())
+    : null;
+  if (!receipt) throw new Error('Invalid playlist receipt');
+  return receipt;
 }

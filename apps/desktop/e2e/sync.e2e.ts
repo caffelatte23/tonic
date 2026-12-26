@@ -821,3 +821,19 @@ test('phone upload enters the watched library and stops being offered', async ()
     ),
   ).toEqual(body);
 });
+
+test('a phone playlist joins a fresh selection on the first sync', async () => {
+  const page = await launch(join(work, 'drafts'));
+  await addMusic(page);
+  const phone = await pairPhone(page);
+  await openSync(page);
+  const draft = { id: randomUUID(), name: '朝の散歩', songs: [] };
+  const send = async () => (await phone.send('phone-playlist', draft)).json();
+  const receipt = await send();
+  expect(receipt).toMatchObject({ dropped: 0 });
+  expect(await send()).toEqual(receipt);
+  expect((await phone.snapshot()).playlists).toMatchObject([
+    { name: draft.name, trackIds: [] },
+  ]);
+  await page.getByText(draft.name).first().waitFor({ timeout: 5000 });
+});

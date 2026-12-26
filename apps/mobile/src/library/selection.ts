@@ -7,8 +7,6 @@ import type { Line } from '@/library/browse';
 export type Selection = ReadonlyMap<string, SongId | PhoneSong>;
 
 export function toggled(selection: Selection, song: Song): Selection {
-  const first = selection.values().next().value;
-  if (first && 'pcId' in first !== isSynced(song)) return selection;
   const next = new Map(selection);
   const key = songKey(song);
   if (!next.delete(key))
