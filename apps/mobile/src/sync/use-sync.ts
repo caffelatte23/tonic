@@ -39,6 +39,8 @@ import { useStorage } from '@/library/use-storage';
 import { player } from '@/player/use-player';
 import {
   allowLocalNetwork,
+  missingOnPc,
+  uploadSong,
   downloadCover,
   findPc,
   forgetPairing,
@@ -60,6 +62,7 @@ import {
   type SyncState,
 } from '@/sync/run';
 
+import type { PhoneSong } from '@/library/phone-music';
 import type { SongId } from '@/library/song-id';
 import type { Pairing } from '@tonic/core/sync';
 
@@ -141,7 +144,13 @@ const awakeTag = 'sync';
 const lastSyncKey = 'lastSyncAt';
 
 /** The shared tab state. `onEnd` refreshes the library after each attempt to sync. */
-export function useSync(onEnd: () => void) {
+export function useSync(onEnd: () => void, phone: PhoneSong[]) {
+  const [outgoing, setOutgoing] = useState<{
+    songs: PhoneSong[];
+    message?: string;
+    sending?: boolean;
+  }>();
+
   const [lastSyncAt, setLastSyncAt] = useState(() => {
     const time = Number(Storage.getItemSync(lastSyncKey));
     return Number.isFinite(time) && time > 0 ? time : null;
@@ -197,6 +206,7 @@ export function useSync(onEnd: () => void) {
     async (confirmed?: Extract<SyncView, { status: 'ready' }>) => {
       if (busy.current || !storageReady) return;
       busy.current = true;
+      setOutgoing(undefined);
       setView({ status: 'looking' });
       let monitor: ReturnType<typeof setInterval> | undefined;
       let location: StorageLocation = 'internal';
@@ -275,6 +285,16 @@ export function useSync(onEnd: () => void) {
             syncSnapshot,
             hasFile: (track) => hasFile({ ...track, location }),
           });
+          if (phone.length) {
+            const result = await missingOnPc(pc, phone).catch(
+              () => 'PC の曲を確認できませんでした。',
+            );
+            setOutgoing(
+              typeof result === 'string'
+                ? { songs: [], message: result }
+                : { songs: result },
+            );
+          }
           availableStorage(location);
           setView({
             status: 'ready',
@@ -309,8 +329,58 @@ export function useSync(onEnd: () => void) {
         }
       }
     },
-    [onEnd, storageReady],
+    [onEnd, storageReady, phone],
   );
+
+  async function send() {
+    if (busy.current || view.status !== 'ready' || !outgoing?.songs.length)
+      return;
+    busy.current = true;
+    const controller = new AbortController();
+    active.current = controller;
+    let done = 0;
+    const progress = (message: string) =>
+      setOutgoing({ songs: [], sending: true, message });
+    progress('PC に送る曲を確認しています…');
+    try {
+      await activateKeepAwakeAsync(awakeTag);
+      const pairing = await loadPairing();
+      const pc = pairing?.pcId === view.pcId && (await findPc(pairing));
+      if (!pc) throw new Error('PC unavailable');
+      const selected = new Set(phone);
+      const songs = await missingOnPc(
+        pc,
+        outgoing.songs.filter((song) => selected.has(song)),
+      );
+      if (typeof songs === 'string')
+        return setOutgoing({ songs: [], message: songs });
+      for (const song of songs) {
+        progress(`PC に送信中：${done} / ${songs.length} 曲`);
+        // oxlint-disable-next-line react-doctor/async-await-in-loop -- keep one file in flight so cancel stops the transfer
+        await uploadSong(pc, song, controller.signal);
+        done++;
+      }
+      setOutgoing({
+        songs: [],
+        message: done
+          ? `PC に ${done} 曲送りました。`
+          : 'PC にないスマホの曲：0 曲',
+      });
+    } catch {
+      setOutgoing({
+        songs: outgoing.songs,
+        message:
+          (controller.signal.aborted
+            ? '送信を中止しました。'
+            : '送信できませんでした。') + `（${done} 曲送信済み）`,
+      });
+    } finally {
+      active.current = undefined;
+      busy.current = false;
+      setCancelling(false);
+      void deactivateKeepAwake(awakeTag);
+    }
+  }
 
   const storageView: SyncView | undefined = storage.missing
     ? { status: 'sd-missing' }
@@ -323,6 +393,8 @@ export function useSync(onEnd: () => void) {
         ? view
         : (storageView ?? view),
     check,
+    outgoing,
+    send,
     cancel,
     cancelling,
     lastSyncAt,

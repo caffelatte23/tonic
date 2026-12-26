@@ -1,5 +1,7 @@
 import {
   parseHello,
+  formatOf,
+  type UploadInfo,
   parsePairResponse,
   parseTrackList,
   pcHost,
@@ -23,6 +25,7 @@ import { saveCover } from '@/library/files';
 import { songTotals } from '@/library/songs';
 import { pairingKey, readSavedPairing } from '@/sync/saved-pairing';
 
+import type { PhoneSong } from '@/library/phone-music';
 import type { StorageLocation, StorageVolume } from '@/library/storage-volume';
 
 const maxLanAddresses = 8;
@@ -304,5 +307,86 @@ export async function reportStorage(
       console.warn(`[sync] storage report refused: ${response.status}`);
   } catch (error) {
     console.warn('[sync] storage report failed', error);
+  }
+}
+
+export async function missingOnPc(pc: Pairing, songs: PhoneSong[]) {
+  const supported = songs.filter(
+    (song) => song.fileName?.includes('.') && formatOf(song.fileName),
+  );
+  const missing: PhoneSong[] = [];
+  for (let i = 0; i < supported.length; i += 2000) {
+    const batch = supported.slice(i, i + 2000);
+    const response = await post(
+      pc,
+      'phone-tracks',
+      batch.map(
+        ({
+          title,
+          artist,
+          album,
+          albumArtist,
+          trackNo,
+          discNo,
+          durationMs,
+          missingTitle,
+        }) => ({
+          title,
+          artist,
+          album,
+          albumArtist,
+          trackNo,
+          discNo,
+          durationMs,
+          missingTitle,
+        }),
+      ),
+    );
+    if (response.status === 404)
+      return 'PC の Tonic を更新すると曲を送れます。';
+    if (response.status === 409) return 'PC で音楽フォルダを追加してください。';
+    const flags: unknown = response.ok ? await response.json() : null;
+    if (
+      !Array.isArray(flags) ||
+      flags.length !== batch.length ||
+      !flags.every((flag) => typeof flag === 'boolean')
+    )
+      throw new Error('Invalid song comparison');
+    missing.push(...batch.filter((_, index) => flags[index]));
+  }
+  return missing;
+}
+
+export async function uploadSong(
+  pc: Pairing,
+  song: PhoneSong,
+  signal: AbortSignal,
+) {
+  const { fileName, artist, albumArtist, album, size, uri } = song;
+  if (!fileName || signal.aborted) throw new Error('Upload unavailable');
+  const info: UploadInfo = { fileName, artist, albumArtist, album, size };
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', v1(pc) + '/upload');
+  xhr.setRequestHeader('authorization', bearer(pc).authorization);
+  xhr.setRequestHeader('content-type', 'application/octet-stream');
+  xhr.setRequestHeader(
+    'x-tonic-song',
+    encodeURIComponent(JSON.stringify(info)),
+  );
+  const abort = () => xhr.abort();
+  signal.addEventListener('abort', abort);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const fail = () => reject(new Error('Upload failed'));
+      xhr.onload = () => (xhr.status === 204 ? resolve() : fail());
+      xhr.onerror = fail;
+      xhr.onabort = fail;
+      xhr.ontimeout = fail;
+      xhr.timeout = 300000;
+      // React Native streams a URI request body from Android's ContentResolver.
+      xhr.send({ uri });
+    });
+  } finally {
+    signal.removeEventListener('abort', abort);
   }
 }

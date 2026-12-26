@@ -10,12 +10,13 @@
 import * as v from 'valibot';
 
 import { audioFormats, isCoverId } from '../model.ts';
+import { normalizeAlbumTag as normalize } from '../tags.ts';
 import { parseOrNull, rowId } from '../valid.ts';
 
 import type { ContentHash, CoverId, PlaylistId, TrackId } from '../model.ts';
 
 export { bytes } from '../bytes.ts';
-export { isCoverId } from '../model.ts';
+export { formatOf, isCoverId } from '../model.ts';
 export type { ContentHash, CoverId, PlaylistId, TrackId } from '../model.ts';
 
 /** One per PC install, a UUID. Tells the phone it reached the PC it paired with, not another one. */
@@ -267,3 +268,84 @@ export const playReport = v.object({
   ),
 });
 export type PlayReport = v.InferOutput<typeof playReport>;
+
+// Optional v2 routes. A PC without them still handles ordinary sync.
+const songTags = v.object({
+  ...v.pick(syncTrack, [
+    'title',
+    'artist',
+    'album',
+    'albumArtist',
+    'trackNo',
+    'discNo',
+    'durationMs',
+  ]).entries,
+  missingTitle: v.optional(v.boolean()),
+});
+type SongTags = v.InferOutput<typeof songTags>;
+export const phoneTracks = v.array(songTags);
+export const uploadInfo = v.object({
+  fileName: text,
+  artist: tag,
+  albumArtist: tag,
+  album: tag,
+  size: v.nullable(count),
+});
+export type UploadInfo = v.InferOutput<typeof uploadInfo>;
+export const parseUploadInfo = (value: unknown) =>
+  parseOrNull(uploadInfo, value);
+function tags(song: SongTags) {
+  const fields = [song.title, song.artist, song.album].map(normalize);
+  return fields.every(Boolean) ? JSON.stringify(fields) : null;
+}
+
+// Index a number under itself and a wildcard. Missing phone numbers query the wildcard.
+const indexKeys = (n: number | null) => [n, '*'];
+const lookupKeys = (n: number | null) => (n === null ? ['*'] : [n, null]);
+const tolerance = 2000;
+
+export function missingSongs(
+  synced: readonly SongTags[],
+  phone: readonly SongTags[],
+) {
+  const index = new Map<string, { min: number; max: number }>();
+  for (const song of synced) {
+    const key = tags(song);
+    if (!key) continue;
+    const ms = song.durationMs;
+    for (const track of indexKeys(song.trackNo)) {
+      for (const disc of indexKeys(song.discNo)) {
+        const id = `${key}:${track}:${disc}:${Math.floor(ms / tolerance)}`;
+        const range = index.get(id);
+        if (!range) index.set(id, { min: ms, max: ms });
+        else {
+          range.min = Math.min(range.min, ms);
+          range.max = Math.max(range.max, ms);
+        }
+      }
+    }
+  }
+  return phone.map((song) => {
+    if (song.missingTitle) return true;
+    const key = tags(song);
+    if (!key) return true;
+    const ms = song.durationMs;
+    // Every duration in the same bucket matches. Only the nearest edge matters on either side.
+    const bucket = Math.floor(ms / tolerance);
+    for (const track of lookupKeys(song.trackNo)) {
+      for (const disc of lookupKeys(song.discNo)) {
+        const prefix = `${key}:${track}:${disc}:`;
+        for (const i of [bucket - 1, bucket, bucket + 1]) {
+          const range = index.get(prefix + i);
+          if (
+            range &&
+            range.max >= ms - tolerance &&
+            range.min <= ms + tolerance
+          )
+            return false;
+        }
+      }
+    }
+    return true;
+  });
+}

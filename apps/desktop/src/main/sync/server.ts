@@ -16,6 +16,10 @@ import {
 } from '@tonic/core';
 import {
   helloQuery,
+  missingSongs,
+  phoneTracks,
+  parseUploadInfo,
+  formatOf,
   pairingUrl,
   pairRequest,
   pcHost,
@@ -37,6 +41,7 @@ import QRCode from 'qrcode';
 
 import { addressFacing, answerName, lanAddresses } from './mdns.ts';
 import { openPairing, type Pairing } from './pairing.ts';
+import { receiveSong } from './upload.ts';
 
 import type { Library } from '../library/library.ts';
 import type { AddressInfo } from 'node:net';
@@ -192,6 +197,46 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
       } satisfies TrackList);
     },
   );
+
+  app.post(
+    '/v1/phone-tracks',
+    limitSyncBody,
+    sValidator('json', phoneTracks),
+    (c) => {
+      const { roots, tracks } = host.library.view();
+      if (!roots.length) return c.body(null, 409);
+      return c.json(
+        missingSongs(
+          tracks.map((track) => ({
+            ...track,
+            discNo: track.discNo ?? track.derivedDiscNo ?? null,
+          })),
+          c.req.valid('json'),
+        ),
+      );
+    },
+  );
+  app.post('/v1/upload', async (c) => {
+    const root = host.library.view().roots[0];
+    if (!root) return c.body(null, 409);
+    let info;
+    try {
+      info = parseUploadInfo(
+        JSON.parse(decodeURIComponent(c.req.header('x-tonic-song') ?? '')),
+      );
+    } catch {
+      return c.body(null, 400);
+    }
+    const body = c.req.raw.body;
+    if (
+      !info ||
+      !body ||
+      !info.fileName.includes('.') ||
+      !formatOf(info.fileName)
+    )
+      return c.body(null, 400);
+    return c.body(null, (await receiveSong(root, info, body)) ? 204 : 400);
+  });
 
   app.get('/v1/files/:id{[0-9]+}', async (c) => {
     const id = Number(c.req.param('id')) as TrackId;

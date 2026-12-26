@@ -76,7 +76,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     );
   }, []);
   useEffect(read, [read]);
-  const sync = useSync(read);
+  const sync = useSync(read, phone.songs);
 
   useEffect(() => {
     if (songs.status === 'ready') player.refresh(songs.playable);

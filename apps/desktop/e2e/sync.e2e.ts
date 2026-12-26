@@ -254,6 +254,9 @@ async function pairPhone(page: Page) {
     parseTrackList(await (await send('tracks', { heldTrackIds })).json())!;
   return {
     snapshot,
+    base,
+    headers,
+    send,
     tracks: async () => (await snapshot()).tracks,
     file: async (id: TrackId) => (await get(`files/${id}`)).bytes(),
     report: (freeBytes: number, songBytes?: number) =>
@@ -775,3 +778,46 @@ test('unpairing in 設定 and pairing again leaves the sync choice as it was, an
   await page.evaluate(() => window.tonic.syncSelection());
   expect(readFileSync(file)).toEqual(saved);
 }, 90_000);
+
+test('phone upload enters the watched library and stops being offered', async () => {
+  const folder = join(work, 'incoming');
+  await makeFixtureLibrary(folder, { count: 1, seconds: 2 });
+  const page = await launch(join(work, 'upload-user'), folder);
+  await importWelcomeFolder(page);
+  await expect
+    .poll(() =>
+      page.evaluate(async () => (await window.tonic.library()).tracks.length),
+    )
+    .toBe(1);
+  const { base, headers, send } = await pairPhone(page);
+  const { tags, relPath, ext } = fixtureTrack(2);
+  if (!tags) throw new Error();
+  const song = {
+    title: tags.title,
+    artist: tags.artist,
+    album: tags.album,
+    albumArtist: tags.album_artist,
+    trackNo: 3,
+    discNo: 1,
+    durationMs: 2000,
+  };
+  const missing = async () => (await send('phone-tracks', [song])).json();
+  expect(await missing()).toEqual([true]);
+  const body = readFileSync(join(music, relPath));
+  const meta = encodeURIComponent(
+    JSON.stringify({ ...song, fileName: '曲.' + ext, size: body.length }),
+  );
+  const upload = () =>
+    fetch(base + '/upload', {
+      method: 'POST',
+      headers: { ...headers, 'x-tonic-song': meta },
+      body,
+    });
+  expect((await upload()).status).toBe(204);
+  await expect.poll(missing, { timeout: 15000 }).toEqual([false]);
+  expect(
+    readFileSync(
+      join(folder, 'スマホから', tags.album_artist!, tags.album!, '曲.' + ext),
+    ),
+  ).toEqual(body);
+});
