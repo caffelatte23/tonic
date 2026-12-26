@@ -1,9 +1,10 @@
 import type { PhoneSong } from '@/library/phone-music';
-import type { ContentHash, TrackId } from '@tonic/core/sync';
+import type { ContentHash, PcId, TrackId } from '@tonic/core/sync';
 
 export type Move = Pick<PhoneSong, 'uri' | 'size' | 'dateModified'> & {
   sha256: ContentHash;
   trackId?: TrackId;
+  verifiedPcId?: PcId;
 };
 function unchanged(song: PhoneSong, move: Move) {
   return (
@@ -14,11 +15,13 @@ function unchanged(song: PhoneSong, move: Move) {
 }
 
 type Ports = {
+  pcId: PcId;
+  originals(): Promise<PhoneSong[]>;
   hash(uri: string): Promise<ContentHash>;
   lookup(hashes: ContentHash[]): Promise<(TrackId | null)[]>;
   upload(song: PhoneSong, hash: ContentHash): Promise<TrackId | undefined>;
   save(moves: Move[]): Promise<void>;
-  storedHash(move: Move): Promise<string | undefined>;
+  storedHash(move: Move): Promise<string | undefined | null>;
   trash(moves: Move[]): Promise<string[]>;
   persist(moves: Move[]): void;
   progress(message: string): void;
@@ -76,23 +79,56 @@ export async function moveSongs(
   }
   check();
   await ports.save(moves);
+
+  return finishMoves(moves, [...records.values()], ports, check, ports.pcId);
+}
+
+export async function finishMoves(
+  moves: Move[],
+  pending: Move[],
+  ports: Pick<
+    Ports,
+    'originals' | 'hash' | 'storedHash' | 'persist' | 'progress' | 'trash'
+  >,
+  check: () => void,
+  pcId?: PcId,
+) {
+  check();
+  const originals = new Map(
+    (await ports.originals()).map((song) => [song.uri, song]),
+  );
+  const records = new Map(pending.map((move) => [move.uri, move]));
   const safe: Move[] = [];
   for (const [index, move] of moves.entries()) {
     check();
     ports.progress(
       '保存した曲を確認中：' + index + ' / ' + moves.length + ' 曲',
     );
+    const song = originals.get(move.uri);
+    if (!song || !unchanged(song, move)) {
+      records.delete(move.uri);
+      continue;
+    }
+    // oxlint-disable-next-line react-doctor/async-await-in-loop -- verify one file at a time
+    const stored = await ports.storedHash(move);
+    check();
     if (
-      // oxlint-disable-next-line react-doctor/async-await-in-loop -- verify both files before consent
-      (await ports.storedHash(move)) === move.sha256 &&
-      // oxlint-disable-next-line react-doctor/async-await-in-loop -- verify both files before consent
-      (await ports.hash(move.uri)) === move.sha256
-    )
-      safe.push(move);
+      stored === null ||
+      // oxlint-disable-next-line react-doctor/async-await-in-loop -- verify one file at a time
+      (await ports.hash(move.uri)) !== move.sha256
+    ) {
+      records.delete(move.uri);
+    } else if (stored === move.sha256) {
+      const verified = { ...move, verifiedPcId: pcId ?? move.verifiedPcId };
+      records.set(move.uri, verified);
+      safe.push(verified);
+    }
   }
+  ports.persist([...records.values()]);
   check();
-  const trashed = safe.length ? await ports.trash(safe) : [];
-  for (const move of moves) records.delete(move.uri);
-  persist();
+  if (!safe.length) return 0;
+  const trashed = await ports.trash(safe);
+  for (const uri of trashed) records.delete(uri);
+  ports.persist([...records.values()]);
   return trashed.length;
 }
