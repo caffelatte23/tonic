@@ -18,6 +18,14 @@ import { writeTags } from '../src/main/library/write.ts';
 import { expectViewportSize } from './viewport.ts';
 import { importWelcomeFolder } from './welcome.ts';
 
+// the phone asks with the songs it holds, so the PC can list the ones it keeps for it
+const snapshotOf = (base: string, headers: Record<string, string>) =>
+  fetch(`${base}/tracks`, {
+    method: 'POST',
+    headers: { ...headers, 'content-type': 'application/json' },
+    body: JSON.stringify({ heldTrackIds: [] }),
+  });
+
 test('embedded covers are shared, and dropping a replacement updates the library and phone', async () => {
   const work = mkdtempSync(join(tmpdir(), 'tonic-e2e-covers-'));
   const packagedApp = process.env.TONIC_E2E_EXECUTABLE;
@@ -106,7 +114,7 @@ test('embedded covers are shared, and dropping a replacement updates the library
     if (!paired) throw new Error('pairing failed');
     const headers = { authorization: `Bearer ${paired.token}` };
     const snapshot = parseTrackList(
-      await (await fetch(`${base}/tracks`, { headers })).json(),
+      await (await snapshotOf(base, headers)).json(),
     );
     expect(snapshot?.tracks).toHaveLength(4);
     expect(
@@ -216,7 +224,7 @@ test('embedded covers are shared, and dropping a replacement updates the library
       )
       .toBe(1);
     const synced = parseTrackList(
-      await (await fetch(`${base}/tracks`, { headers })).json(),
+      await (await snapshotOf(base, headers)).json(),
     );
     expect(synced?.tracks.find(({ id }) => id === track.id)?.cover?.id).toBe(
       newId,
