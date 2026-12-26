@@ -1,5 +1,3 @@
-import * as v from 'valibot';
-
 import type { LookupEdit, LookupQuery, LookupResults } from '../tagLookup.ts';
 import type {
   AudioFormat,
@@ -13,6 +11,7 @@ import type {
   TrackTags,
 } from '@tonic/core';
 import type { PhoneStorage, SyncProgress } from '@tonic/core/sync';
+import type { Cover, TagEdit } from '@tonic/core/tag-write';
 import type { ThemePreference } from '@tonic/tokens';
 
 export type TrackRow = Pick<
@@ -75,116 +74,16 @@ export type ImportProgress = {
 /** The longest playlist name, in characters. */
 export { maxPlaylistName } from '@tonic/core/sync';
 
-export type Cover = { mime: 'image/jpeg' | 'image/png'; data: Uint8Array };
-
-/** music-metadata reads only the low byte of M4A track and disc numbers. */
-export const maxTrackNo = 255;
-export const maxDiscNo = 255;
-export const maxYear = 9999;
-export const maxTagTextLength = 1000;
-
-const starts = (data: Uint8Array, magic: number[]) =>
-  magic.every((byte, i) => data[i] === byte);
-
-export const invalidCover = 'ジャケットは JPEG か PNG の画像にしてください';
-
-/** A JPEG or PNG cover told by its bytes, whatever type it claims; throws the message the user sees otherwise. */
-export function coverOf(data: Uint8Array): Cover {
-  if (starts(data, [0xff, 0xd8, 0xff])) return { mime: 'image/jpeg', data };
-  if (starts(data, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
-    return { mime: 'image/png', data };
-  throw new Error(invalidCover);
-}
-
-const invalid = (what: string) => `library:edit-tags: ${what}`;
-const text = (key: string) =>
-  v.pipe(
-    v.string(invalid(`${key} is not text`)),
-    v.maxLength(
-      maxTagTextLength,
-      invalid(`${key} must be at most ${maxTagTextLength} characters`),
-    ),
-    v.trim(),
-  );
-const number = (key: string, label: string, max: number) =>
-  v.nullable(
-    v.pipe(
-      v.message(
-        v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
-        invalid(`${key} is not a positive integer`),
-      ),
-      v.maxValue(max, `${label}は 1〜${max} にしてください`),
-    ),
-  );
-
-/** Only the fields the user changed: an absent field keeps each song's own value. `''` and null clear. */
-export const tagEdit = v.pipe(
-  v.strictObject(
-    {
-      title: v.exactOptional(text('title')),
-      artist: v.exactOptional(text('artist')),
-      album: v.exactOptional(text('album')),
-      albumArtist: v.exactOptional(text('albumArtist')),
-      genre: v.exactOptional(text('genre')),
-      trackNo: v.exactOptional(number('trackNo', '曲番号', maxTrackNo)),
-      renumberTracks: v.exactOptional(v.literal(true)),
-      discNo: v.exactOptional(number('discNo', 'ディスク番号', maxDiscNo)),
-      year: v.exactOptional(number('year', '年', maxYear)),
-      cover: v.exactOptional(
-        v.nullable(
-          v.pipe(
-            v.message(
-              v.object({ data: v.instance(Uint8Array) }),
-              invalid('cover is not bytes'),
-            ),
-            v.transform(({ data }) => coverOf(data)),
-          ),
-        ),
-      ),
-    },
-    // the one message serves both of strictObject's issues: not an object, and a key it does not know
-    (issue) =>
-      invalid(
-        issue.expected === 'never'
-          ? `unknown field ${String(issue.input)}`
-          : 'wants an edit',
-      ),
-  ),
-  v.check((edit) => Object.keys(edit).length > 0, invalid('nothing to change')),
-);
-export type TagEdit = v.InferOutput<typeof tagEdit>;
-
-/** The arguments of `editTags`: distinct song ids in editor order, and the requested changes. */
-export const tagEditRequest = v.pipe(
-  v.tuple([
-    v.message(
-      v.pipe(
-        v.array(
-          v.pipe(
-            v.number(),
-            v.safeInteger(),
-            v.transform((id) => id as TrackId),
-          ),
-        ),
-        v.nonEmpty(),
-        v.check((ids) => new Set(ids).size === ids.length),
-      ),
-      invalid('wants distinct song ids'),
-    ),
-    tagEdit,
-  ]),
-  v.check(
-    ([ids, edit]) =>
-      ids.length === 1 || !('title' in edit || 'trackNo' in edit),
-    invalid('title and trackNo are for one song'),
-  ),
-  v.check(
-    ([ids, edit]) =>
-      !edit.renumberTracks || (ids.length > 1 && ids.length <= maxTrackNo),
-    invalid(`renumbering requires 2 to ${maxTrackNo} songs`),
-  ),
-  v.transform(([ids, edit]) => ({ ids, edit })),
-);
+export {
+  type Cover,
+  type TagEdit,
+  coverOf,
+  invalidCover,
+  maxDiscNo,
+  maxTagTextLength,
+  maxTrackNo,
+  maxYear,
+} from '@tonic/core/tag-write';
 
 /** A song whose file was left as it was, and why. */
 export type TagEditError = { id: TrackId; error: string };

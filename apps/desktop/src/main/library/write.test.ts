@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
+import { writeAndVerifyTags } from '@tonic/core/tag-write';
 import ffmpeg from 'ffmpeg-static';
 import { parseFile } from 'music-metadata';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
@@ -450,6 +451,9 @@ describe('an MP3 keeps the kinds of tag it had', () => {
     const before = await parseFile(path);
     expect(before.format.tagTypes).toEqual(['ID3v1']);
     const audio = await audioMd5(path);
+    const title = '日本語の長いタイトル'.repeat(5);
+    await writeTags(path, { title });
+    expect((await parseFile(path)).common.title).toBe(title);
     await writeTags(path, {
       albumArtist: 'New Album Artist',
       discNo: 2,
@@ -457,7 +461,7 @@ describe('an MP3 keeps the kinds of tag it had', () => {
     });
     const after = await parseFile(path);
     expect(after.common).toMatchObject({
-      title: 'Legacy Song',
+      title,
       album: 'Legacy Album',
       year: 1990,
       albumArtist: 'New Album Artist',
@@ -604,4 +608,56 @@ describe('parseTagEdit', () => {
         'ジャケットは JPEG か PNG の画像にしてください',
       );
   });
+});
+
+test('writes Ogg Vorbis with an explicit format', async () => {
+  const { dir, path } = copyOf(formats[0]!.relPath);
+  const out = join(dir, 'song.ogg');
+  await run(ffmpeg as unknown as string, [
+    '-v',
+    'error',
+    '-i',
+    path,
+    '-map',
+    '0:a',
+    '-c:a',
+    'libvorbis',
+    out,
+  ]);
+  const audio = await audioMd5(out);
+  const { LocalFileAbstraction } = await import('node-taglib-sharp');
+  await writeAndVerifyTags(
+    new LocalFileAbstraction(out),
+    'ogg',
+    'song.ogg',
+    { title: '新曲' },
+    () => parseFile(out),
+  );
+  expect((await parseFile(out)).common.title).toBe('新曲');
+  expect(await audioMd5(out)).toBe(audio);
+});
+
+test('refuses fragmented M4A without touching the file', async () => {
+  const { path } = await remux('m4a', [
+    '-map',
+    '0:a',
+    '-c',
+    'copy',
+    '-movflags',
+    'frag_keyframe+empty_moov',
+  ]);
+  const original = readFileSync(path);
+  await expect(writeTags(path, { title: 'New' })).rejects.toThrow(/断片化/);
+  expect(readFileSync(path).equals(original)).toBe(true);
+});
+
+test('refuses redacted M4A metadata without touching the file', async () => {
+  const { path } = copyOf(formats.find((f) => f.ext === 'm4a')!.relPath);
+  const original = readFileSync(path);
+  const offset = original.indexOf('meta');
+  expect(offset).toBeGreaterThan(0);
+  original.fill(0, offset, offset + 4);
+  writeFileSync(path, original);
+  await expect(writeTags(path, { title: 'New' })).rejects.toThrow(/位置情報/);
+  expect(readFileSync(path).equals(original)).toBe(true);
 });

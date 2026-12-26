@@ -1,0 +1,18 @@
+diff --git a/dist/byteVector.js b/dist/byteVector.js
+index 436006436f42a7daad659467e3caa7619ed596d9..7ecff892fcc90f43732ae46312021416e658c324 100644
+--- a/dist/byteVector.js
++++ b/dist/byteVector.js
+@@ -180,12 +180,7 @@ class ByteVector {
+             }
+             else {
+                 // We were given an array of bytes
+-                const getter = v instanceof ByteVector
+-                    ? (i) => v.get(i)
+-                    : (i) => v[i];
+-                for (let i = 0; i < v.length; i++) {
+-                    result._bytes[currentPosition + i] = getter(i);
+-                }
++                result._bytes.set(v instanceof ByteVector ? v._bytes : v, currentPosition);
+                 currentPosition += v.length;
+             }
+         }
