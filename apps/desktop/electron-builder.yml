@@ -10,6 +10,10 @@ extraResources:
     to: mpv/mpv.exe
   - from: resources/mpv/watch-parent.lua
     to: mpv/watch-parent.lua
+  - from: resources/mpv/LICENSE.GPL
+    to: mpv/LICENSE.GPL
+  - from: resources/mpv/README.txt
+    to: mpv/README.txt
   - from: resources/icon/icon.png
     to: icon/icon.png
 # better-sqlite3 and @parcel/watcher ship N-API prebuilds that Electron loads as is

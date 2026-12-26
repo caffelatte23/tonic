@@ -68,13 +68,13 @@ pnpm fetch-mpv
 pnpm dev
 ```
 
-Windows（x64）にインストールする場合は、`pnpm fetch-mpv` のあと、リポジトリのルートで次を実行します。
+Windows（x64）のインストーラーは、v1.4.0 から [Releases](https://github.com/caffelatte23/tonic/releases) に置きます。自分で作る場合は、`pnpm fetch-mpv` のあと、リポジトリのルートで次を実行します。
 
 ```sh
 pnpm --filter @tonic/desktop package
 ```
 
-`apps/desktop/release/` にできた `Tonic Setup <バージョン>.exe` を開き、インストール先を選びます。署名がないため、Windows SmartScreen の警告が出ることがあります。
+`apps/desktop/release/` にできた `Tonic Setup <バージョン>.exe`（Releases から取った場合はそのファイル）を開き、インストール先を選びます。署名がないため、Windows SmartScreen の警告が出ることがあります。
 
 初回起動時に Windows ファイアウォールが通信の許可を求めたら、スマホと同期できるように「プライベート ネットワーク」を許可してください。開発版で許可済みでも、インストール先が変わると再度確認されます。
 
@@ -108,6 +108,6 @@ PC とスマホは LAN の中で HTTP で通信し、ペアリングのときに
 
 [MIT License](LICENSE)
 
-PC のアプリのパッケージには mpv の Windows 版が入ります。mpv は [GPL-2.0-or-later](https://github.com/mpv-player/mpv/blob/master/Copyright) で、このリポジトリには含めていません。パッケージを配るときは mpv のライセンスに従ってください。
+PC のアプリのパッケージには mpv の Windows 版が入ります。mpv は [GPL-2.0-or-later](https://github.com/mpv-player/mpv/blob/master/Copyright) で、このリポジトリには mpv 本体を含めていません。パッケージには mpv をそのまま入れ、そのライセンス文と、元になった版（v0.42.0）のソースの場所を `resources/mpv/` に同梱しています。
 
 アプリに入る IBM Plex のフォントは [SIL Open Font License 1.1](https://openfontlicense.org/)、スマホのアプリのアイコンに使う Material Symbols は [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) です。
