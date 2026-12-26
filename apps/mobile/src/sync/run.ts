@@ -192,8 +192,10 @@ export async function runSync(
     const playsSent =
       (confirmed?.playsSent ?? 0) + (await reportPlays(ports, pc));
     checkCancelled();
-    if (ports.drafts && (!confirmed || confirmed.pcId === pc.pcId))
-      await sendDrafts(ports.drafts, pc, checkCancelled);
+    const sentDrafts =
+      ports.drafts && (!confirmed || confirmed.pcId === pc.pcId)
+        ? await sendDrafts(ports.drafts, pc, checkCancelled)
+        : 0;
     const stored = await ports.allSongs();
     checkCancelled();
     const snapshotStarted = performance.now();
@@ -202,9 +204,11 @@ export async function runSync(
     checkCancelled();
     const { tracks: wanted, metadataOnly = [], playlists } = snapshot;
     const plan = planSync(pc, stored, snapshot, ports.hasFile);
+    // a playlist sent just now adds its songs to the plan, as the user asked
     if (
       confirmed &&
-      (confirmed.pcId !== pc.pcId || !samePreview(confirmed.plan, plan))
+      (confirmed.pcId !== pc.pcId ||
+        (!sentDrafts && !samePreview(confirmed.plan, plan)))
     )
       return { status: 'changed', pcId: pc.pcId, plan, playsSent };
 
@@ -574,6 +578,7 @@ async function sendDrafts(
   pc: Pairing,
   checkCancelled: () => void,
 ) {
+  let sent = 0;
   for (const draft of await ports.allDrafts()) {
     checkCancelled();
     if (draft.sentTo) continue;
@@ -581,9 +586,11 @@ async function sendDrafts(
       const receipt = await ports.sendPlaylist(pc, draft);
       if (!receipt) break;
       await ports.editDraft(draft, { sentTo: pc.pcId, ...receipt });
+      sent++;
     } catch (error) {
       console.warn('[sync] playlist upload incomplete', error);
       break;
     }
   }
+  return sent;
 }
