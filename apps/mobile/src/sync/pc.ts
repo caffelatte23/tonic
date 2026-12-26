@@ -360,6 +360,19 @@ export async function missingOnPc(pc: Pairing, songs: PhoneSong[]) {
   return missing;
 }
 
+export async function phoneTrackIds(pc: Pairing, keys: string[]) {
+  const response = await post(
+    pc,
+    'phone-track-ids',
+    keys.map((key) => JSON.parse(key)),
+  );
+  if (response.status === 404) return null;
+  const ids = response.ok ? parseHashIds(await response.json()) : null;
+  if (!ids || ids.length !== keys.length)
+    throw new Error('Invalid phone track response');
+  return ids;
+}
+
 export function idsByHash(pc: Pairing, hashes: string[]) {
   return readResponse(
     v1(pc) + '/track-by-hash',

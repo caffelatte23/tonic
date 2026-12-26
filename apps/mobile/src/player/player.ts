@@ -15,7 +15,7 @@ import { isSynced, type Song } from '@/library/phone-music';
 import { songKey, type SongId } from '@/library/song-id';
 import { countPlays } from '@/player/plays';
 
-import type { StoredPlay, StoredSong } from '@/library/songs';
+import type { StoredPlay } from '@/library/songs';
 import type { CoverId } from '@tonic/core/sync';
 
 /** What the lock screen and the notification say about a song. */
@@ -188,7 +188,7 @@ function signal() {
  */
 export function createPlayer(
   ports: PlayerPorts,
-  record: (track: StoredSong, kind: StoredPlay['kind']) => void,
+  record: (track: Song, kind: StoredPlay['kind']) => void,
 ) {
   let state: PlayerState = { status: 'idle', repeat: 'off', shuffle: false };
   let positionMs = 0;

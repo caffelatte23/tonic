@@ -282,7 +282,7 @@ const songTags = v.object({
   ]).entries,
   missingTitle: v.optional(v.boolean()),
 });
-type SongTags = v.InferOutput<typeof songTags>;
+export type SongTags = v.InferOutput<typeof songTags>;
 export const phoneTracks = v.array(songTags);
 export const hashRequest = v.object({
   hashes: v.pipe(v.array(contentHash), v.maxLength(10000)),
@@ -302,6 +302,20 @@ export const uploadInfo = v.object({
 export type UploadInfo = v.InferOutput<typeof uploadInfo>;
 export const parseUploadInfo = (value: unknown) =>
   parseOrNull(uploadInfo, value);
+// Duration tolerance and missing numbers are not transitive. Store exact values and match on lookup.
+export function phoneSongKey(song: SongTags) {
+  return JSON.stringify({
+    title: song.missingTitle ? '' : normalize(song.title),
+    artist: normalize(song.artist) ?? null,
+    album: normalize(song.album) ?? null,
+    albumArtist: null,
+    trackNo: song.trackNo,
+    discNo: song.discNo,
+    durationMs: song.durationMs,
+    ...(song.missingTitle && { missingTitle: true }),
+  });
+}
+
 function tags(song: SongTags) {
   const fields = [song.title, song.artist, song.album].map(normalize);
   return fields.every(Boolean) ? JSON.stringify(fields) : null;
@@ -316,7 +330,14 @@ export function missingSongs(
   synced: readonly SongTags[],
   phone: readonly SongTags[],
 ) {
-  const index = new Map<string, { min: number; max: number }>();
+  return matchingSongs(synced, phone).map((song) => !song);
+}
+
+export function matchingSongs<T extends SongTags>(
+  synced: readonly T[],
+  phone: readonly SongTags[],
+) {
+  const index = new Map<string, { min: T; max: T }>();
   for (const song of synced) {
     const key = tags(song);
     if (!key) continue;
@@ -325,18 +346,18 @@ export function missingSongs(
       for (const disc of indexKeys(song.discNo)) {
         const id = `${key}:${track}:${disc}:${Math.floor(ms / tolerance)}`;
         const range = index.get(id);
-        if (!range) index.set(id, { min: ms, max: ms });
+        if (!range) index.set(id, { min: song, max: song });
         else {
-          range.min = Math.min(range.min, ms);
-          range.max = Math.max(range.max, ms);
+          if (ms < range.min.durationMs) range.min = song;
+          if (ms > range.max.durationMs) range.max = song;
         }
       }
     }
   }
   return phone.map((song) => {
-    if (song.missingTitle) return true;
+    if (song.missingTitle) return null;
     const key = tags(song);
-    if (!key) return true;
+    if (!key) return null;
     const ms = song.durationMs;
     // Every duration in the same bucket matches. Only the nearest edge matters on either side.
     const bucket = Math.floor(ms / tolerance);
@@ -345,15 +366,13 @@ export function missingSongs(
         const prefix = `${key}:${track}:${disc}:`;
         for (const i of [bucket - 1, bucket, bucket + 1]) {
           const range = index.get(prefix + i);
-          if (
-            range &&
-            range.max >= ms - tolerance &&
-            range.min <= ms + tolerance
-          )
-            return false;
+          if (!range) continue;
+          const candidate = i < bucket ? range.max : range.min;
+          if (Math.abs(candidate.durationMs - ms) <= tolerance)
+            return candidate;
         }
       }
     }
-    return true;
+    return null;
   });
 }

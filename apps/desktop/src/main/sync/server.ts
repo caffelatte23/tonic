@@ -17,7 +17,7 @@ import {
 import {
   hashRequest,
   helloQuery,
-  missingSongs,
+  matchingSongs,
   phoneTracks,
   parseUploadInfo,
   formatOf,
@@ -205,24 +205,23 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
     },
   );
 
-  app.post(
-    '/v1/phone-tracks',
-    limitSyncBody,
-    sValidator('json', phoneTracks),
-    (c) => {
+  for (const path of ['/v1/phone-tracks', '/v1/phone-track-ids'])
+    app.post(path, limitSyncBody, sValidator('json', phoneTracks), (c) => {
       const { roots, tracks } = host.library.view();
       if (!roots.length) return c.body(null, 409);
-      return c.json(
-        missingSongs(
-          tracks.map((track) => ({
-            ...track,
-            discNo: track.discNo ?? track.derivedDiscNo ?? null,
-          })),
-          c.req.valid('json'),
-        ),
+      const matches = matchingSongs(
+        tracks.map((track) => ({
+          ...track,
+          discNo: track.discNo ?? track.derivedDiscNo ?? null,
+        })),
+        c.req.valid('json'),
       );
-    },
-  );
+      return c.json(
+        path === '/v1/phone-track-ids'
+          ? matches.map((track) => track?.id ?? null)
+          : matches.map((track) => !track),
+      );
+    });
   app.post(
     '/v1/track-by-hash',
     limitSyncBody,

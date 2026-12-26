@@ -12,6 +12,7 @@ import {
   pair,
   rememberPcAddresses,
   reportStorage,
+  phoneTrackIds,
   sendPlays,
   syncSnapshot,
 } from '@/sync/pc';
@@ -394,6 +395,21 @@ test('a PC that cannot be reached or refuses is only logged', async () => {
   );
   await expect(reportStorage(pairing)).resolves.toBeUndefined();
   expect(warn).toHaveBeenCalledTimes(2);
+});
+
+test('phone tag lookup tolerates an older PC and checks the result length', async () => {
+  const post = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValueOnce(Response.json([1, null]))
+    .mockResolvedValueOnce(Response.json([]));
+  vi.stubGlobal('fetch', post);
+  const keys = ['{}', '{}'];
+  expect(await phoneTrackIds(pairing, keys)).toBeNull();
+  expect(await phoneTrackIds(pairing, keys)).toEqual([1, null]);
+  await expect(phoneTrackIds(pairing, keys)).rejects.toThrow(
+    'Invalid phone track response',
+  );
 });
 
 test('plays count as sent only when the PC says so', async () => {

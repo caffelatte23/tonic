@@ -40,6 +40,10 @@ import {
   allSongs,
   deleteDownloads,
   deleteSongs,
+  pendingPhonePlays,
+  confirmPhonePlays,
+  phoneHistory,
+  savePhonePlay,
   recentAlbumKeys,
   migrateLibrary,
   removePlays,
@@ -1156,6 +1160,63 @@ describe('plays', () => {
     return () => void vi.restoreAllMocks();
   });
 
+  test('phone history survives retries and unmatched events stay local', async () => {
+    const track = song(8800, 'a', 1);
+    const other = song(8801, 'b', 1);
+    const first = play(100000);
+    const second = play(100002);
+    await savePhonePlay(track, {
+      id: first.id,
+      kind: first.kind,
+      at: first.at,
+    });
+    await savePhonePlay(other, {
+      id: second.id,
+      kind: second.kind,
+      at: second.at,
+    });
+    const moved = {
+      ...track,
+      id: 'rescanned',
+      volume: 'sd',
+      uri: 'content://new',
+      coverKey: 'new',
+      relativePath: null,
+    };
+    expect([...(await phoneHistory([moved])).values()]).toMatchObject([
+      { track: moved, count: 1 },
+    ]);
+    const visible = [stored({ ...track, durationMs: track.durationMs + 1000 })];
+    expect([...(await phoneHistory(visible)).values()]).toMatchObject([
+      { count: 1 },
+    ]);
+    expect(await recentAlbumKeys(1, visible)).toEqual(['Aoi Hoshino\0Album 1']);
+    const home = storingPc();
+    const change: Partial<SyncPorts> = {
+      phonePlays: {
+        pendingPhonePlays,
+        confirmPhonePlays,
+        phoneTrackIds: async (_, keys) =>
+          keys.map((key) => (key.includes('8800') ? track.id : null)),
+      },
+    };
+    await home.sync((_, store) => {
+      store();
+      cut();
+    }, change);
+    await home.sync(undefined, change);
+    await home.sync(undefined, change);
+    expect(home.requests).toEqual([[first.id], [first.id]]);
+    expect(home.events.get(first.id)?.trackId).toBe(track.id);
+    expect(idsOf(await pendingPhonePlays())).toEqual([second.id]);
+    expect([...(await phoneHistory([moved])).values()]).toMatchObject([
+      { count: 1 },
+    ]);
+    expect([...(await phoneHistory(visible)).values()]).toMatchObject([
+      { count: 0 },
+    ]);
+  });
+
   test('every play arrives, the oldest first, before the PC lists its songs, and goes only once', async () => {
     const plays = Array.from({ length: 1201 }, (_, at) => play(at));
     // not the order they were kept in
@@ -1617,6 +1678,7 @@ test('upgrading a main database keeps its rows and backfills last plays once', a
     songs: before.songs.map((row) => ({ ...row, location: 'internal' })),
     playlists: before.playlists.map((row) => ({ ...row, pcId: 'pc' })),
   });
+  expect(raw.prepare('select * from phone_plays').all()).toEqual([]);
   const latest = raw.prepare('select * from last_played order by trackId');
   expect(latest.all()).toEqual([
     { trackId: 1, pcId: 'pc', at: 20 },
@@ -1840,7 +1902,7 @@ test('a failed identity migration rolls back the schema and retries with the rem
       ]);
     expect(
       raw.prepare('select * from __drizzle_migrations').all(),
-    ).toHaveLength(9);
+    ).toHaveLength(migrations.journal.entries.length);
   } finally {
     secure.value = previous;
   }

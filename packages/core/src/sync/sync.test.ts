@@ -2,6 +2,8 @@ import * as v from 'valibot';
 import { describe, expect, test } from 'vitest';
 
 import {
+  matchingSongs,
+  phoneSongKey,
   pairingUrl,
   parseHello,
   parsePairingOffer,
@@ -27,6 +29,30 @@ const offer: PairingOffer = {
   expiresAt: now + 300_000,
 };
 const url = pairingUrl(offer);
+
+test('phone identity ignores file changes and matches across duration buckets', () => {
+  const tags = {
+    title: 'Song',
+    artist: 'Singer',
+    album: 'Album',
+    albumArtist: null,
+    trackNo: 1,
+    discNo: null,
+    durationMs: 19999,
+  };
+  const moved = { ...tags, title: ' song ', id: 'new', uri: 'new.m4a' };
+  expect(phoneSongKey(moved)).toBe(phoneSongKey(tags));
+  expect(
+    matchingSongs(
+      [tags],
+      [
+        { ...moved, durationMs: 21999, trackNo: null },
+        { ...tags, durationMs: 22000 },
+        { ...tags, trackNo: 2 },
+      ],
+    ),
+  ).toEqual([tags, null, null]);
+});
 
 describe('parsePairingOffer', () => {
   test('reads back the URL the PC puts in the QR code', () => {

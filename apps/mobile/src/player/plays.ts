@@ -5,9 +5,8 @@ import {
   type ListenEvent,
 } from '@tonic/core/listen';
 
-import { isSynced, type Song } from '@/library/phone-music';
-
-import type { StoredPlay, StoredSong } from '@/library/songs';
+import type { Song } from '@/library/phone-music';
+import type { StoredPlay } from '@/library/songs';
 
 /** What the native playlist is doing at the moment the player asks. */
 type Look = {
@@ -33,11 +32,11 @@ const endSlackMs = 2000;
  * `now` is in ms and must never be set back.
  */
 export function countPlays(
-  record: (track: StoredSong, kind: StoredPlay['kind']) => void,
+  record: (track: Song, kind: StoredPlay['kind']) => void,
   now: () => number,
 ) {
   /** The song from its start until it ends or the listener leaves it; null until it is seen playing. */
-  let pass: { track: StoredSong; heard: Listen } | null = null;
+  let pass: { track: Song; heard: Listen<Song['id']> } | null = null;
   let last = { positionMs: 0, at: 0, playing: false };
 
   const hear = (event: ListenEvent) => {
@@ -100,7 +99,7 @@ export function countPlays(
         }
         last.positionMs = 0;
       }
-      if (!pass && loaded && playing && isSynced(track)) {
+      if (!pass && loaded && playing) {
         pass = { track, heard: startListen(track.id, track.durationMs) };
         hear({ type: 'position', ms: last.positionMs });
       }
