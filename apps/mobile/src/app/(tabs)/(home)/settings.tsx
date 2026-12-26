@@ -2,6 +2,7 @@ import { router, useFocusEffect, useNavigation } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
   Alert,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -355,6 +356,15 @@ function Mp4Settings() {
         <Text accessibilityLiveRegion='polite' style={caption}>
           {phone.mp4Result}
         </Text>
+      ) : null}
+      {phone.showVideoSettings ? (
+        <Pressable
+          accessibilityRole='button'
+          style={row}
+          onPress={() => void Linking.openSettings()}
+        >
+          <Text style={body}>Android の設定で許可する</Text>
+        </Pressable>
       ) : null}
       <Mp4Notice />
     </>

@@ -24,7 +24,7 @@ class PhoneMusicModule : Module() {
     }
 
     OnActivityResult { _, result ->
-      mp4.finish(result.requestCode, result.resultCode)
+      mp4.finish(result.requestCode, result.resultCode, result.data?.data)
     }
 
     AsyncFunction("cover") { key: String ->
