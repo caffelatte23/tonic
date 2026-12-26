@@ -104,6 +104,10 @@ export function mp4Scope(choice: PhoneChoice) {
   if (choice.mode === 'all') return null;
   return choice.mode === 'off' ? [] : choice.folders;
 }
+export function mp4RenameResult(total: number, renamed: number) {
+  return `${renamed} 曲の名前を変えました。${total - renamed} 曲はスキップしました。`;
+}
+
 export function mp4Notice(files: Mp4[], choice: PhoneChoice) {
   const matches = selectedSongs(files, choice);
   return matches.length
