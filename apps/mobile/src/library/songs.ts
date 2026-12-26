@@ -1,4 +1,9 @@
-import { isPcId } from '@tonic/core/sync';
+import {
+  isPcId,
+  matchingSongs as matchTags,
+  phoneSongKey,
+  type SongTags,
+} from '@tonic/core/sync';
 import { albumKey } from '@tonic/core/tags';
 import {
   and,
@@ -24,14 +29,17 @@ import {
   songFileKey,
   type Version,
 } from '@/library/files';
+import { isSynced, type Song } from '@/library/phone-music';
 import {
   deletedSongs,
   lastPlayed,
+  phonePlays,
   playlists,
   plays,
   songs,
   songStorage,
 } from '@/library/schema';
+import { songKey } from '@/library/song-id';
 import {
   requireStorage,
   SdMissing,
@@ -400,6 +408,80 @@ export async function savePlaylists(all: readonly SyncPlaylist[], pcId: PcId) {
   });
 }
 
+export type PhonePlay = typeof phonePlays.$inferSelect;
+export async function savePhonePlay(
+  song: SongTags,
+  event: Pick<PhonePlay, 'id' | 'at' | 'kind'>,
+) {
+  await (
+    await library()
+  )
+    .insert(phonePlays)
+    .values({ ...event, songKey: phoneSongKey(song) });
+  if (event.kind === 'play') for (const refresh of lastPlayListeners) refresh();
+}
+
+export async function pendingPhonePlays() {
+  return (await library())
+    .select()
+    .from(phonePlays)
+    .where(isNull(phonePlays.sentTo))
+    .orderBy(asc(phonePlays.at));
+}
+
+export async function confirmPhonePlays(ids: string[], sentTo: PcId) {
+  await (
+    await library()
+  )
+    .update(phonePlays)
+    .set({ sentTo })
+    .where(inList(phonePlays.id, ids));
+}
+
+export async function phoneHistory(visible: readonly Song[]) {
+  const rows = (await library())
+    .select({
+      key: phonePlays.songKey,
+      sentTo: phonePlays.sentTo,
+      at: max(phonePlays.at),
+      count: sql<number>`count(*)`,
+    })
+    .from(phonePlays)
+    .where(eq(phonePlays.kind, 'play'))
+    .groupBy(phonePlays.songKey, phonePlays.sentTo)
+    .all();
+  const history = new Map<string, { track: Song; at: number; count: number }>();
+  if (!rows.length) return history;
+  // Incomplete tags can identify a local file but must never match a PC song.
+  const byKey = new Map<string, Song>();
+  for (const song of visible)
+    if (!isSynced(song)) byKey.set(phoneSongKey(song), song);
+  const unresolved = rows.filter((row) => !byKey.has(row.key));
+  if (unresolved.length) {
+    const matches = matchTags(
+      visible,
+      unresolved.map((row) => JSON.parse(row.key) as SongTags),
+    );
+    matches.forEach((song, i) => {
+      if (song) byKey.set(unresolved[i]!.key, song);
+    });
+  }
+  rows.forEach((row) => {
+    const track = byKey.get(row.key);
+    if (!track) return;
+    const key = songKey(track);
+    const previous = history.get(key);
+    const included =
+      isSynced(track) && row.sentTo !== null && row.sentTo === track.pcId;
+    history.set(key, {
+      track,
+      at: Math.max(previous?.at ?? 0, row.at ?? 0),
+      count: (previous?.count ?? 0) + (included ? 0 : row.count),
+    });
+  });
+  return history;
+}
+
 /** Queues an event for the PC and remembers the latest counted play of the local song. */
 export async function savePlay(play: StoredPlay) {
   const kept = (await library()).transaction((tx) => {
@@ -438,11 +520,14 @@ export function onLastPlay(refresh: () => void) {
 }
 
 /** Albums that still have a played song on the phone, by their most recent play. */
-export async function recentAlbumKeys(limit: number): Promise<string[]> {
+export async function recentAlbumKeys(
+  limit: number,
+  visible: readonly Song[] = [],
+): Promise<string[]> {
   const albumArtist = sql<string>`coalesce(${songs.albumArtist}, ${songs.artist}, '')`;
   const latest = max(lastPlayed.at);
   const rows = (await library())
-    .select({ album: songs.album, albumArtist })
+    .select({ album: songs.album, albumArtist, at: latest })
     .from(lastPlayed)
     .innerJoin(
       songs,
@@ -456,10 +541,20 @@ export async function recentAlbumKeys(limit: number): Promise<string[]> {
     .orderBy(desc(latest), asc(songs.album), asc(albumArtist))
     .limit(limit)
     .all();
-  return rows.flatMap(
-    ({ album, albumArtist }) =>
-      albumKey({ album, albumArtist, artist: null }) ?? [],
-  );
+  const albums = new Map<string, number>();
+  for (const { album, albumArtist, at } of rows) {
+    const key = albumKey({ album, albumArtist, artist: null });
+    if (key) albums.set(key, at ?? 0);
+  }
+  if (visible.length)
+    for (const { track, at } of (await phoneHistory(visible)).values()) {
+      const key = albumKey(track);
+      if (key) albums.set(key, Math.max(at, albums.get(key) ?? 0));
+    }
+  return [...albums]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([key]) => key);
 }
 
 /** Oldest first. */

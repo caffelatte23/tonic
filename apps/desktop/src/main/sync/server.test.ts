@@ -469,6 +469,12 @@ describe('POST /v1/plays', () => {
   test('counts what the phone played once, however often it comes, and confirms it every time', async () => {
     const { post } = setup();
     const [a, b] = library.view().tracks.map(({ id }) => id);
+    const track = library.view().tracks[0]!;
+    const lookup = await post(
+      '/v1/phone-track-ids',
+      JSON.stringify([track, { ...track, title: 'Unknown phone song' }]),
+    );
+    expect(await lookup.json()).toEqual([a, null]);
     const body = JSON.stringify({
       events: [
         event(a!, 'play', 1000),

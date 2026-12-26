@@ -10,8 +10,8 @@ export const playThresholdMs = (durationMs: number) =>
 const defaultMaxStepMs = 1000;
 
 /** One pass through one song, from its start until it ends or the listener leaves it. */
-export type Listen = {
-  trackId: TrackId;
+export type Listen<Id = TrackId> = {
+  trackId: Id;
   thresholdMs: number;
   /** Time actually played: steps between position reports, seeks left out. */
   heardMs: number;
@@ -28,7 +28,10 @@ export type ListenEvent =
   /** The listener moved to another song by next, prev or playing another; a stop is not a leave. */
   | { type: 'leave' };
 
-export const startListen = (trackId: TrackId, durationMs: number): Listen => ({
+export const startListen = <Id>(
+  trackId: Id,
+  durationMs: number,
+): Listen<Id> => ({
   trackId,
   thresholdMs: playThresholdMs(durationMs),
   heardMs: 0,
@@ -37,10 +40,10 @@ export const startListen = (trackId: TrackId, durationMs: number): Listen => ({
 });
 
 /** The rule the PC and the phone share. Returns what to record: 'play' once, at the threshold; 'skip' on leaving before it. */
-export function listen(
-  state: Listen,
+export function listen<Id>(
+  state: Listen<Id>,
   event: ListenEvent,
-): [Listen, PlayEvent['kind'] | null] {
+): [Listen<Id>, PlayEvent['kind'] | null] {
   switch (event.type) {
     case 'seek':
       return [{ ...state, atMs: null }, null];

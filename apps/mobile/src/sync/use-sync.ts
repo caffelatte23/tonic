@@ -18,6 +18,8 @@ import {
 } from '@/library/files';
 import {
   allDeletedSongs,
+  pendingPhonePlays,
+  confirmPhonePlays,
   allPlays,
   allSongs,
   deleteDownloads,
@@ -54,6 +56,7 @@ import {
   rememberPcAddresses,
   reportProgress,
   reportStorage,
+  phoneTrackIds,
   sendPlays,
   songRequest,
   syncSnapshot as pcSnapshot,
@@ -139,6 +142,7 @@ function syncNow(
 
       saveMetadata,
       savePlaylists,
+      phonePlays: { pendingPhonePlays, confirmPhonePlays, phoneTrackIds },
       allPlays,
       sendPlays,
       removePlays,

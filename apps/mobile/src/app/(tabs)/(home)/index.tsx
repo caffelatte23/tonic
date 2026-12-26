@@ -35,7 +35,10 @@ export default function HomeScreen() {
       if (songs.status === 'ready' && songs.count === 0) return;
       let focused = true;
       const refresh = () => {
-        recentAlbumKeys(10).then(
+        recentAlbumKeys(
+          10,
+          songs.status === 'ready' ? songs.playable : [],
+        ).then(
           (recent) => {
             if (focused) setKeys(recent);
           },

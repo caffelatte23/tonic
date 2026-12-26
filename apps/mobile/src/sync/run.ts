@@ -1,4 +1,9 @@
-import type { DeletedSong, StoredPlay, StoredSong } from '@/library/songs';
+import type {
+  DeletedSong,
+  PhonePlay,
+  StoredPlay,
+  StoredSong,
+} from '@/library/songs';
 import type {
   CoverId,
   Pairing,
@@ -53,6 +58,14 @@ export type SyncPorts = {
   savePlaylists(all: readonly SyncPlaylist[], pcId: PcId): Promise<void>;
 
   /** Oldest first. */
+  phonePlays?: {
+    pendingPhonePlays(): Promise<PhonePlay[]>;
+    phoneTrackIds(
+      pc: Pairing,
+      keys: string[],
+    ): Promise<(TrackId | null)[] | null>;
+    confirmPhonePlays(ids: string[], pcId: PcId): Promise<void>;
+  };
   allPlays(): Promise<StoredPlay[]>;
   /** Throws unless the PC confirmed that it stored them. */
   sendPlays(pc: Pairing, report: PlayReport): Promise<void>;
@@ -409,6 +422,34 @@ async function reportPlays(ports: SyncPorts, pc: Pairing) {
       await ports.sendPlays(pc, { events });
       sent += events.length;
       await ports.removePlays(batch.map(({ id }) => id));
+    }
+    const phone = ports.phonePlays;
+    if (phone) {
+      const pending = await phone.pendingPhonePlays();
+      const keys = [...new Set(pending.map((play) => play.songKey))];
+      const matches = new Map<string, TrackId>();
+      for (let from = 0; from < keys.length; from += playsPerRequest) {
+        const batch = keys.slice(from, from + playsPerRequest);
+        const ids = await phone.phoneTrackIds(pc, batch);
+        if (!ids) break;
+        ids.forEach((id, i) => {
+          if (id !== null) matches.set(batch[i]!, id);
+        });
+      }
+      const matched = pending.flatMap(({ songKey, id, kind, at }) => {
+        const trackId = matches.get(songKey);
+        return trackId === undefined ? [] : [{ trackId, id, kind, at }];
+      });
+      for (let from = 0; from < matched.length; from += playsPerRequest) {
+        const events = matched.slice(from, from + playsPerRequest);
+        // oxlint-disable-next-line react-doctor/async-await-in-loop -- confirm each batch before sending the next
+        await ports.sendPlays(pc, { events });
+        sent += events.length;
+        await phone.confirmPhonePlays(
+          events.map((event) => event.id),
+          pc.pcId,
+        );
+      }
     }
   } catch (error) {
     console.warn('[sync] play reporting incomplete', error);

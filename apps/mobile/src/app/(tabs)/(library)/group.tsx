@@ -19,7 +19,7 @@ import {
 import { Tile } from '@/library/cover-grid';
 import { LineList } from '@/library/line-list';
 import { type Song } from '@/library/phone-music';
-import { allPlays, type StoredPlay } from '@/library/songs';
+import { phoneHistory, allPlays, type StoredPlay } from '@/library/songs';
 import { useLibrary } from '@/library/use-library';
 import { player } from '@/player/use-player';
 import { useAppTheme, useTileWidth } from '@/theme/app-theme';
@@ -41,11 +41,16 @@ export default function GroupScreen() {
   const { view, key } = useLocalSearchParams();
   const { songs } = useLibrary();
   // read again on each visit, as songs may have played since
+  const [history, setHistory] =
+    useState<Awaited<ReturnType<typeof phoneHistory>>>();
   const [plays, setPlays] = useState<StoredPlay[]>([]);
   useFocusEffect(
     useCallback(() => {
-      if (view === 'artists') void allPlays().then(setPlays);
-    }, [view]),
+      if (view === 'artists' && songs.status === 'ready') {
+        void allPlays().then(setPlays);
+        void phoneHistory(songs.playable).then(setHistory);
+      }
+    }, [view, songs]),
   );
   if (songs.status === 'loading') return null;
 
@@ -69,7 +74,7 @@ export default function GroupScreen() {
   const album = opened.view === 'albums' && group.key !== '';
   const all = groupLines(opened.view, group);
   const { queue } = queueFrom(all, '');
-  const played = artist ? mostPlayed(group, plays) : [];
+  const played = artist ? mostPlayed(group, plays, 5, history) : [];
   const lines: Line[] = artist
     ? played.length > 0
       ? [{ type: 'heading', key: 'played', title: 'よく聴く曲' }, ...played]

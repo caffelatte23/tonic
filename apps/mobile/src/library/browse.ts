@@ -137,6 +137,7 @@ export function mostPlayed(
   artist: SongGroup,
   plays: readonly StoredPlay[],
   limit = 5,
+  history?: ReadonlyMap<string, { count: number }>,
 ): Line[] {
   const pending = new Map<string, number>();
   for (const { trackId, kind, pcId } of plays) {
@@ -148,7 +149,10 @@ export function mostPlayed(
     artist.tracks
       .map((track) => ({
         track,
-        count: (track.playCount ?? 0) + (pending.get(songKey(track)) ?? 0),
+        count:
+          (track.playCount ?? 0) +
+          (history?.get(songKey(track))?.count ?? 0) +
+          (pending.get(songKey(track)) ?? 0),
       }))
       .filter(({ count }) => count > 0)
       // a tie keeps the artist's order, as sort is stable

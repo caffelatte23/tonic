@@ -184,8 +184,11 @@ function phone() {
     lockScreen: () => lockScreen?.song ?? null,
     lockScreenLog,
     counted,
-    record: ({ id, pcId }: StoredSong, kind: string) =>
-      void counted.push(pcId ? `${kind} ${pcId} ${id}` : `${kind} ${id}`),
+    record: (track: Song, kind: string) => {
+      const { id } = track;
+      const pcId = isSynced(track) ? track.pcId : 'phone';
+      void counted.push(pcId ? `${kind} ${pcId} ${id}` : `${kind} ${id}`);
+    },
     ports: {
       prepare: () => Promise.resolve(),
       open: (tracks: readonly Song[], onEvent: (event: NativeEvent) => void) =>
@@ -341,7 +344,7 @@ async function playing(
 }
 const titles = (...ids: number[]) => ids.map((id) => `Song ${id}`);
 
-test('phone songs play next with lock screen metadata and never count in a mixed queue', async () => {
+test('phone songs play next with lock screen metadata and count in a mixed queue', async () => {
   const local = {
     id: '1',
     volume: 'sd',
@@ -372,7 +375,12 @@ test('phone songs play next with lock screen metadata and never count in a mixed
   on.settle();
   expect(on.heard()).toBe('Song 2');
   on.hearToEnd();
-  expect(on.counted).toEqual(['play 1', 'play 2']);
+  expect(on.counted).toEqual([
+    'play 1',
+    'play phone 1',
+    'skip phone 1',
+    'play 2',
+  ]);
   await on.player.play([local, song(1)], 0);
   on.settle();
   on.player.refresh([song(1)]);
