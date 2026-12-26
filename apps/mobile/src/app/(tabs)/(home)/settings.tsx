@@ -91,6 +91,15 @@ export default function SettingsScreen() {
       () => Alert.alert('削除した曲を戻せませんでした'),
     );
   };
+  const confirmRestore = () =>
+    Alert.alert(
+      `削除した ${deletedCount} 曲を戻しますか？`,
+      '次の同期で、また受け取ります。',
+      [
+        { text: 'キャンセル', style: 'cancel' },
+        { text: '戻す', onPress: restoreDeleted },
+      ],
+    );
   return (
     <ScrollView
       style={{ backgroundColor: colors.bg }}
@@ -169,7 +178,7 @@ export default function SettingsScreen() {
           label='削除した曲を戻す'
           count={deletedCount + ' 曲'}
           disabled={!deletedCount}
-          onPress={restoreDeleted}
+          onPress={confirmRestore}
         />
         <Pressable
           accessibilityRole='button'
