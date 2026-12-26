@@ -11,6 +11,7 @@ export default function HomeLayout() {
       <Stack screenOptions={headerOptions(colors)}>
         <Stack.Screen name='index' options={{ headerShown: false }} />
         <Stack.Screen name='settings' options={{ title: '設定' }} />
+        <Stack.Screen name='pc' options={{ title: 'つないでいるPC' }} />
       </Stack>
       <PlayerBar />
     </View>

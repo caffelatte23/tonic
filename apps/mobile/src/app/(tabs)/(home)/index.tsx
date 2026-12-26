@@ -18,15 +18,8 @@ import { LineRow } from '@/library/line-list';
 import { onLastPlay, recentAlbumKeys } from '@/library/songs';
 import { useLibrary } from '@/library/use-library';
 import { player } from '@/player/use-player';
+import { syncDate } from '@/sync/sync-date';
 import { useAppTheme, useRowHeight } from '@/theme/app-theme';
-
-const syncDate = new Intl.DateTimeFormat('ja-JP', {
-  month: 'numeric',
-  day: 'numeric',
-  hour: 'numeric',
-  minute: '2-digit',
-  hour12: false,
-});
 
 const openGroup = (key: string, view: GroupView) =>
   router.navigate(groupHref(view, key));

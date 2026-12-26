@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import { router, useFocusEffect, useNavigation } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
@@ -12,46 +13,49 @@ import {
 } from 'react-native';
 
 import { Button } from '@/components/button';
+import { Icon } from '@/components/icon-button';
+import { SettingsPicker } from '@/components/settings-picker';
 import { Sheet } from '@/components/sheet';
 import { Mp4Notice } from '@/library/mp4-notice';
+import { phoneSummary } from '@/library/phone-summary';
 import { allDeletedSongs } from '@/library/songs';
 import { StorageSettings } from '@/library/storage-settings';
 import { useLibrary } from '@/library/use-library';
-import { loadPairing } from '@/sync/pc';
+import { syncDate } from '@/sync/sync-date';
+import { useSettingsPc } from '@/sync/use-settings-pc';
 import { useAppTheme } from '@/theme/app-theme';
 
+import type { PhoneChoice } from '@/library/phone-folders';
 import type { ThemePreference } from '@tonic/tokens';
 
 const themeOptions: [ThemePreference, string][] = [
-  ['system', 'スマホの設定に合わせる'],
+  ['system', '自動'],
   ['dark', 'ダーク'],
   ['mono', '白黒'],
 ];
 
+const phoneOptions: [PhoneChoice['mode'], string][] = [
+  ['off', '使わない'],
+  ['all', 'すべての曲'],
+  ['folders', '選んだフォルダだけ'],
+];
+
 export default function SettingsScreen() {
   const { theme, pref, choose } = useAppTheme();
-  const { colors, space, sizes, radii, layout } = theme;
+  const { colors, space, sizes, layout } = theme;
   const {
     phone,
-    sync: { unpair, clearDownloads, restoreSongs },
+    sync: { lastSyncAt, clearDownloads, restoreSongs },
   } = useLibrary();
   const navigation = useNavigation();
   const openFolders = () => router.push('/phone-folders');
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [pcName, setPcName] = useState<string | null>();
+
+  const pc = useSettingsPc();
   const [deletedCount, setDeletedCount] = useState(0);
   useFocusEffect(
     useCallback(() => {
       let focused = true;
-      setPcName(undefined);
-      void loadPairing().then(
-        (pairing) => {
-          if (focused) setPcName(pairing?.pcName ?? null);
-        },
-        () => {
-          if (focused) Alert.alert('PCの接続情報を読み込めませんでした');
-        },
-      );
       void allDeletedSongs().then(
         (songs) => {
           if (focused) setDeletedCount(songs.length);
@@ -65,35 +69,6 @@ export default function SettingsScreen() {
     }, []),
   );
 
-  const confirmUnpair = () => {
-    Alert.alert(
-      'PCとの接続を解除しますか？',
-      '解除しても、スマホに入っている曲はそのまま聴けます。',
-      [
-        { text: 'キャンセル', style: 'cancel' },
-        {
-          text: '解除する',
-          style: 'destructive',
-          onPress: () => {
-            void unpair().then(
-              (removed) => {
-                if (removed) setPcName(null);
-                else Alert.alert('同期の処理が終わってから解除してください');
-              },
-              () => Alert.alert('PCとの接続を解除できませんでした'),
-            );
-          },
-        },
-      ],
-    );
-  };
-
-  const row = {
-    minHeight: sizes.touchLg,
-    justifyContent: 'center',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line,
-  } as const;
   const section = [theme.text.section, { color: colors.text }];
   const body = [theme.text.body, { color: colors.text }];
   const caption = [theme.text.caption, { color: colors.textSub }];
@@ -123,181 +98,96 @@ export default function SettingsScreen() {
     >
       <View style={{ gap: space[1] }}>
         <Text accessibilityRole='header' style={section}>
-          テーマ
+          表示
         </Text>
-        <View accessibilityRole='radiogroup' accessibilityLabel='テーマ'>
-          {themeOptions.map(([value, label]) => {
-            const checked = pref === value;
-            return (
-              <Pressable
-                key={value}
-                accessibilityRole='radio'
-                accessibilityState={{ checked }}
-                onPress={() => choose(value)}
-                android_ripple={{ color: colors.selected }}
-                style={[
-                  row,
-                  {
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'flex-start',
-                    gap: space[3],
-                  },
-                ]}
-              >
-                <View
-                  style={{
-                    padding: space[1],
-                    borderWidth: 1,
-                    borderRadius: radii.pill,
-                    borderColor: checked ? colors.accent : colors.control,
-                  }}
-                >
-                  <View
-                    style={{
-                      padding: space[1],
-                      borderRadius: radii.pill,
-                      backgroundColor: colors.accent,
-                      // toggling backgroundColor from transparent drops the rounding on Android
-                      opacity: checked ? 1 : 0,
-                    }}
-                  />
-                </View>
-                <Text style={[body, { flexShrink: 1 }]}>{label}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <SettingsPicker
+          label='テーマ'
+          options={themeOptions.map(([value, label]) => ({
+            label,
+            checked: pref === value,
+            onPress: () => choose(value),
+          }))}
+        />
       </View>
-      <View style={{ gap: space[1] }}>
-        <Text accessibilityRole='header' style={section}>
-          スマホの中の音楽
-        </Text>
-        <View
-          accessibilityRole='radiogroup'
-          accessibilityLabel='スマホの中の音楽'
-        >
-          {(
-            [
-              ['off', '使わない'],
-              ['all', '端末の音楽すべて'],
-              ['folders', '選んだフォルダだけ'],
-            ] as const
-          ).map(([value, label]) => {
-            const checked = phone.mode === value;
-            return (
-              <Pressable
-                key={value}
-                accessibilityRole='radio'
-                accessibilityState={{ checked }}
-                disabled={checked}
-                onPress={async () => {
-                  if (
-                    (await phone.choose(value)) &&
-                    value === 'folders' &&
-                    navigation.isFocused()
-                  )
-                    openFolders();
-                }}
-                android_ripple={{ color: colors.selected }}
-                style={row}
-              >
-                <Text style={[body, checked && { color: colors.accent }]}>
-                  {label}
-                  {checked ? '（使用中）' : ''}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-        {phone.mode === 'folders' && (
-          <Pressable
-            accessibilityRole='button'
-            style={row}
-            onPress={openFolders}
-          >
-            <Text style={[body, { color: colors.accent }]}>フォルダを選ぶ</Text>
-          </Pressable>
-        )}
-        <Text style={caption}>{phoneSummary(phone)}</Text>
-        <Mp4Settings />
-      </View>
-      <StorageSettings />
-      {pcName !== undefined && (
+      {pc !== undefined && (
         <View style={{ gap: space[1] }}>
           <Text accessibilityRole='header' style={section}>
             つないでいるPC
           </Text>
-          <View
-            style={[
-              row,
-              {
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: space[3],
-              },
-            ]}
-          >
-            <Text style={[body, { flexShrink: 1 }]}>{pcName ?? '未接続'}</Text>
-            {pcName !== null && (
-              <Pressable
-                accessibilityRole='button'
-                onPress={() => router.push('/pair')}
-                android_ripple={{ color: colors.selected }}
-                style={{ minHeight: sizes.touch, justifyContent: 'center' }}
-              >
-                <Text style={[caption, { textDecorationLine: 'underline' }]}>
-                  つなぎ直す
-                </Text>
-              </Pressable>
-            )}
-          </View>
-          {pcName !== null && (
-            <>
-              <Pressable
-                accessibilityRole='button'
-                onPress={confirmUnpair}
-                android_ripple={{ color: colors.selected }}
-                style={row}
-              >
-                <Text style={body}>解除する</Text>
-              </Pressable>
-              <Text style={caption}>
-                解除しても、スマホに入っている曲はそのまま聴けます。
-              </Text>
-            </>
-          )}
+          <SettingsRow
+            label={pc ?? '未接続'}
+            note={
+              pc
+                ? lastSyncAt === null
+                  ? '未同期'
+                  : `${syncDate.format(lastSyncAt)} に同期`
+                : 'PC とつなぐ'
+            }
+            onPress={() => router.push(pc ? '/pc' : '/pair')}
+          />
         </View>
       )}
       <View style={{ gap: space[1] }}>
         <Text accessibilityRole='header' style={section}>
-          PCから同期した曲
+          スマホにもともとある曲
         </Text>
+        <SettingsPicker
+          label='ライブラリに出す曲'
+          options={phoneOptions.map(([value, label]) => ({
+            label,
+            checked: phone.mode === value,
+            detail:
+              value === 'all' && phone.status === 'ready'
+                ? phone.scanned.length.toLocaleString('ja-JP') + ' 曲'
+                : undefined,
+            onPress: async () => {
+              if (
+                (await phone.choose(value)) &&
+                value === 'folders' &&
+                navigation.isFocused()
+              )
+                openFolders();
+            },
+          }))}
+        />
+        {phone.mode === 'folders' && (
+          <SettingsRow
+            label='フォルダを選ぶ'
+            count={phone.folders.length + ' フォルダ'}
+            onPress={openFolders}
+          />
+        )}
+        <Mp4Settings />
+        <Text style={caption}>{phoneSummary(phone.mode, phone.status)}</Text>
+      </View>
+      <StorageSettings />
+      <View style={{ gap: space[1] }}>
+        <Text accessibilityRole='header' style={section}>
+          スマホに入れた曲
+        </Text>
+        <SettingsRow
+          label='削除した曲を戻す'
+          count={deletedCount + ' 曲'}
+          disabled={!deletedCount}
+          onPress={restoreDeleted}
+        />
         <Pressable
           accessibilityRole='button'
-          onPress={() => setConfirmDelete(true)}
+          style={{ minHeight: sizes.touchLg, justifyContent: 'center' }}
           android_ripple={{ color: colors.selected }}
-          style={row}
+          onPress={() => setConfirmDelete(true)}
         >
           <Text style={[body, { color: colors.danger }]}>すべて削除する</Text>
         </Pressable>
         <Text style={caption}>
-          削除する前に確認します。次の同期で、また受け取れます。
+          削除する前に確認します。PCの曲とスマホにもともとある曲は消えません。
         </Text>
-        {deletedCount > 0 && (
-          <>
-            <Pressable
-              accessibilityRole='button'
-              onPress={restoreDeleted}
-              android_ripple={{ color: colors.selected }}
-              style={row}
-            >
-              <Text style={body}>削除した曲を戻す（{deletedCount}曲）</Text>
-            </Pressable>
-            <Text style={caption}>次の同期で、また受け取ります。</Text>
-          </>
-        )}
+      </View>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <Text style={caption}>Tonic</Text>
+        <Text style={[theme.text.data, { color: colors.textSub }]}>
+          {Constants.expoConfig?.version}
+        </Text>
       </View>
       <Sheet
         title='PCから同期した曲をすべて削除しますか？'
@@ -312,51 +202,80 @@ export default function SettingsScreen() {
   );
 }
 
-function phoneSummary(phone: ReturnType<typeof useLibrary>['phone']) {
-  if (phone.status === 'denied')
-    return '音楽の読み取りが許可されていません。スマホの設定で「アプリ」→「Tonic」→「権限」から許可してください。';
-  if (phone.status === 'failed')
-    return '音楽を読み込めませんでした。アプリを開き直すと再試行します。';
-  if (phone.status !== 'ready')
-    return 'スマホにある音楽もライブラリに表示できます。';
-  if (phone.mode === 'folders' && !phone.folders.length)
-    return 'フォルダが選ばれていないため、スマホの曲は表示されません。';
-  const source =
-    phone.mode === 'folders'
-      ? `選択中の${phone.folders.length}フォルダに`
-      : '端末に';
-  return `${source}${phone.songs.length}曲見つかりました。同期した曲と重なるものはまとめて表示します。`;
+function SettingsRow({
+  label,
+  note,
+  count,
+  disabled = false,
+  onPress,
+}: {
+  label: string;
+  note?: string;
+  count?: string;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  const { colors, text, sizes, space } = useAppTheme().theme;
+  const caption = [text.caption, { color: colors.textSub }];
+  return (
+    <Pressable
+      accessibilityRole='button'
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      android_ripple={{ color: colors.selected }}
+      style={{
+        flexDirection: 'row',
+        minHeight: sizes.touchLg,
+        paddingVertical: space[2],
+        alignItems: 'center',
+        gap: space[2],
+        borderBottomWidth: StyleSheet.hairlineWidth,
+        borderColor: colors.line,
+      }}
+    >
+      <View style={{ flex: 1 }}>
+        <Text
+          style={[
+            text.body,
+            { color: disabled ? colors.textSub : colors.text },
+          ]}
+        >
+          {label}
+        </Text>
+        {!!note && (
+          <Text accessibilityLiveRegion='polite' style={caption}>
+            {note}
+          </Text>
+        )}
+      </View>
+      {count !== undefined && <Text style={caption}>{count}</Text>}
+      <Icon symbol='chevron_right' color={colors.control} size={space[6]} />
+    </Pressable>
+  );
 }
 
 function Mp4Settings() {
   const { phone } = useLibrary();
   const { text, colors, sizes } = useAppTheme().theme;
-  const body = [text.body, { color: colors.accent }];
-  const caption = [text.caption, { color: colors.textSub }];
+  const body = [text.body, { color: colors.text }];
   const row = { minHeight: sizes.touch, justifyContent: 'center' as const };
   if (phone.mode === 'off' || Number(Platform.Version) < 30) return null;
+  const needsFolder = phone.mode === 'folders' && !phone.folders.length;
   return (
     <>
-      <Pressable
-        accessibilityRole='button'
-        style={row}
-        disabled={
-          phone.busy || (phone.mode === 'folders' && !phone.folders.length)
-        }
+      <SettingsRow
+        label='音だけの .mp4 を .m4a にする'
+        disabled={phone.busy || needsFolder}
         onPress={phone.findMp4}
-      >
-        <Text style={body}>見つからない形式の曲を探す</Text>
-      </Pressable>
-      <Text style={caption}>
-        {phone.mode === 'folders' && !phone.folders.length
-          ? '先にフォルダを選んでください。'
-          : '動画の一覧から音だけの .mp4 を探します。許可しない場合や一部だけを許可した場合は、これまでどおり音楽だけを表示します。'}
-      </Text>
-      {phone.mp4Result ? (
-        <Text accessibilityLiveRegion='polite' style={caption}>
-          {phone.mp4Result}
-        </Text>
-      ) : null}
+        note={
+          needsFolder
+            ? '先にフォルダを選んでください。'
+            : phone.busy
+              ? '検索中…'
+              : phone.mp4Result
+        }
+      />
       {phone.showVideoSettings ? (
         <Pressable
           accessibilityRole='button'
