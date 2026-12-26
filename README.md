@@ -68,7 +68,17 @@ pnpm fetch-mpv
 pnpm dev
 ```
 
-配布用のアプリを作る場合は、`pnpm dev` の代わりに `pnpm package` を実行します。アプリは `apps/desktop/release/` にできます。
+Windows（x64）にインストールする場合は、`pnpm fetch-mpv` のあと、リポジトリのルートで次を実行します。
+
+```sh
+pnpm --filter @tonic/desktop package
+```
+
+`apps/desktop/release/` にできた `Tonic Setup <バージョン>.exe` を開き、インストール先を選びます。署名がないため、Windows SmartScreen の警告が出ることがあります。
+
+初回起動時に Windows ファイアウォールが通信の許可を求めたら、スマホと同期できるように「プライベート ネットワーク」を許可してください。開発版で許可済みでも、インストール先が変わると再度確認されます。
+
+開発版とインストール版は `%APPDATA%\@tonic\desktop` のライブラリと設定を共有します。アンインストールしてもこのデータは残ります。
 
 ### 3. スマホのアプリを入れる
 

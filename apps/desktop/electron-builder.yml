@@ -15,5 +15,17 @@ extraResources:
 # better-sqlite3 and @parcel/watcher ship N-API prebuilds that Electron loads as is
 npmRebuild: false
 win:
-  target: dir
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: dir
+      arch: [x64]
   icon: resources/icon/icon.png
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createStartMenuShortcut: true
+  createDesktopShortcut: true
+  deleteAppDataOnUninstall: false
