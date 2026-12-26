@@ -1,6 +1,7 @@
 import { bytes } from '@tonic/core/sync';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { SettingsPicker } from '@/components/settings-picker';
 import { MoveNoRoom } from '@/library/move-downloads';
 import {
   SdMissing,
@@ -47,12 +48,12 @@ export function StorageSettings() {
   };
   const storageOptions = [
     {
-      label: '内部ストレージ',
+      label: '本体',
       location: 'internal' as const,
       free: storage.internal,
     },
     {
-      label: 'SD カード',
+      label: 'SDカード',
       location: storage.missing ? undefined : storage.sd?.location,
       free: storage.missing ? undefined : storage.sd?.freeBytes,
     },
@@ -62,45 +63,21 @@ export function StorageSettings() {
   return (
     <View style={{ gap: space[1] }}>
       <Text accessibilityRole='header' style={section}>
-        保存場所
+        曲の保存場所
       </Text>
-      <View accessibilityRole='radiogroup' accessibilityLabel='保存場所'>
-        {storageOptions.map(({ label, location, free }) => {
-          const checked =
-            label === 'SD カード'
+      <SettingsPicker
+        label='保存先'
+        options={storageOptions.map(({ label, location, free }) => ({
+          label,
+          checked:
+            label === 'SDカード'
               ? selected?.startsWith('sd:') === true
-              : selected === 'internal';
-          const disabled =
-            !location || !selected || !!moving || storage.missing || checked;
-          return (
-            <Pressable
-              key={label}
-              accessibilityRole='radio'
-              accessibilityState={{ checked, disabled }}
-              disabled={disabled}
-              onPress={() => chooseStorage(location)}
-              android_ripple={{ color: colors.selected }}
-              style={[
-                row,
-                {
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: space[3],
-                },
-              ]}
-            >
-              <Text style={[body, checked && { color: colors.accent }]}>
-                {label}
-                {checked ? '（使用中）' : ''}
-              </Text>
-              <Text style={caption}>
-                {free === undefined ? '利用できません' : `空き ${bytes(free)}`}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
+              : selected === 'internal',
+          disabled: !location || !selected || !!moving || storage.missing,
+          detail: free === undefined ? '利用できません' : '空き ' + bytes(free),
+          onPress: () => chooseStorage(location),
+        }))}
+      />
       {storage.missing ? (
         <Text accessibilityLiveRegion='polite' style={caption}>
           {sdMissingMessage}
@@ -117,7 +94,11 @@ export function StorageSettings() {
         >
           <Text style={body}>曲の移動を再開する</Text>
         </Pressable>
-      ) : null}
+      ) : (
+        <Text style={caption}>
+          同期した曲を置く場所です。変えると、すぐに曲を移します。
+        </Text>
+      )}
     </View>
   );
 }
