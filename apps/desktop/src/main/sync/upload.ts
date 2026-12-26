@@ -48,13 +48,15 @@ export async function receiveSong(
     await pipeline(body, file);
     if (
       !file.bytesWritten ||
+      (info.size === null && !info.sha256) ||
+      (info.sha256 && (await digest(tmp)) !== info.sha256) ||
       (info.size !== null && file.bytesWritten !== info.size)
     )
       return false;
     const { name, ext } = parse(
       info.fileName.replaceAll('\\', '_').replaceAll('/', '_'),
     );
-    let hash: string | undefined;
+    let hash: string | undefined = info.sha256;
     for (let n = 1; ; n++) {
       const dest = join(
         dir,
@@ -63,7 +65,7 @@ export async function receiveSong(
       // Publish atomically without replacing a file created by another writer.
       try {
         await link(tmp, dest);
-        return true;
+        return dest;
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
         if (
@@ -77,7 +79,7 @@ export async function receiveSong(
         if (code !== 'EEXIST')
           try {
             await copyFile(tmp, dest, constants.COPYFILE_EXCL);
-            return true;
+            return dest;
           } catch (copyError) {
             if ((copyError as NodeJS.ErrnoException).code !== 'EEXIST') {
               await rm(dest, { force: true });
@@ -88,7 +90,7 @@ export async function receiveSong(
       const existing = await lstat(dest);
       if (existing.isFile() && existing.size === file.bytesWritten) {
         hash ??= await digest(tmp);
-        if (hash === (await digest(dest))) return true;
+        if (hash === (await digest(dest))) return dest;
       }
     }
   } finally {

@@ -75,6 +75,8 @@ function setup(change: Partial<SyncHost['library']> = {}) {
   const onProgress = vi.fn<SyncHost['onProgress']>();
   const app = syncApp(pairing, 'DESK', {
     library: {
+      byHash: library.byHash,
+      importUpload: library.importUpload,
       view: library.view,
       syncTracks: library.syncTracks,
       pathOf: library.pathOf,
@@ -510,4 +512,41 @@ describe('POST /v1/plays', () => {
       expect((await post('/v1/plays', bad)).status).toBe(400);
     expect(playsOf(id)).toEqual({ playCount: 0, lastPlayedAt: null });
   });
+});
+
+test('hash lookup and verified upload with unknown size', async () => {
+  const { app, headers, post } = setup();
+  const bytes = readFileSync(join(music, fixtureTrack(3).relPath));
+  const hash = sha256(bytes);
+  const wrong = '0'.repeat(64);
+  const lookup = await post(
+    '/v1/track-by-hash',
+    JSON.stringify({ hashes: [hash, wrong] }),
+  );
+  expect(await lookup.json()).toEqual([expect.any(Number), null]);
+  const upload = (digest?: string) =>
+    app.request('/v1/upload', {
+      method: 'POST',
+      headers: {
+        ...headers,
+        'x-tonic-song': encodeURIComponent(
+          JSON.stringify({
+            fileName: 'song.flac',
+            artist: null,
+            albumArtist: null,
+            album: null,
+            size: null,
+            sha256: digest,
+          }),
+        ),
+      },
+      body: new Uint8Array(bytes),
+    });
+  expect((await upload()).status).toBe(400);
+  expect((await upload(wrong)).status).toBe(400);
+  const response = await upload(hash);
+  expect(response.status).toBe(200);
+  const { id } = (await response.json()) as { id: TrackId };
+  expect(library.syncTracks([id])[0]?.hash).toBe(hash);
+  expect(await (await upload(hash)).json()).toEqual({ id });
 });

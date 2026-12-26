@@ -364,7 +364,7 @@ async function syncCovers(
 const isFrom = ({ pcId: id, legacyPcId = id }: Pairing, pcId: PcId | null) =>
   (pcId ?? legacyPcId) === id;
 
-const heldTrackIds = (pc: Pairing, stored: readonly StoredSong[]) =>
+export const heldTrackIds = (pc: Pairing, stored: readonly StoredSong[]) =>
   stored.filter(({ pcId }) => isFrom(pc, pcId)).map(({ id }) => id);
 
 /** What the PC lists, without the songs deleted on the phone. Playlists still name them. */
@@ -475,8 +475,16 @@ export function planSync(
 }
 
 /** The row comes last: it says that the whole, checked file is in place. */
-async function bring(
-  ports: SyncPorts,
+export async function bring(
+  ports: Pick<
+    SyncPorts,
+    | 'hasFile'
+    | 'downloadPart'
+    | 'hashPart'
+    | 'finishPart'
+    | 'checkStorage'
+    | 'saveSong'
+  >,
   pc: Pairing,
   track: SyncTrack,
   onBytes: (bytes: number) => void,

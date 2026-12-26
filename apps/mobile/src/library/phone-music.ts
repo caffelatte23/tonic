@@ -12,6 +12,7 @@ export type PhoneSong = Omit<
   id: string;
   volume: string;
   coverKey: string;
+  dateModified?: number;
   missingTitle?: boolean;
   fileName?: string | null;
   uri: string;

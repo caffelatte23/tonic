@@ -284,8 +284,16 @@ const songTags = v.object({
 });
 type SongTags = v.InferOutput<typeof songTags>;
 export const phoneTracks = v.array(songTags);
+export const hashRequest = v.object({
+  hashes: v.pipe(v.array(contentHash), v.maxLength(10000)),
+});
+export const parseHashIds = (value: unknown) =>
+  parseOrNull(v.array(v.nullable(trackId)), value);
+export const parseUploaded = (value: unknown) =>
+  parseOrNull(v.object({ id: trackId }), value);
 export const uploadInfo = v.object({
   fileName: text,
+  sha256: v.optional(contentHash),
   artist: tag,
   albumArtist: tag,
   album: tag,

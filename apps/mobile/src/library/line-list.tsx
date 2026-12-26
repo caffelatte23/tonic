@@ -22,8 +22,13 @@ import { Icon } from '@/components/icon-button';
 import { queueFrom, type GroupView, type Line } from '@/library/browse';
 import { DeleteSheet } from '@/library/delete-sheet';
 import { isSynced, type Song } from '@/library/phone-music';
-import { stillListed, toggled, type Selection } from '@/library/selection';
-import { SelectionBar } from '@/library/selection-bar';
+import {
+  selectedBySource,
+  stillListed,
+  toggled,
+  type Selection,
+} from '@/library/selection';
+import { MoveStatus, SelectionBar } from '@/library/selection-bar';
 import { songKey } from '@/library/song-id';
 import { SongSheet } from '@/library/song-sheet';
 import { useAlbumSheet } from '@/library/use-album-sheet';
@@ -49,7 +54,7 @@ function playNext(track: Song) {
 
 /**
  * Songs, groups and headings, edge to edge. A song plays the list from there; a long press opens a sheet with the rest.
- * From that sheet songs can be selected to be deleted together: until that ends, a press selects a song and does nothing else.
+ * From that sheet songs can be selected for an action together: until that ends, a press selects a song and does nothing else.
  * Fixed-height rows. The song that plays is in the accent color; `ruled`
  * draws a line above each song, and `covers` shows song and album covers.
  */
@@ -87,6 +92,7 @@ export function LineList({
   >(null);
   /** The songs selected to be deleted; null is when the list works as usual. */
   const [selection, setSelection] = useState<Selection | null>(null);
+  const { synced, phone } = selectedBySource(selection);
   const selecting = selection !== null;
   const endSelection = () => setSelection(null);
   const [listed, setListed] = useState(lines);
@@ -146,6 +152,11 @@ export function LineList({
         searchResults={searchResults}
         playing={item.type === 'song' && item.key === playingKey}
         selecting={selecting}
+        disabled={
+          selecting &&
+          (item.type === 'group' ||
+            (isSynced(item.track) ? phone.length > 0 : synced.length > 0))
+        }
         selected={item.type === 'song' && selection?.has(songKey(item.track))}
         onPress={onPress}
         onChoose={onChoose}
@@ -172,16 +183,19 @@ export function LineList({
         keyboardDismissMode='on-drag'
         style={{ flex: 1 }}
       />
+      {!selection && <MoveStatus />}
       {selection && (
         <SelectionBar
           count={selection.size}
+          phone={phone}
+          synced={synced.length}
           onCancel={endSelection}
           onDelete={() => setChosen('selection')}
         />
       )}
       {chosen === 'selection' && selection && (
         <DeleteSheet
-          ids={[...selection.values()]}
+          ids={synced}
           onClose={() => setChosen(null)}
           onDeleted={endSelection}
         />
@@ -239,14 +253,12 @@ type RowProps = {
   searchResults?: boolean;
   playing?: boolean;
   /** Songs are being selected; `selected` is whether this one is. */
+  disabled?: boolean;
   selecting?: boolean;
   selected?: boolean;
   onPress: (line: RowLine) => void;
   onChoose?: (track: Song, confirm?: boolean) => void;
 };
-
-const selectable = (line: RowLine) =>
-  line.type === 'song' && isSynced(line.track);
 
 /** What a row does besides its press. */
 function rowActions({
@@ -264,7 +276,7 @@ function rowActions({
 }): PressableProps {
   if (line.type === 'group')
     return selecting ? { disabled: true } : albumActions;
-  if (selecting && !selectable(line)) return { disabled: true };
+
   if (selecting)
     return {
       onLongPress: () => onPress(line),
@@ -340,6 +352,7 @@ export const LineRow = memo(function LineRow({
   cover,
   searchResults = false,
   playing = false,
+  disabled = false,
   selecting = false,
   selected = false,
   onPress,
@@ -367,23 +380,25 @@ export const LineRow = memo(function LineRow({
       <Pressable
         accessibilityRole='button'
         onPress={() => onPress(line)}
-        {...rowActions({
-          line,
-          selecting,
-          selected,
-          onPress,
-          onChoose,
-          albumActions: album.actions,
-        })}
+        {...(disabled
+          ? { disabled: true }
+          : rowActions({
+              line,
+              selecting,
+              selected,
+              onPress,
+              onChoose,
+              albumActions: album.actions,
+            }))}
         android_ripple={{ color: colors.selected }}
         style={[
           row,
           rule,
           selected && { backgroundColor: colors.selected },
-          selecting && !selectable(line) && { opacity: 0.4 },
+          disabled && { opacity: 0.4 },
         ]}
       >
-        {selecting && selectable(line) && <SelectionMark selected={selected} />}
+        {selecting && !disabled && <SelectionMark selected={selected} />}
         {line.type === 'song' && line.no !== undefined && (
           <Text
             style={[

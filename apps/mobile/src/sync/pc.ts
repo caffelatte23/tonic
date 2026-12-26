@@ -1,4 +1,7 @@
 import {
+  parseHashIds,
+  parseUploaded,
+  type ContentHash,
   parseHello,
   formatOf,
   type UploadInfo,
@@ -357,14 +360,39 @@ export async function missingOnPc(pc: Pairing, songs: PhoneSong[]) {
   return missing;
 }
 
+export function idsByHash(pc: Pairing, hashes: string[]) {
+  return readResponse(
+    v1(pc) + '/track-by-hash',
+    {
+      method: 'POST',
+      headers: { ...bearer(pc), 'content-type': 'application/json' },
+      body: JSON.stringify({ hashes }),
+    },
+    async (response) => {
+      const ids = response.ok ? parseHashIds(await response.json()) : null;
+      if (!ids || ids.length !== hashes.length)
+        throw new Error('Invalid hash response');
+      return ids;
+    },
+    30000,
+  );
+}
 export async function uploadSong(
   pc: Pairing,
   song: PhoneSong,
   signal: AbortSignal,
+  digest?: ContentHash,
 ) {
   const { fileName, artist, albumArtist, album, size, uri } = song;
   if (!fileName || signal.aborted) throw new Error('Upload unavailable');
-  const info: UploadInfo = { fileName, artist, albumArtist, album, size };
+  const info: UploadInfo = {
+    fileName,
+    artist,
+    albumArtist,
+    album,
+    size,
+    sha256: digest,
+  };
   const xhr = new XMLHttpRequest();
   xhr.open('POST', v1(pc) + '/upload');
   xhr.setRequestHeader('authorization', bearer(pc).authorization);
@@ -376,9 +404,19 @@ export async function uploadSong(
   const abort = () => xhr.abort();
   signal.addEventListener('abort', abort);
   try {
-    await new Promise<void>((resolve, reject) => {
+    return await new Promise<TrackId | undefined>((resolve, reject) => {
       const fail = () => reject(new Error('Upload failed'));
-      xhr.onload = () => (xhr.status === 204 ? resolve() : fail());
+      xhr.onload = () => {
+        if (xhr.status === 204 && !digest) return resolve(undefined);
+        try {
+          const result =
+            xhr.status === 200 && parseUploaded(JSON.parse(xhr.responseText));
+          if (result) resolve(result.id);
+          else fail();
+        } catch {
+          fail();
+        }
+      };
       xhr.onerror = fail;
       xhr.onabort = fail;
       xhr.ontimeout = fail;

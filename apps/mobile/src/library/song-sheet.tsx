@@ -30,11 +30,9 @@ export function SongSheet({
           onPlayNext(track);
         }}
       />
+      <Button label='選択' kind='secondary' onPress={onSelect} />
       {isSynced(track) && (
-        <>
-          <Button label='選択' kind='secondary' onPress={onSelect} />
-          <Button label='スマホから削除' kind='danger' onPress={onConfirm} />
-        </>
+        <Button label='スマホから削除' kind='danger' onPress={onConfirm} />
       )}
       <Button label='キャンセル' kind='secondary' onPress={onClose} />
     </Sheet>

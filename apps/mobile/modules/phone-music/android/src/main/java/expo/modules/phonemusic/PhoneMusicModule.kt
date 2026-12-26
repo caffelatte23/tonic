@@ -1,5 +1,10 @@
 package expo.modules.phonemusic
 
+import android.app.Activity
+import android.net.Uri
+import java.io.File
+import java.security.MessageDigest
+import org.json.JSONArray
 import android.content.ContentUris
 import android.os.Build
 import android.provider.MediaStore
@@ -9,6 +14,16 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.Promise
 
 class PhoneMusicModule : Module() {
+  private var pendingTrash: Pair<Promise, List<String>>? = null
+
+  private fun audioUri(value: String): Uri {
+    val uri = Uri.parse(value)
+    val volume = requireNotNull(uri.pathSegments.firstOrNull())
+    require(volume.matches(Regex("[a-zA-Z0-9_-]+")))
+    require(uri == ContentUris.withAppendedId(Media.getContentUri(volume), ContentUris.parseId(uri)))
+    return uri
+  }
+
   private val covers = PhoneCovers()
   private val mp4 = PhoneMp4()
 
@@ -23,7 +38,66 @@ class PhoneMusicModule : Module() {
       mp4.request(requireNotNull(appContext.currentActivity), uris, promise)
     }
 
+    AsyncFunction("sha256") { value: String ->
+      val resolver = requireNotNull(appContext.reactContext).contentResolver
+      val digest = MessageDigest.getInstance("SHA-256")
+      requireNotNull(resolver.openInputStream(audioUri(value))).use { input ->
+        val buffer = ByteArray(65536)
+        while (true) {
+          val count = input.read(buffer)
+          if (count < 0) break
+          digest.update(buffer, 0, count)
+        }
+      }
+      digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    AsyncFunction("trash") { json: String, promise: Promise ->
+      if (Build.VERSION.SDK_INT < 30) {
+        promise.resolve(emptyList<String>())
+        return@AsyncFunction
+      }
+      val activity = requireNotNull(appContext.currentActivity)
+      val resolver = activity.contentResolver
+      val records = JSONArray(json)
+      val safe = mutableListOf<Uri>()
+      val columns = arrayOf(Media.SIZE, Media.DATE_MODIFIED, Media.DATA)
+      for (i in 0 until records.length()) {
+        val item = records.getJSONObject(i)
+        val uri = audioUri(item.getString("uri"))
+        resolver.query(uri, columns, null, null, null)?.use { row ->
+          if (!row.moveToFirst() || row.isNull(0) || row.isNull(1) || row.isNull(2)) return@use
+          val path = File(row.getString(2)).canonicalPath
+          if (!path.startsWith("/storage/") || path.contains("/Android/", ignoreCase = true)) return@use
+          if (!item.isNull("size") && row.getLong(0) == item.getLong("size") &&
+              row.getLong(1) == item.getLong("dateModified") && item.getLong("dateModified") > 0)
+            safe.add(uri)
+        }
+      }
+      if (safe.isEmpty()) {
+        promise.resolve(emptyList<String>())
+        return@AsyncFunction
+      }
+      val sender = MediaStore.createTrashRequest(resolver, safe, true).intentSender
+      activity.runOnUiThread {
+        try {
+          check(pendingTrash == null)
+          activity.startIntentSenderForResult(sender, 48103, null, 0, 0, 0)
+          pendingTrash = promise to safe.map { it.toString() }
+        } catch (error: Exception) {
+          promise.reject("TRASH_REQUEST", "Cannot request trash", error)
+        }
+      }
+    }
+
     OnActivityResult { _, result ->
+      if (result.requestCode == 48103) {
+        val pending = pendingTrash
+        pendingTrash = null
+        pending?.let { (promise, uris) ->
+          promise.resolve(if (result.resultCode == Activity.RESULT_OK) uris else emptyList<String>())
+        }
+      }
       mp4.finish(result.requestCode, result.resultCode, result.data?.data)
     }
 
@@ -81,6 +155,7 @@ class PhoneMusicModule : Module() {
               "fileName" to file,
               "uri" to source.toString(),
               "coverKey" to key,
+              "dateModified" to modified,
               "relativePath" to if (data != null && root != null)
                 data.removePrefix(root.first).substringBeforeLast('/', "")
               else columns[Media.RELATIVE_PATH]?.let { rows.getString(it) },
