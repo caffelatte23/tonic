@@ -7,6 +7,8 @@ ios/
 dist-electron/
 apps/desktop/resources/mpv/*
 !apps/desktop/resources/mpv/watch-parent.lua
+!apps/desktop/resources/mpv/LICENSE.GPL
+!apps/desktop/resources/mpv/README.txt
 apps/desktop/release/
 
 # development docs stay local
