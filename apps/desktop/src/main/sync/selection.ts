@@ -8,11 +8,14 @@ import {
 
 import { saveJson } from '../save-json.ts';
 
-export function readSelection(file: string): SyncSelection | null {
+export function readSelection(
+  file: string,
+  missing: SyncSelection | null = null,
+): SyncSelection | null {
   try {
     return parseSyncSelection(JSON.parse(readFileSync(file, 'utf8')));
-  } catch {
-    return null;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? missing : null;
   }
 }
 

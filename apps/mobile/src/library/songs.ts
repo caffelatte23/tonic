@@ -31,6 +31,7 @@ import {
 } from '@/library/files';
 import { isSynced, type Song } from '@/library/phone-music';
 import {
+  drafts,
   deletedSongs,
   lastPlayed,
   phonePlays,
@@ -51,6 +52,8 @@ import migrations from '../../drizzle/migrations';
 
 import type { SongId } from '@/library/song-id';
 import type {
+  PhonePlaylist,
+  PlaylistId,
   PcId,
   PlayReport,
   SyncPlaylist,
@@ -371,9 +374,41 @@ export async function allPlaylists(): Promise<StoredPlaylist[]> {
     .orderBy(asc(playlists.id), asc(playlists.pcId));
 }
 
+export type Draft = typeof drafts.$inferSelect;
+export async function allDrafts() {
+  return (await library()).select().from(drafts).all();
+}
+export async function createDraft(draft: PhonePlaylist) {
+  (await library()).insert(drafts).values(draft).run();
+}
+export async function editDraft(
+  before: Draft,
+  change:
+    | Partial<Pick<Draft, 'name' | 'songs'>>
+    | { sentTo: PcId; playlistId: PlaylistId; dropped: number }
+    | null,
+) {
+  const db = await library();
+  const current = and(
+    eq(drafts.id, before.id),
+    isNull(drafts.sentTo),
+    eq(drafts.name, before.name),
+    eq(drafts.songs, before.songs),
+  );
+  const result = change
+    ? db
+        .update(drafts)
+        .set(change)
+        .where(current)
+        .returning({ id: drafts.id })
+        .all()
+    : db.delete(drafts).where(current).returning({ id: drafts.id }).all();
+  if (!result.length) throw new Error('Playlist changed');
+}
+
 /** Replaces the playlists from this PC. */
 export async function savePlaylists(all: readonly SyncPlaylist[], pcId: PcId) {
-  (await library()).transaction((tx) => {
+  return (await library()).transaction((tx) => {
     const replaced = or(
       eq(playlists.pcId, pcId),
       and(
@@ -405,6 +440,19 @@ export async function savePlaylists(all: readonly SyncPlaylist[], pcId: PcId) {
               : playlist.smart,
         })
         .run();
+    return tx
+      .delete(drafts)
+      .where(
+        and(
+          eq(drafts.sentTo, pcId),
+          inList(
+            drafts.playlistId,
+            all.map((p) => p.id),
+          ),
+        ),
+      )
+      .returning()
+      .all();
   });
 }
 

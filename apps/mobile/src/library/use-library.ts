@@ -10,6 +10,8 @@ export type Songs =
   | { status: 'ready'; playable: Song[]; count: number; find: Find };
 
 export type Library = {
+  read: () => void;
+  drafts: import('@/library/songs').Draft[];
   phone: ReturnType<typeof usePhoneMusic>;
   songs: Songs;
   sync: ReturnType<typeof useSync>;

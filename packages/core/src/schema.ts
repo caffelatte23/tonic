@@ -124,3 +124,9 @@ export const syncState = sqliteTable(
   },
   (t) => [check('sync_state_single_row', sql`${t.id} = 1`)],
 );
+
+export const phonePlaylistLinks = sqliteTable('phone_playlist_links', {
+  id: text().primaryKey(),
+  playlistId: integer().$type<PlaylistId>().notNull(),
+  dropped: integer().notNull(),
+});

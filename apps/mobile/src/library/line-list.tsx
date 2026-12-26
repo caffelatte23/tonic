@@ -152,11 +152,7 @@ export function LineList({
         searchResults={searchResults}
         playing={item.type === 'song' && item.key === playingKey}
         selecting={selecting}
-        disabled={
-          selecting &&
-          (item.type === 'group' ||
-            (isSynced(item.track) ? phone.length > 0 : synced.length > 0))
-        }
+        disabled={selecting && item.type === 'group'}
         selected={item.type === 'song' && selection?.has(songKey(item.track))}
         onPress={onPress}
         onChoose={onChoose}
@@ -186,7 +182,7 @@ export function LineList({
       {!selection && <MoveStatus />}
       {selection && (
         <SelectionBar
-          count={selection.size}
+          selection={selection}
           phone={phone}
           synced={synced.length}
           onCancel={endSelection}

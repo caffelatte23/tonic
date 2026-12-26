@@ -1,4 +1,5 @@
 import type {
+  Draft,
   DeletedSong,
   PhonePlay,
   StoredPlay,
@@ -55,7 +56,16 @@ export type SyncPorts = {
   allSongs(): Promise<StoredSong[]>;
   saveSong(track: SyncTrack, pcId: PcId): Promise<void>;
   saveMetadata(changed: readonly SyncTrack[], pcId: PcId): Promise<void>;
-  savePlaylists(all: readonly SyncPlaylist[], pcId: PcId): Promise<void>;
+  savePlaylists(
+    all: readonly SyncPlaylist[],
+    pcId: PcId,
+  ): Promise<void | Draft[]>;
+  drafts?: {
+    allDrafts: typeof import('@/library/songs').allDrafts;
+    editDraft: typeof import('@/library/songs').editDraft;
+    sendPlaylist: typeof import('@/sync/pc').sendPlaylist;
+    notify: (message: string) => void;
+  };
 
   /** Oldest first. */
   phonePlays?: {
@@ -182,6 +192,8 @@ export async function runSync(
     const playsSent =
       (confirmed?.playsSent ?? 0) + (await reportPlays(ports, pc));
     checkCancelled();
+    if (ports.drafts && (!confirmed || confirmed.pcId === pc.pcId))
+      await sendDrafts(ports.drafts, pc, checkCancelled);
     const stored = await ports.allSongs();
     checkCancelled();
     const snapshotStarted = performance.now();
@@ -199,7 +211,19 @@ export async function runSync(
     const { transfer: songs, metadata: changed } = plan;
     if (playlists) {
       const started = performance.now();
-      await ports.savePlaylists(playlists, pc.pcId);
+      const arrived = await ports.savePlaylists(playlists, pc.pcId);
+      if (arrived?.length)
+        ports.drafts?.notify(
+          arrived
+            .map(
+              ({ name, dropped }) =>
+                'プレイリスト「' +
+                name +
+                '」を PC へ送りました。' +
+                (dropped ? 'PC にない ' + dropped + ' 曲は外れました。' : ''),
+            )
+            .join('\n'),
+        );
       checkCancelled();
       const count = playlists.reduce(
         (sum, { trackIds }) => sum + trackIds.length,
@@ -543,4 +567,23 @@ export async function bring(
   }
   ports.checkStorage?.();
   await ports.saveSong(track, pc.pcId);
+}
+
+async function sendDrafts(
+  ports: NonNullable<SyncPorts['drafts']>,
+  pc: Pairing,
+  checkCancelled: () => void,
+) {
+  for (const draft of await ports.allDrafts()) {
+    checkCancelled();
+    if (draft.sentTo) continue;
+    try {
+      const receipt = await ports.sendPlaylist(pc, draft);
+      if (!receipt) break;
+      await ports.editDraft(draft, { sentTo: pc.pcId, ...receipt });
+    } catch (error) {
+      console.warn('[sync] playlist upload incomplete', error);
+      break;
+    }
+  }
 }

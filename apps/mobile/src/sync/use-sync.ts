@@ -2,7 +2,7 @@ import { randomUUID } from 'expo-crypto';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import Storage from 'expo-sqlite/kv-store';
 import { useCallback, useRef, useState } from 'react';
-import { Platform } from 'react-native';
+import { Alert, Platform } from 'react-native';
 
 import {
   songFile,
@@ -29,6 +29,8 @@ import {
   restoreMovedSong,
   restoreDeletedSongs,
   saveMetadata,
+  allDrafts,
+  editDraft,
   savePlaylists,
   saveSong,
   storageSelection,
@@ -56,6 +58,7 @@ import {
   rememberPcAddresses,
   reportProgress,
   reportStorage,
+  sendPlaylist,
   phoneTrackIds,
   sendPlays,
   songRequest,
@@ -142,6 +145,12 @@ function syncNow(
 
       saveMetadata,
       savePlaylists,
+      drafts: {
+        allDrafts,
+        editDraft,
+        sendPlaylist,
+        notify: (message) => Alert.alert('同期', message),
+      },
       phonePlays: { pendingPhonePlays, confirmPhonePlays, phoneTrackIds },
       allPlays,
       sendPlays,
@@ -168,7 +177,7 @@ export function useSync(onEnd: () => void, phone: PhoneSong[]) {
     const time = Number(Storage.getItemSync(lastSyncKey));
     return Number.isFinite(time) && time > 0 ? time : null;
   });
-  const [view, setView] = useState<SyncView>({ status: 'looking' });
+  const [view, setView] = useState<SyncView>({ status: 'unchecked' });
   const busy = useRef(false);
   const storageChanged = useCallback(() => {
     setView({ status: 'unchecked' });

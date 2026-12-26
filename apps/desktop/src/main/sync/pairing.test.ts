@@ -22,6 +22,7 @@ const json = { 'content-type': 'application/json' };
 const host: SyncHost = {
   library: {
     view: () => ({ lastCheckedAt: null, roots: [], tracks: [], playlists: [] }),
+    importPhonePlaylist: vi.fn<SyncHost['library']['importPhonePlaylist']>(),
     byHash: () => [],
     importUpload: async () => undefined,
     syncTracks: () => [],
@@ -30,6 +31,7 @@ const host: SyncHost = {
     record: () => {},
   },
   coverPath: () => '',
+  saveSelection: vi.fn<SyncHost['saveSelection']>(),
   selection: () => emptySelection,
   onPaired: () => {},
   onStorage: () => {},

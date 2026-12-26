@@ -73,7 +73,7 @@ export type ImportProgress = {
 };
 
 /** The longest playlist name, in characters. */
-export const maxPlaylistName = 100;
+export { maxPlaylistName } from '@tonic/core/sync';
 
 export type Cover = { mime: 'image/jpeg' | 'image/png'; data: Uint8Array };
 

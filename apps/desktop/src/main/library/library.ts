@@ -8,6 +8,7 @@ import {
   parseSmartQuery,
   planScan,
   playEvents,
+  phonePlaylistLinks,
   playlists,
   playlistTracks,
   resolveScan,
@@ -189,7 +190,16 @@ export function openLibrary(
       .where(eq(playlists.id, id))
       .run();
   }
-  /** `ids` without the ones that are not live songs, each once, in the order of its first place. */
+  function insertManual(name: string, ids: TrackId[]) {
+    const { id } = db
+      .insert(playlists)
+      .values({ name, createdAt: Date.now(), seq: 0 as Seq })
+      .returning({ id: playlists.id })
+      .get();
+    writeEntries(id, ids);
+    return id;
+  }
+  /** Live songs in order of first appearance. */
   function liveOnly(ids: readonly TrackId[]) {
     const live = new Set(
       db
@@ -582,17 +592,36 @@ export function openLibrary(
       if (newPlay) onChange();
     },
 
+    importPhonePlaylist(
+      id: string,
+      name: string,
+      trackIds: TrackId[],
+      total: number,
+    ) {
+      const previous = db
+        .select()
+        .from(phonePlaylistLinks)
+        .where(eq(phonePlaylistLinks.id, id))
+        .get();
+      if (previous) return previous;
+      const link = db.transaction(() => {
+        const live = liveOnly(trackIds);
+        const duplicates = trackIds.length - new Set(trackIds).size;
+        const playlistId = insertManual(name, live);
+        const receipt = {
+          id,
+          playlistId,
+          dropped: total - duplicates - live.length,
+        };
+        db.insert(phonePlaylistLinks).values(receipt).run();
+        return receipt;
+      });
+      onChange();
+      return link;
+    },
     /** A new playlist holding the live songs among `trackIds`, in that order. */
     createPlaylist(name: string, trackIds: TrackId[] = []): PlaylistId {
-      const id = db.transaction(() => {
-        const { id } = db
-          .insert(playlists)
-          .values({ name, createdAt: Date.now(), seq: 0 as Seq })
-          .returning({ id: playlists.id })
-          .get();
-        writeEntries(id, liveOnly(trackIds));
-        return id;
-      });
+      const id = db.transaction(() => insertManual(name, liveOnly(trackIds)));
       onChange();
       return id;
     },

@@ -70,9 +70,9 @@ export function Sync({ library }: { library: LibraryView }) {
   useEffect(() => {
     void window.tonic.syncSelection().then((saved) => {
       setSelection(saved);
-      setOpened(saved);
+      setOpened((previous) => previous ?? saved);
     });
-  }, []);
+  }, [library.playlists.length]);
   // the only write: opening and leaving the screen leaves the saved file as it was
   const change = useCallback((next: SyncSelection) => {
     void window.tonic.setSyncSelection(next);
