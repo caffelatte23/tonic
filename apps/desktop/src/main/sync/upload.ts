@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { link, lstat, mkdir, open, rm } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { copyFile, link, lstat, mkdir, open, rm } from 'node:fs/promises';
 import { join, parse } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
@@ -64,7 +65,25 @@ export async function receiveSong(
         await link(tmp, dest);
         return true;
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        const code = (error as NodeJS.ErrnoException).code;
+        if (
+          code !== 'EEXIST' &&
+          code !== 'EPERM' &&
+          code !== 'ENOTSUP' &&
+          code !== 'EXDEV'
+        )
+          throw error;
+        // exFAT and FAT drives have no hard links: an exclusive copy still never replaces a file.
+        if (code !== 'EEXIST')
+          try {
+            await copyFile(tmp, dest, constants.COPYFILE_EXCL);
+            return true;
+          } catch (copyError) {
+            if ((copyError as NodeJS.ErrnoException).code !== 'EEXIST') {
+              await rm(dest, { force: true });
+              throw copyError;
+            }
+          }
       }
       const existing = await lstat(dest);
       if (existing.isFile() && existing.size === file.bytesWritten) {
