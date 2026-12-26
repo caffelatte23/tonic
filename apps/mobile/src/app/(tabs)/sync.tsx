@@ -2,6 +2,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 import { Text, View } from 'react-native';
 
+import { Button } from '@/components/button';
 import { Screen } from '@/components/screen';
 import { useLibrary } from '@/library/use-library';
 import { PlayerBar } from '@/player/player-bar';
@@ -10,7 +11,7 @@ import { SyncLine } from '@/sync/sync-line';
 import { useAppTheme } from '@/theme/app-theme';
 
 export default function SyncScreen() {
-  const { view, check, cancel, cancelling } = useLibrary().sync;
+  const { view, check, outgoing, send, cancel, cancelling } = useLibrary().sync;
   const { theme } = useAppTheme();
   const caption = syncCaption(view);
   useFocusEffect(
@@ -40,17 +41,34 @@ export default function SyncScreen() {
           )
         }
       >
-        <SyncLine
-          view={view}
-          onStart={() => {
-            if (view.status === 'ready') void check(view);
-          }}
-          onRetry={() => void check()}
-          onCancel={cancel}
-          cancelling={cancelling}
-          onPair={() => router.push('/pair')}
-          onDone={() => router.navigate('/library')}
-        />
+        {view.status === 'ready' && outgoing && (
+          <View style={{ gap: theme.space[2], padding: theme.space[4] }}>
+            <Text style={[theme.text.caption, { color: theme.colors.text }]}>
+              {outgoing.message ??
+                `PC にないスマホの曲：${outgoing.songs.length} 曲`}
+            </Text>
+            {outgoing.sending ? (
+              <Button label='中止' disabled={cancelling} onPress={cancel} />
+            ) : (
+              outgoing.songs.length > 0 && (
+                <Button label='PC へ送る' onPress={() => void send()} />
+              )
+            )}
+          </View>
+        )}
+        {!outgoing?.sending && (
+          <SyncLine
+            view={view}
+            onStart={() => {
+              if (view.status === 'ready') void check(view);
+            }}
+            onRetry={() => void check()}
+            onCancel={cancel}
+            cancelling={cancelling}
+            onPair={() => router.push('/pair')}
+            onDone={() => router.navigate('/library')}
+          />
+        )}
       </Screen>
       <PlayerBar />
     </View>

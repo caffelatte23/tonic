@@ -64,6 +64,7 @@ class PhoneMusicModule : Module() {
             songs.add(mapOf(
               "id" to id.toString(),
               "volume" to (root?.second ?: volume),
+              "fileName" to file,
               "uri" to source.toString(),
               "coverKey" to key,
               "relativePath" to if (data != null && root != null)
