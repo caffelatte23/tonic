@@ -26,6 +26,7 @@ const permission =
     ? PermissionsAndroid.PERMISSIONS.READ_MEDIA_AUDIO
     : PermissionsAndroid.PERMISSIONS.READ_EXTERNAL_STORAGE;
 
+const settingsHint = 'Android の設定で「写真と動画」を許可すると探せます。';
 const searchKey = 'phone-mp4';
 const video = PermissionsAndroid.PERMISSIONS.READ_MEDIA_VIDEO;
 function nativeMusic() {
@@ -74,14 +75,12 @@ export function usePhoneMusic() {
           );
         if (!(await PermissionsAndroid.check(video))) {
           if (id === search.current) setFiles([]);
-          if (request)
-            setMp4Result(
-              'すべての動画へのアクセスが許可されていないので、音楽だけを表示します。',
-            );
+          if (request) setMp4Result(settingsHint);
           return;
         }
       }
       if (id !== search.current) return;
+      setMp4Result((previous) => (previous === settingsHint ? '' : previous));
       const found = await nativeMusic().findMp4(folders);
       if (id !== search.current) return;
       setFiles(found);
@@ -111,9 +110,13 @@ export function usePhoneMusic() {
     setBusy(true);
     setMp4Result('');
     try {
-      const renamed = await nativeMusic().renameMp4(
-        notice.matches.map((file) => file.uri),
-      );
+      let renamed = 0;
+      const volumes = new Set(notice.matches.map((file) => file.volume));
+      for (const volume of volumes) {
+        const batch = notice.matches.filter((file) => file.volume === volume);
+        // oxlint-disable-next-line react-doctor/async-await-in-loop -- Android has one pending folder picker.
+        renamed += await nativeMusic().renameMp4(batch.map((file) => file.uri));
+      }
       setMp4Result(mp4RenameResult(notice.matches.length, renamed));
     } catch {
       setMp4Result('名前の変更を完了できませんでした。');
@@ -201,6 +204,7 @@ export function usePhoneMusic() {
     status: music.status,
     notice,
     mp4Result,
+    showVideoSettings: mp4Result === settingsHint,
     busy,
     findMp4,
     renameMp4,

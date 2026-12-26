@@ -18,6 +18,9 @@ export function Mp4Notice() {
       <Text numberOfLines={1} style={[text.caption, { color: colors.textSub }]}>
         {folders.join('、')}
       </Text>
+      <Text style={[text.caption, { color: colors.textSub }]}>
+        フォルダ選択画面が開いたら、曲が入っているフォルダを選んでください。選んだフォルダの中だけ名前を変えます。
+      </Text>
       <Button
         compact
         disabled={phone.busy}
