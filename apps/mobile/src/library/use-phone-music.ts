@@ -31,6 +31,23 @@ const searchKey = 'phone-mp4';
 const video = PermissionsAndroid.PERMISSIONS.READ_MEDIA_VIDEO;
 export function nativeMusic() {
   return requireNativeModule<{
+    allowEdit(uri: string): Promise<boolean>;
+    prepareEdit(song: string): Promise<string>;
+    verifyEdit(): Promise<string>;
+    cleanupEdit(): Promise<void>;
+    inspectEdit(row: string): Promise<{
+      uri: string;
+      state: 'old' | 'new' | 'partial' | 'changed';
+    } | null>;
+    commitEdit(
+      row: string,
+      uri: string,
+      expected: 'old' | 'partial',
+    ): Promise<void>;
+    rescanEdit(row: string): Promise<string>;
+    readCopy(offset: number, size: number): Uint8Array;
+    writeCopy(offset: number, data: Uint8Array): void;
+    truncateCopy(size: number): void;
     sha256(uri: string): Promise<import('@tonic/core/sync').ContentHash>;
     trash(records: string): Promise<string[]>;
     read(previous: string | null): Promise<Scan | null>;
@@ -212,6 +229,20 @@ export function usePhoneMusic() {
     renameMp4,
     songs,
     scanned: music.songs,
+    async rescan() {
+      if (
+        !(await refresh(undefined, true)) ||
+        latest.current.status !== 'ready'
+      )
+        throw Error('scan');
+      return {
+        songs: latest.current.songs,
+        selected: selectedSongs(
+          latest.current.songs,
+          parseChoice(Storage.getItemSync(key)),
+        ),
+      };
+    },
     choose,
     toggle,
   };

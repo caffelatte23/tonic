@@ -89,6 +89,7 @@ export const plays = sqliteTable('plays', {
 export const phonePlays = sqliteTable('phone_plays', {
   id: text().primaryKey(),
   songKey: text().notNull(),
+  sentKey: text(),
   kind: text().$type<PlayReport['events'][number]['kind']>().notNull(),
   at: integer().notNull(),
   sentTo: text().$type<PcId>(),
@@ -134,4 +135,16 @@ export const drafts = sqliteTable('drafts', {
   sentTo: text().$type<PcId>(),
   playlistId: integer().$type<PlaylistId>(),
   dropped: integer(),
+});
+
+export const tagEdits = sqliteTable('tag_edits', {
+  uri: text().primaryKey(),
+  volume: text().notNull(),
+  relativePath: text().notNull(),
+  fileName: text().notNull(),
+  oldKey: text().notNull(),
+  oldHash: text().notNull(),
+  newHash: text().notNull(),
+  oldSize: integer().notNull(),
+  newSize: integer().notNull(),
 });

@@ -14,6 +14,8 @@ import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.Promise
 
 class PhoneMusicModule : Module() {
+  private var writing: Promise? = null
+  private val tags get() = TagFiles(requireNotNull(appContext.reactContext))
   private var pendingTrash: Pair<Promise, List<String>>? = null
 
   private fun audioUri(value: String): Uri {
@@ -29,6 +31,45 @@ class PhoneMusicModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("PhoneMusic")
+
+    AsyncFunction("allowEdit") { value: String, promise: Promise ->
+      require(Build.VERSION.SDK_INT >= 30)
+      val activity = requireNotNull(appContext.currentActivity)
+      val sender = MediaStore.createWriteRequest(activity.contentResolver, listOf(audioUri(value))).intentSender
+      activity.runOnUiThread {
+        try {
+          check(writing == null)
+          activity.startIntentSenderForResult(sender, 48104, null, 0, 0, 0)
+          writing = promise
+        } catch (error: Exception) {
+          promise.reject("WRITE_REQUEST", "Cannot request write", error)
+        }
+      }
+    }
+    AsyncFunction("prepareEdit") { json: String -> tags.prepare(json) }
+    AsyncFunction("verifyEdit") { tags.verify() }
+    AsyncFunction("inspectEdit") { json: String -> tags.inspect(json) }
+    AsyncFunction("commitEdit") { json: String, uri: String, expected: String ->
+      tags.commit(json, audioUri(uri), expected)
+    }
+    AsyncFunction("rescanEdit") { json: String -> tags.rescan(json) }
+    AsyncFunction("cleanupEdit") { tags.cleanup() }
+
+    Function("readCopy") { offset: Long, size: Int ->
+      java.io.RandomAccessFile(tags.copy, "r").use {
+        it.seek(offset)
+        ByteArray(size).also { bytes -> it.readFully(bytes) }
+      }
+    }
+    Function("writeCopy") { offset: Long, bytes: ByteArray ->
+      java.io.RandomAccessFile(tags.copy, "rw").use {
+        it.seek(offset)
+        it.write(bytes)
+      }
+    }
+    Function("truncateCopy") { size: Long ->
+      java.io.RandomAccessFile(tags.copy, "rw").use { it.setLength(size) }
+    }
 
     AsyncFunction("findMp4") { folders: List<String>? ->
       mp4.find(requireNotNull(appContext.reactContext), folders)
@@ -91,6 +132,11 @@ class PhoneMusicModule : Module() {
     }
 
     OnActivityResult { _, result ->
+      if (result.requestCode == 48104) {
+        val promise = writing
+        writing = null
+        promise?.resolve(result.resultCode == Activity.RESULT_OK)
+      }
       if (result.requestCode == 48103) {
         val pending = pendingTrash
         pendingTrash = null

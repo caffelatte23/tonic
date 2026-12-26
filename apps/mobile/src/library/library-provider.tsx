@@ -1,10 +1,12 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useState,
   useMemo,
   type ReactNode,
 } from 'react';
+import { Alert, Platform } from 'react-native';
 
 import { finder, type BrowseView } from '@/library/browse';
 import { mergeSongs, type PhoneSong } from '@/library/phone-music';
@@ -13,6 +15,8 @@ import { LibraryContext, type Songs } from '@/library/use-library';
 import { usePhoneMusic } from '@/library/use-phone-music';
 import { player } from '@/player/use-player';
 import { useSync } from '@/sync/use-sync';
+
+import { editTags } from './tag-edit';
 
 // shows in logcat (ReactNativeJS), release builds included
 const logSince = (started: number, what: string) =>
@@ -89,5 +93,19 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     read,
     drafts: typeof synced === 'string' ? [] : synced.drafts,
   };
+  const recover = useEffectEvent(() => editTags({ phone, sync }));
+  useEffect(() => {
+    if (
+      phone.status === 'ready' &&
+      Platform.OS === 'android' &&
+      Number(Platform.Version) >= 30
+    )
+      void recover().then(
+        (result) => {
+          if (result) Alert.alert(result);
+        },
+        () => Alert.alert('書き換えを確認できませんでした。'),
+      );
+  }, [phone.status]);
   return <LibraryContext value={library}>{children}</LibraryContext>;
 }

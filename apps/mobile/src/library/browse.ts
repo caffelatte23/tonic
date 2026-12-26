@@ -7,7 +7,7 @@ import {
   views,
   type Group,
 } from '@tonic/core/browse';
-import { phoneSongKey } from '@tonic/core/sync';
+import { matchingSongs, phoneSongKey } from '@tonic/core/sync';
 
 import { isSynced, type Song } from '@/library/phone-music';
 import { songKey } from '@/library/song-id';
@@ -46,7 +46,8 @@ export function finder(
           (song) =>
             ('id' in song
               ? byId.get(songKey(song))
-              : tags.get(phoneSongKey(song))) ?? [],
+              : (tags.get(phoneSongKey(song)) ??
+                matchingSongs(songs.filter(isSynced), [song])[0])) ?? [],
         ),
       })),
     );

@@ -368,6 +368,15 @@ test('phone songs play next with lock screen metadata and count in a mixed queue
   expect(on.heard()).toBe('Local');
   expect(on.lockScreen()?.title).toBe('Local');
   expect(on.lockScreen()?.coverKey).toBe(local.coverKey);
+  on.hearFor(5000);
+  const resume = on.player.suspend(local.uri);
+  expect(on.lists.size).toBe(0);
+  resume?.();
+  on.settle();
+  expect(on.now()).toMatchObject({ playing: false, title: 'Local' });
+  expect(on.list().positionMs()).toBe(5000);
+  on.player.toggle();
+  on.settle();
   on.player.playNext(local);
   on.hearToEnd();
   on.hearFor(10000);

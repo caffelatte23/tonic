@@ -5,6 +5,8 @@ import {
   type ListenEvent,
 } from '@tonic/core/listen';
 
+import { songKey } from '@/library/song-id';
+
 import type { Song } from '@/library/phone-music';
 import type { StoredPlay } from '@/library/songs';
 
@@ -63,6 +65,9 @@ export function countPlays(
   }
 
   return {
+    refresh(track: Song) {
+      if (pass && songKey(pass.track) === songKey(track)) pass.track = track;
+    },
     end,
     leave,
     /** The song cannot be played any further: neither played nor skipped by that. */

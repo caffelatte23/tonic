@@ -22,6 +22,7 @@ import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
 import { openDatabaseSync } from 'expo-sqlite';
 import Storage from 'expo-sqlite/kv-store';
 
+import { entry as draftEntry, unique } from '@/library/draft-entry';
 import {
   deleteFile,
   keepCovers,
@@ -34,6 +35,7 @@ import {
   drafts,
   deletedSongs,
   lastPlayed,
+  tagEdits,
   phonePlays,
   playlists,
   plays,
@@ -456,6 +458,47 @@ export async function savePlaylists(all: readonly SyncPlaylist[], pcId: PcId) {
   });
 }
 
+export type Journal = typeof tagEdits.$inferSelect;
+export async function pendingEdit() {
+  return (await library()).select().from(tagEdits).get();
+}
+export async function beginEdit(row: Journal) {
+  (await library()).insert(tagEdits).values(row).run();
+}
+export async function finishEdit(
+  row: Journal,
+  after?: SongTags,
+  selected: readonly SongTags[] = [],
+) {
+  (await library()).transaction((tx) => {
+    const old = row.oldKey;
+    if (after && !selected.some((song) => phoneSongKey(song) === old)) {
+      const key = phoneSongKey(after);
+      tx.update(phonePlays)
+        .set({ songKey: key })
+        .where(eq(phonePlays.songKey, old))
+        .run();
+      for (const draft of tx.select().from(drafts).all()) {
+        if (
+          !draft.songs.some(
+            (song) => !('id' in song) && phoneSongKey(song) === old,
+          )
+        )
+          continue;
+        const entries = draft.songs.map((song) =>
+          !('id' in song) && phoneSongKey(song) === old
+            ? draftEntry(after)
+            : song,
+        );
+        tx.update(drafts)
+          .set({ songs: unique(entries) })
+          .where(eq(drafts.id, draft.id))
+          .run();
+      }
+    }
+    tx.delete(tagEdits).where(eq(tagEdits.uri, row.uri)).run();
+  });
+}
 export type PhonePlay = typeof phonePlays.$inferSelect;
 export async function savePhonePlay(
   song: SongTags,
@@ -482,7 +525,7 @@ export async function confirmPhonePlays(ids: string[], sentTo: PcId) {
     await library()
   )
     .update(phonePlays)
-    .set({ sentTo })
+    .set({ sentTo, sentKey: sql`${phonePlays.songKey}` })
     .where(inList(phonePlays.id, ids));
 }
 
@@ -491,12 +534,13 @@ export async function phoneHistory(visible: readonly Song[]) {
     .select({
       key: phonePlays.songKey,
       sentTo: phonePlays.sentTo,
+      sentKey: phonePlays.sentKey,
       at: max(phonePlays.at),
       count: sql<number>`count(*)`,
     })
     .from(phonePlays)
     .where(eq(phonePlays.kind, 'play'))
-    .groupBy(phonePlays.songKey, phonePlays.sentTo)
+    .groupBy(phonePlays.songKey, phonePlays.sentTo, phonePlays.sentKey)
     .all();
   const history = new Map<string, { track: Song; at: number; count: number }>();
   if (!rows.length) return history;
@@ -520,7 +564,11 @@ export async function phoneHistory(visible: readonly Song[]) {
     const key = songKey(track);
     const previous = history.get(key);
     const included =
-      isSynced(track) && row.sentTo !== null && row.sentTo === track.pcId;
+      isSynced(track) &&
+      row.sentTo !== null &&
+      row.sentTo === track.pcId &&
+      row.sentKey !== null &&
+      !!matchTags([track], [JSON.parse(row.sentKey) as SongTags])[0];
     history.set(key, {
       track,
       at: Math.max(previous?.at ?? 0, row.at ?? 0),
