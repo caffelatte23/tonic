@@ -32,10 +32,10 @@ class PhoneMusicModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("PhoneMusic")
 
-    AsyncFunction("allowEdit") { value: String, promise: Promise ->
+    AsyncFunction("allowEdit") { values: List<String>, promise: Promise ->
       require(Build.VERSION.SDK_INT >= 30)
       val activity = requireNotNull(appContext.currentActivity)
-      val sender = MediaStore.createWriteRequest(activity.contentResolver, listOf(audioUri(value))).intentSender
+      val sender = MediaStore.createWriteRequest(activity.contentResolver, values.map(::audioUri)).intentSender
       activity.runOnUiThread {
         try {
           check(writing == null)

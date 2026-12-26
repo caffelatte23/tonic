@@ -31,7 +31,7 @@ const searchKey = 'phone-mp4';
 const video = PermissionsAndroid.PERMISSIONS.READ_MEDIA_VIDEO;
 export function nativeMusic() {
   return requireNativeModule<{
-    allowEdit(uri: string): Promise<boolean>;
+    allowEdit(uris: string[]): Promise<boolean>;
     prepareEdit(song: string): Promise<string>;
     verifyEdit(): Promise<string>;
     cleanupEdit(): Promise<void>;

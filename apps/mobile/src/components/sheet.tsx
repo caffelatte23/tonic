@@ -18,11 +18,13 @@ export function Sheet({
   visible = true,
   onClose,
   children,
+  footer,
 }: {
   title: string;
   text?: string;
   visible?: boolean;
   onClose: () => void;
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   const { theme } = useAppTheme();
@@ -74,6 +76,13 @@ export function Sheet({
               <View style={{ gap: space[2] }}>{children}</View>
             </View>
           </ScrollView>
+          {footer && (
+            <View
+              style={{ backgroundColor: colors.surface, padding: space[2] }}
+            >
+              {footer}
+            </View>
+          )}
         </KeyboardAvoidingView>
       </SafeAreaView>
     </Modal>
