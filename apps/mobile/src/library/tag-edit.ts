@@ -51,7 +51,12 @@ async function complete(
 
 export async function editTags(
   { phone, sync }: Pick<Library, 'phone' | 'sync'>,
-  request?: { track: PhoneSong; edit: FileTagEdit },
+  request?: {
+    tracks: PhoneSong[];
+    edit: FileTagEdit;
+    progress: (index: number) => void;
+    signal: AbortSignal;
+  },
 ) {
   if (sync.busy.current)
     return request ? '同期や転送が終わってからお試しください。' : undefined;
@@ -74,12 +79,62 @@ export async function editTags(
       }
       if (current.state === 'partial') {
         if (!(await confirmRepair())) return;
-        if (!(await files.allowEdit(current.uri))) return denied;
+        if (!(await files.allowEdit([current.uri]))) return denied;
       }
       return await complete(phone, row, current.uri, current.state);
     }
     if (!request) return;
-    const { track, edit } = request;
+    const { tracks, edit, progress, signal } = request;
+    if (tracks.length > 2000) return '一度に編集できるのは 2,000 曲までです。';
+    if (!(await files.allowEdit(tracks.map((track) => track.uri))))
+      return denied;
+    touched = true;
+    const reasons = new Set<string>();
+    let written = 0;
+    let unchanged = 0;
+    for (const [index, track] of tracks.entries()) {
+      if (signal.aborted) {
+        unchanged += tracks.length - index;
+        reasons.add('中止しました。');
+        break;
+      }
+      progress(index + 1);
+      const reason = await editOne(phone, track, edit);
+      if (reason === pending) {
+        reasons.add(pending);
+        unchanged += tracks.length - index - 1;
+        break;
+      }
+      if (reason) {
+        unchanged++;
+        reasons.add(reason);
+      } else written++;
+      if (index + 1 < tracks.length) await files.cleanupEdit();
+    }
+    return [
+      written && written + ' 曲のタグを書き換えました。',
+      unchanged && unchanged + ' 曲は元のままです。',
+      ...reasons,
+    ]
+      .filter(Boolean)
+      .join('');
+  } finally {
+    try {
+      if (!(await pendingEdit())) await files.cleanupEdit();
+    } finally {
+      sync.busy.current = false;
+      if (touched) sync.invalidate();
+    }
+  }
+}
+
+async function editOne(
+  phone: Library['phone'],
+  track: PhoneSong,
+  edit: FileTagEdit,
+) {
+  const files = nativeMusic();
+  try {
     const { volume, relativePath, fileName, format, size, uri, dateModified } =
       track;
     if (!fileName || relativePath === null || !size || !dateModified)
@@ -92,7 +147,7 @@ export async function editTags(
       format !== 'ogg'
     )
       return unsupported;
-    if (!(await files.allowEdit(uri))) return denied;
+
     const oldHash = await files.prepareEdit(JSON.stringify(track));
     const { writeCopy } = await import('./tag-stream');
     const newSize = await writeCopy(files, fileName, format, size, edit);
@@ -112,8 +167,7 @@ export async function editTags(
     if (delay > 3000) return changed;
     if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
     await beginEdit(journal);
-    touched = true;
-    return await complete(phone, journal, uri, 'old');
+    await complete(phone, journal, uri, 'old');
   } catch (error) {
     const row = await pendingEdit();
     if (row) {
@@ -128,20 +182,10 @@ export async function editTags(
       await finishEdit(row);
     }
     const reason = String(error);
-    return (
-      '1 曲は元のままです。' +
-      (/ENOSPC|No space/i.test(reason)
-        ? '空き容量が足りません。'
-        : reason.includes('FILE_CHANGED')
-          ? changed
-          : unsupported)
-    );
-  } finally {
-    try {
-      if (!(await pendingEdit())) await files.cleanupEdit();
-    } finally {
-      sync.busy.current = false;
-      if (touched) sync.invalidate();
-    }
+    return /ENOSPC|No space/i.test(reason)
+      ? '空き容量が足りません。'
+      : reason.includes('FILE_CHANGED')
+        ? changed
+        : unsupported;
   }
 }

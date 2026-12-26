@@ -1,9 +1,12 @@
+import { useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { DraftButton } from '@/library/draft-sheet';
 import { useLibrary } from '@/library/use-library';
 import { useAppTheme } from '@/theme/app-theme';
+
+import { TagButton, TagSheet } from './tag-sheet';
 
 import type { PhoneSong } from '@/library/phone-music';
 import type { Selection } from '@/library/selection';
@@ -22,6 +25,7 @@ export function SelectionBar({
   onCancel: () => void;
   onDelete: () => void;
 }) {
+  const [editing, setEditing] = useState<PhoneSong[]>();
   const { sync } = useLibrary();
   const { theme } = useAppTheme();
   const { colors, space, layout } = theme;
@@ -48,6 +52,12 @@ export function SelectionBar({
       <Button label='キャンセル' kind='secondary' compact onPress={onCancel} />
       {selection.size > 0 && (
         <DraftButton selection={selection} onDone={onCancel} />
+      )}
+      {editing && (
+        <TagSheet tracks={editing} onClose={() => setEditing(undefined)} />
+      )}
+      {phone.length > 0 && synced === 0 && (
+        <TagButton compact onPress={() => setEditing(phone)} />
       )}
       {phone.length > 0 && (
         <Button
