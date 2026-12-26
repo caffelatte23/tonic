@@ -588,6 +588,8 @@ export function useSync(onEnd: () => void, phone: PhoneSong[]) {
       ? { status: 'moving-storage' }
       : undefined;
   return {
+    busy,
+    invalidate: storageChanged,
     view:
       view.status === 'running' || view.status === 'finishing'
         ? view

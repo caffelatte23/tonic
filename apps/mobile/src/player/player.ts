@@ -563,6 +563,23 @@ export function createPlayer(
       opened?.list.repeatOne(repeat === 'one');
     },
 
+    suspend(uri: string) {
+      if (
+        state.status !== 'active' ||
+        !state.order.list.some((song) => !isSynced(song) && song.uri === uri)
+      )
+        return;
+      if (opened) {
+        follow(opened);
+        opened.list.close();
+        opened = null;
+      }
+      closeReplaced();
+      setState({ ...state, playing: false });
+      return () => {
+        if (state.status === 'active' && !opened) open(state, positionMs);
+      };
+    },
     stop: () => close(plays.drop),
 
     removeDeleted(ids: readonly SongId[]) {
@@ -586,6 +603,7 @@ export function createPlayer(
         index,
         unshuffled: unshuffled && renew(unshuffled),
       }));
+      if (state.status === 'active') plays.refresh(currentSong(state));
       if (state.status === 'active' && opened && opened.controlsAt !== null)
         opened.list.describe(infoOf(currentSong(state)));
     },

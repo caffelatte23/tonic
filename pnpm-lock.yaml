@@ -158,6 +158,21 @@ importers:
 
   apps/mobile:
     dependencies:
+      valibot:
+        specifier: ^1.6.0
+        version: 1.6.0(typescript@7.0.2)
+      path-browserify:
+        specifier: ^1.0.1
+        version: 1.0.1
+      node-taglib-sharp:
+        specifier: 6.0.3
+        version: 6.0.3(patch_hash=81889d56d11f1556cd62d497135c80a053bfe532010b9c2ba70b51ecfaf9ebb6)
+      music-metadata:
+        specifier: 13.0.4
+        version: 13.0.4
+      buffer:
+        specifier: ^6.0.3
+        version: 6.0.3
       '@expo-google-fonts/ibm-plex-mono':
         specifier: ^0.4.2
         version: 0.4.2
@@ -284,6 +299,14 @@ importers:
   packages/tokens: {}
 
 packages:
+
+  path-browserify@1.0.1:
+    resolution: {integrity: sha512-b7uo2UCUOYZcnF/3ID0lulOJi/bafxa1xPe7ZPsammBSpjSWQkjNxlt635YGS2MiR9GjvuXCtz2emr3jbsz98g==}
+
+
+  buffer@6.0.3:
+    resolution: {integrity: sha512-FTiCpNxtwiZZHEZbcbTIcZjERVICn9yq/pDFkTl95/AxzD1naBctN7YO68riM/gLSDY7sdrMby8hofADYuuqOA==}
+
 
   2g@1.0.1:
     resolution: {integrity: sha512-+uViadKOS/wwR4pFu5g8TPn3QHpKqoX19JHCnp8k/3cLpImdcXozwvZA6Q/5PeW3AcU8neL8faaMidBcv7o8CA==}
@@ -5867,6 +5890,15 @@ packages:
       '@types/emscripten': '>=1.39.6'
 
 snapshots:
+
+  path-browserify@1.0.1: {}
+
+
+  buffer@6.0.3:
+    dependencies:
+      base64-js: 1.5.1
+      ieee754: 1.2.1
+
 
   2g@1.0.1(typescript@7.0.2):
     optionalDependencies:

@@ -1,14 +1,11 @@
-import {
-  phoneSongKey,
-  maxPlaylistName,
-  type PhonePlaylist,
-} from '@tonic/core/sync';
+import { maxPlaylistName } from '@tonic/core/sync';
 import { randomUUID } from 'expo-crypto';
 import { useMemo, useState } from 'react';
 import { Alert, Text, TextInput, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Sheet } from '@/components/sheet';
+import { entry, unique, entryKey } from '@/library/draft-entry';
 import { songKey } from '@/library/song-id';
 import { createDraft, editDraft, type Draft } from '@/library/songs';
 import { useLibrary } from '@/library/use-library';
@@ -17,36 +14,6 @@ import { useAppTheme } from '@/theme/app-theme';
 import type { PhoneSong } from '@/library/phone-music';
 import type { Selection } from '@/library/selection';
 import type { SongId } from '@/library/song-id';
-type Entry = PhonePlaylist['songs'][number];
-const entryKey = (song: Entry) =>
-  'id' in song ? songKey(song) : phoneSongKey(song);
-const unique = (songs: Entry[]) => [
-  ...new Map(songs.map((song) => [entryKey(song), song])).values(),
-];
-function entry(song: SongId | PhoneSong): Entry {
-  if ('pcId' in song) return { id: song.id, pcId: song.pcId };
-  const {
-    title,
-    artist,
-    album,
-    albumArtist,
-    trackNo,
-    discNo,
-    durationMs,
-    missingTitle,
-  } = song;
-  return {
-    title,
-    artist,
-    album,
-    albumArtist,
-    trackNo,
-    discNo,
-    durationMs,
-    missingTitle,
-  };
-}
-
 type Options = { draft?: Draft; onDeleted?: () => void; onDone?: () => void };
 export function DraftButton({
   selection,

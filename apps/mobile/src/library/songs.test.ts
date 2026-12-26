@@ -13,7 +13,7 @@ import {
 import { basename, join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
-import { isCoverId } from '@tonic/core/sync';
+import { phoneSongKey, isCoverId } from '@tonic/core/sync';
 import { drizzle } from 'drizzle-orm/expo-sqlite';
 import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
 import { Paths } from 'expo-file-system';
@@ -35,6 +35,9 @@ import {
 import { moveDownloads, MoveNoRoom } from '@/library/move-downloads';
 import {
   allDrafts,
+  beginEdit,
+  finishEdit,
+  pendingEdit,
   createDraft,
   editDraft,
   allDeletedSongs,
@@ -79,6 +82,7 @@ import {
 } from '@/theme/preference';
 
 import migrations from '../../drizzle/migrations';
+import { entry } from './draft-entry';
 
 import type {
   ContentHash,
@@ -2382,8 +2386,16 @@ test('migration 0010 adds drafts without changing phone plays or PC playlists', 
       raw.prepare('select * from ' + table).all(),
     );
   const rows = previous();
-  await migrateLibrary(db);
+  await migrate(db, {
+    ...migrations,
+    journal: { entries: migrations.journal.entries.slice(0, 11) },
+  });
   expect(previous()).toEqual(rows);
+  raw.exec("update phone_plays set sentTo='pc' where id='event'");
+  await migrateLibrary(db);
+  expect(raw.prepare('select sentKey from phone_plays').get()).toEqual({
+    sentKey: 'key',
+  });
   expect(raw.prepare('select * from drafts').all()).toEqual([]);
 });
 test('deleting a draft leaves the other draft untouched', async () => {
@@ -2397,4 +2409,46 @@ test('deleting a draft leaves the other draft untouched', async () => {
   );
   expect(await allDrafts()).toMatchObject([second]);
   await editDraft((await allDrafts())[0]!, null);
+});
+
+test('only the last copy moves history, merges drafts and keeps the sent identity', async () => {
+  const before = song(9901, 'a', 1);
+  const after = song(9902, 'b', 1);
+  const row = {
+    uri: 'content://edit',
+    volume: 'sd',
+    relativePath: 'Music/',
+    fileName: 'one.flac',
+    oldKey: phoneSongKey(before),
+    oldHash: 'a',
+    newHash: 'b',
+    oldSize: 1,
+    newSize: 2,
+  };
+  const id = '1e2ca0b0-3fa1-46bb-82d7-c744230ea690';
+  await createDraft({ id, name: 'edit', songs: [entry(before), entry(after)] });
+  await savePhonePlay(before, { id: 'edited', kind: 'play', at: 1 });
+  await confirmPhonePlays(['edited'], pcId);
+  await savePhonePlay(after, { id: 'collision', kind: 'play', at: 2 });
+  const history = async () =>
+    [...(await phoneHistory([stored(after)])).values()][0]?.count;
+  await beginEdit(row);
+  expect(await pendingEdit()).toEqual(row);
+  await finishEdit(row, after, [before, after]);
+  expect(await history()).toBe(1);
+  expect((await allDrafts()).find((d) => d.id === id)?.songs).toHaveLength(2);
+  await beginEdit(row);
+  await finishEdit(row, after, [after]);
+  expect(await pendingEdit()).toBeUndefined();
+  expect(await history()).toBe(2);
+  const draft = (await allDrafts()).find((d) => d.id === id)!;
+  expect(draft.songs).toEqual([entry(after)]);
+  expect(
+    finder(
+      [stored({ ...after, durationMs: after.durationMs + 1 })],
+      [],
+      [draft],
+    )('playlists', '')[0]?.tracks,
+  ).toHaveLength(1);
+  await editDraft(draft, null);
 });
