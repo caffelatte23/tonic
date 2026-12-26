@@ -1,6 +1,16 @@
 import { expect, test } from 'vitest';
 
-import { mp4Notice, mp4Scope } from './phone-music';
+import { mp4Notice, mp4RenameResult, mp4Scope } from './phone-music';
+
+test('名前を変えなかった曲はキャンセルした分も含めて知らせる', () => {
+  expect(mp4RenameResult(2, 1)).toBe(
+    '1 曲の名前を変えました。1 曲はスキップしました。',
+  );
+  expect(mp4RenameResult(2, 0)).toBe(
+    '0 曲の名前を変えました。2 曲はスキップしました。',
+  );
+});
+
 const files = ['Music/', 'Music/Sub/', 'Music2/'].map((relativePath) => ({
   volume: 'sd',
   relativePath,

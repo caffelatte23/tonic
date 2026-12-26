@@ -351,6 +351,11 @@ function Mp4Settings() {
           ? '先にフォルダを選んでください。'
           : '動画の一覧から音だけの .mp4 を探します。許可しない場合や一部だけを許可した場合は、これまでどおり音楽だけを表示します。'}
       </Text>
+      {phone.mp4Result ? (
+        <Text accessibilityLiveRegion='polite' style={caption}>
+          {phone.mp4Result}
+        </Text>
+      ) : null}
       <Mp4Notice />
     </>
   );

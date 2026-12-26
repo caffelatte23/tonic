@@ -5,7 +5,6 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.media.MediaMetadataRetriever
-import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.provider.MediaStore.Video.Media
@@ -37,15 +36,31 @@ private data class Candidate(val volume: String, val id: Long, val path: String,
 
   fun rename(context: Context): Boolean {
     if (!eligible(context)) return false
-    val values = ContentValues().apply { put(Media.DISPLAY_NAME, target) }
-    fun update(source: Uri) = runCatching {
-      context.contentResolver.update(source, values,
-        "${Media.DISPLAY_NAME} = ? AND ${Media.RELATIVE_PATH} = ?", arrayOf(name, path)) == 1
+    val resolver = context.contentResolver
+    val file = MediaStore.Files.getContentUri(volume, id)
+    fun readName() = runCatching {
+      resolver.query(file, arrayOf(Media.DISPLAY_NAME, Media.RELATIVE_PATH), null, null, null)?.use {
+        if (it.moveToFirst() && it.getString(1) == path) it.getString(0) else null
+      }
+    }.getOrNull()
+    // Android appends .mp4 again if the MIME type stays video/mp4.
+    fun update(displayName: String, mime: String, previous: String?) = runCatching {
+      val values = ContentValues().apply {
+        put(Media.DISPLAY_NAME, displayName)
+        put(Media.MIME_TYPE, mime)
+      }
+      val selection = "${Media.RELATIVE_PATH} = ?"
+      if (previous == null) resolver.update(file, values, selection, arrayOf(path)) == 1
+      else resolver.update(file, values, "$selection AND ${Media.DISPLAY_NAME} = ?", arrayOf(path, previous)) == 1
     }.getOrDefault(false)
-    // Video may reject a new extension that moves the item into the audio collection.
-    if (!update(uri) && !update(MediaStore.Files.getContentUri(volume, id))) return false
+    if (!update(target, "audio/mp4", name)) return false
+    val confirmed = readName()
+    if (confirmed != target) {
+      check(update(name, "video/mp4", confirmed) && readName() == name)
+      return false
+    }
     val entry = JSONObject().put("volume", volume).put("relativePath", path)
-      .put("oldName", name).put("newName", target)
+      .put("oldName", name).put("newName", confirmed)
     File(context.filesDir, "mp4-renames.jsonl").appendText("$entry\n")
     return true
   }
@@ -82,7 +97,8 @@ class PhoneMp4 {
   }
 
   fun request(activity: Activity, uris: List<String>, promise: Promise) {
-    check(Build.VERSION.SDK_INT >= 30 && pending == null)
+    check(Build.VERSION.SDK_INT >= 30)
+    finish(WRITE_MP4, Activity.RESULT_CANCELED)
     val context = activity.applicationContext
     val batch = uris.distinct().mapNotNull(candidates::get).filter { it.eligible(context) }
     if (batch.isEmpty()) return promise.resolve(0)
@@ -93,7 +109,7 @@ class PhoneMp4 {
         try {
           promise.resolve(batch.count { it.rename(context) })
         } catch (error: Exception) {
-          promise.reject("MP4_RENAME", "Could not record rename", error)
+          promise.reject("MP4_RENAME", "Could not complete rename", error)
         }
       }
     }
