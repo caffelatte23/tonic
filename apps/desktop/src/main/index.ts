@@ -1,3 +1,4 @@
+import { mkdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -37,6 +38,7 @@ import { fetchReleaseCover, searchReleases } from './library/musicbrainz.ts';
 import { readLookupTags } from './library/read.ts';
 import { parseTagEdit, type FileTagEdit } from './library/write.ts';
 import { createPlayer } from './player/player.ts';
+import { userDataPath } from './profile.ts';
 import { loadSettings, saveSettings, volume } from './settings.ts';
 import { openLog } from './sync/log.ts';
 import {
@@ -49,10 +51,19 @@ import type { Cover } from '../preload/bridge.ts';
 import type { LookupTrack } from '../tagLookup.ts';
 import type { PlaylistId, TrackId } from '@tonic/core';
 
-// e2e runs each launch against its own throwaway profile
-if (process.env.TONIC_USER_DATA) {
-  app.setPath('userData', process.env.TONIC_USER_DATA);
-}
+const profile = userDataPath(
+  app.getPath('appData'),
+  process.env.TONIC_USER_DATA,
+);
+mkdirSync(profile, { recursive: true });
+app.setPath('userData', profile);
+if (!app.requestSingleInstanceLock()) app.exit();
+
+app.on('second-instance', () => {
+  const [win] = BrowserWindow.getAllWindows();
+  if (win?.isMinimized()) win.restore();
+  win?.focus();
+});
 
 const themeSource = {
   system: 'system',
