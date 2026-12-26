@@ -5,8 +5,10 @@ export type PhoneChoice = {
   folders: string[];
 };
 
+type Location = Pick<PhoneSong, 'relativePath' | 'volume'>;
+
 // The trailing slash keeps prefix matches on path boundaries, including the volume.
-function folderOf(song: PhoneSong) {
+export function folderOf(song: Location) {
   const path = song.relativePath?.replace(/^\/+|\/+$/g, '');
   return song.volume + '/' + (path ? path + '/' : '');
 }
@@ -46,7 +48,10 @@ export function toggleFolder(folders: string[], key: string) {
   return [...folders.filter((folder) => !folder.startsWith(key)), key];
 }
 
-export function selectedSongs(songs: PhoneSong[], choice: PhoneChoice) {
+export function selectedSongs<T extends Location>(
+  songs: T[],
+  choice: PhoneChoice,
+) {
   if (choice.mode === 'all') return songs;
   if (choice.mode === 'off') return [];
   return songs.filter((song) => {

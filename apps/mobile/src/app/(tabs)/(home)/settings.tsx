@@ -2,6 +2,8 @@ import { router, useFocusEffect, useNavigation } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
   Alert,
+  Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,6 +13,7 @@ import {
 
 import { Button } from '@/components/button';
 import { Sheet } from '@/components/sheet';
+import { Mp4Notice } from '@/library/mp4-notice';
 import { allDeletedSongs } from '@/library/songs';
 import { StorageSettings } from '@/library/storage-settings';
 import { useLibrary } from '@/library/use-library';
@@ -217,6 +220,7 @@ export default function SettingsScreen() {
           </Pressable>
         )}
         <Text style={caption}>{phoneSummary(phone)}</Text>
+        <Mp4Settings />
       </View>
       <StorageSettings />
       {pcName !== undefined && (
@@ -322,4 +326,47 @@ function phoneSummary(phone: ReturnType<typeof useLibrary>['phone']) {
       ? `選択中の${phone.folders.length}フォルダに`
       : '端末に';
   return `${source}${phone.songs.length}曲見つかりました。同期した曲と重なるものはまとめて表示します。`;
+}
+
+function Mp4Settings() {
+  const { phone } = useLibrary();
+  const { text, colors, sizes } = useAppTheme().theme;
+  const body = [text.body, { color: colors.accent }];
+  const caption = [text.caption, { color: colors.textSub }];
+  const row = { minHeight: sizes.touch, justifyContent: 'center' as const };
+  if (phone.mode === 'off' || Number(Platform.Version) < 30) return null;
+  return (
+    <>
+      <Pressable
+        accessibilityRole='button'
+        style={row}
+        disabled={
+          phone.busy || (phone.mode === 'folders' && !phone.folders.length)
+        }
+        onPress={phone.findMp4}
+      >
+        <Text style={body}>見つからない形式の曲を探す</Text>
+      </Pressable>
+      <Text style={caption}>
+        {phone.mode === 'folders' && !phone.folders.length
+          ? '先にフォルダを選んでください。'
+          : '動画の一覧から音だけの .mp4 を探します。許可しない場合や一部だけを許可した場合は、これまでどおり音楽だけを表示します。'}
+      </Text>
+      {phone.mp4Result ? (
+        <Text accessibilityLiveRegion='polite' style={caption}>
+          {phone.mp4Result}
+        </Text>
+      ) : null}
+      {phone.showVideoSettings ? (
+        <Pressable
+          accessibilityRole='button'
+          style={row}
+          onPress={() => void Linking.openSettings()}
+        >
+          <Text style={body}>Android の設定で許可する</Text>
+        </Pressable>
+      ) : null}
+      <Mp4Notice />
+    </>
+  );
 }

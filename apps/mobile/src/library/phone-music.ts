@@ -1,6 +1,7 @@
 import { missingSongs } from '@tonic/core/sync';
 
 import { groupPhoneAlbums } from '@/library/phone-albums';
+import { selectedSongs, type PhoneChoice } from '@/library/phone-folders';
 
 import type { StoredSong } from '@/library/songs';
 
@@ -48,4 +49,26 @@ export async function readPhoneMusic(
     // the songs stay, or a passing failure would take them out of the queue
     return { ...previous, stamp: null, status: 'failed' };
   }
+}
+
+export type Mp4 = Pick<PhoneSong, 'volume' | 'relativePath' | 'uri'>;
+export function mp4Scope(choice: PhoneChoice) {
+  if (choice.mode === 'all') return null;
+  return choice.mode === 'off' ? [] : choice.folders;
+}
+export function mp4RenameResult(total: number, renamed: number) {
+  return `${renamed} 曲の名前を変えました。${total - renamed} 曲はスキップしました。`;
+}
+
+export function mp4Notice(files: Mp4[], choice: PhoneChoice) {
+  const matches = selectedSongs(files, choice);
+  return matches.length
+    ? {
+        matches,
+        text:
+          '拡張子が .mp4 の曲が ' +
+          matches.length +
+          ' 曲あります。.m4a に変えると取り込めます',
+      }
+    : null;
 }

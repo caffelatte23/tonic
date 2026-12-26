@@ -6,12 +6,26 @@ import android.provider.MediaStore
 import android.provider.MediaStore.Audio.Media
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.Promise
 
 class PhoneMusicModule : Module() {
   private val covers = PhoneCovers()
+  private val mp4 = PhoneMp4()
 
   override fun definition() = ModuleDefinition {
     Name("PhoneMusic")
+
+    AsyncFunction("findMp4") { folders: List<String>? ->
+      mp4.find(requireNotNull(appContext.reactContext), folders)
+    }
+
+    AsyncFunction("renameMp4") { uris: List<String>, promise: Promise ->
+      mp4.request(requireNotNull(appContext.currentActivity), uris, promise)
+    }
+
+    OnActivityResult { _, result ->
+      mp4.finish(result.requestCode, result.resultCode, result.data?.data)
+    }
 
     AsyncFunction("cover") { key: String ->
       covers.load(requireNotNull(appContext.reactContext), key)
