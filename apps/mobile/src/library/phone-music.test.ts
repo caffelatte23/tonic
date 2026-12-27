@@ -16,6 +16,8 @@ import {
 import { toggled } from '@/library/selection';
 import { songKey } from '@/library/song-id';
 
+import { tagFields } from './tag-form';
+
 import type { StoredSong } from '@/library/songs';
 import type { ContentHash, TrackId } from '@tonic/core/sync';
 
@@ -65,9 +67,27 @@ test('a soundtrack with 27 artists and no album artist appears once', async () =
   }));
   const scanned = await scanSongs(songs);
   expect(finder(scanned, [])('albums', '')).toHaveLength(1);
-  expect(scanned).toEqual(
+  expect(scanned).toMatchObject(
     songs.map((song) => ({ ...song, albumArtist: '複数のアーティスト' })),
   );
+});
+
+test('the editor leaves missing tags blank even when browsing infers an album artist and disc', async () => {
+  const first = { ...phone, relativePath: 'Music/CD3/', discNo: null };
+  const songs = await scanSongs([
+    first,
+    { ...first, id: '2', artist: 'Guest', albumArtist: 'Guest', trackNo: 2 },
+  ]);
+  expect(songs[0]).toMatchObject({
+    albumArtist: '複数のアーティスト',
+    discNo: 3,
+  });
+  const initial = (tracks: PhoneSong[], key: string) =>
+    tagFields(tracks).find((field) => field.key === key)?.initial;
+  expect(initial(songs.slice(0, 1), 'albumArtist')).toBe('');
+  expect(initial(songs.slice(1), 'albumArtist')).toBe('Guest');
+  expect(initial(songs, 'albumArtist')).toBeUndefined();
+  expect(initial(songs, 'discNo')).toBe('');
 });
 
 test('keeps a single artist and matching partial album tags unchanged', async () => {

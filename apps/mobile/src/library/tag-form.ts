@@ -25,17 +25,17 @@ const fields = [
   ['genre', 'ジャンル'],
 ] as const;
 
-type Key = (typeof fields)[number][0];
-export function tagFields(tracks: Pick<PhoneSong, Key>[]) {
+export function tagFields(tracks: PhoneSong[]) {
+  const tags = tracks.map((track) =>
+    track.fileTags ? { ...track, ...track.fileTags } : track,
+  );
   return fields
     .filter(
       ([key]) => tracks.length === 1 || (key !== 'title' && key !== 'trackNo'),
     )
     .map(([key, label, max]) => {
-      const first = String(tracks[0]?.[key] ?? '');
-      const initial = tracks.every(
-        (track) => String(track[key] ?? '') === first,
-      )
+      const first = String(tags[0]?.[key] ?? '');
+      const initial = tags.every((track) => String(track[key] ?? '') === first)
         ? first
         : undefined;
       return { key, label, max, initial };

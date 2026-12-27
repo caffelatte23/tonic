@@ -11,6 +11,7 @@ export type PhoneSong = Omit<
 > & {
   id: string;
   volume: string;
+  fileTags?: Pick<StoredSong, 'albumArtist' | 'discNo'>;
   coverKey: string;
   dateModified?: number;
   missingTitle?: boolean;
