@@ -9,7 +9,7 @@ import { Sheet } from '@/components/sheet';
 import { useAppTheme } from '@/theme/app-theme';
 
 import { editTags } from './tag-edit';
-import { tagChanges, tagFields, readCover } from './tag-form';
+import { currentTracks, tagChanges, tagFields, readCover } from './tag-form';
 import { useLibrary } from './use-library';
 
 import type { PhoneSong } from './phone-music';
@@ -40,20 +40,23 @@ export function TagButton({
   );
 }
 export function TagSheet({
-  tracks,
+  tracks: chosen,
   onClose,
+  onDone,
 }: {
   tracks: PhoneSong[];
+  onDone?: () => void;
   onClose: () => void;
 }) {
   const library = useLibrary();
   const { theme } = useAppTheme();
+  const [tracks] = useState(() => currentTracks(chosen, library.phone.scanned));
   const form = useMemo(() => tagFields(tracks), [tracks]);
   const [values, setValues] = useState<Record<string, string>>({});
   const [cover, setCover] = useState<{ uri: string; image: Cover }>();
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState<AbortController>();
-  const [index, progress] = useState(0);
+  const [progress, setProgress] = useState('');
   const [stopping, setStopping] = useState(false);
   async function pick() {
     setReading(true);
@@ -86,7 +89,9 @@ export function TagSheet({
         tracks,
         edit: parsed.output,
         signal: controller.signal,
-        progress,
+        progress: (index, total) =>
+          setProgress('タグを書き換え中：' + index + ' / ' + total + ' 曲'),
+        onDone,
       });
       onClose();
       if (result) Alert.alert(result);
@@ -94,23 +99,22 @@ export function TagSheet({
       Alert.alert('書き換えを確認できませんでした。');
     } finally {
       setSaving(undefined);
-      progress(0);
+      setProgress('');
       setStopping(false);
     }
   }
+  if (!tracks.length)
+    return (
+      <Sheet title='曲が見つかりませんでした。' onClose={onClose}>
+        <Button label='閉じる' onPress={onClose} />
+      </Sheet>
+    );
   if (saving)
     return (
-      <Sheet
-        title={
-          index
-            ? 'タグを書き換え中：' + index + ' / ' + tracks.length + ' 曲'
-            : '書き換えの許可を確認中'
-        }
-        onClose={() => {}}
-      >
+      <Sheet title={progress || '書き換えの許可を確認中'} onClose={() => {}}>
         <Button
           label='中止'
-          disabled={!index || stopping}
+          disabled={!progress || stopping}
           onPress={() => {
             saving.abort();
             setStopping(true);
