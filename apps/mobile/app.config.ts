@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { nativeFontFamily, themes } from '@tonic/tokens';
 import {
   withAndroidManifest,
+  withAppBuildGradle,
   withProjectBuildGradle,
   type ConfigPlugin,
 } from 'expo/config-plugins';
@@ -54,6 +55,45 @@ const withShortCMakeObjectPaths: ConfigPlugin = (expoConfig) =>
 
 ${rootPlugin}`,
     );
+    return mod;
+  });
+
+// Release builds are signed with Tonic's own key, never the template's public debug key, so nobody else can ship an update.
+// Run them through `fnox exec --`, which provides TONIC_KEYSTORE and TONIC_KEYSTORE_PASSWORD.
+const releaseSigning = `release {
+            def keystore = System.getenv('TONIC_KEYSTORE')
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv('TONIC_KEYSTORE_PASSWORD')
+                keyAlias 'tonic'
+                keyPassword System.getenv('TONIC_KEYSTORE_PASSWORD')
+            } else {
+                gradle.taskGraph.whenReady { graph ->
+                    if (graph.allTasks.any { it.name.contains('Release') }) {
+                        throw new GradleException('TONIC_KEYSTORE is not set: run the release build with fnox exec --')
+                    }
+                }
+            }
+        }
+        debug {`;
+const debugSigning = /signingConfigs \{\n(\s*)debug \{/;
+const releaseUsesDebug =
+  /(buildTypes \{[\s\S]*?release \{[\s\S]*?)signingConfig signingConfigs\.debug/;
+const withReleaseSigning: ConfigPlugin = (expoConfig) =>
+  withAppBuildGradle(expoConfig, (mod) => {
+    const gradle = mod.modResults.contents;
+    if (gradle.includes('TONIC_KEYSTORE')) return mod;
+    if (!debugSigning.test(gradle) || !releaseUsesDebug.test(gradle)) {
+      throw new Error(
+        'android/app/build.gradle signing blocks changed; update withReleaseSigning',
+      );
+    }
+    mod.modResults.contents = gradle
+      .replace(
+        debugSigning,
+        (_, indent) => `signingConfigs {\n${indent}${releaseSigning}`,
+      )
+      .replace(releaseUsesDebug, '$1signingConfig signingConfigs.release');
     return mod;
   });
 
@@ -115,25 +155,29 @@ const config: ExpoConfig = {
   experiments: { reactCompiler: true },
 };
 
-export default withAndroidManifest(withShortCMakeObjectPaths(config), (mod) => {
-  const manifest = mod.modResults.manifest;
-  const legacy = 'android.permission.READ_EXTERNAL_STORAGE';
-  const audio = 'android.permission.READ_MEDIA_AUDIO';
-  const video = 'android.permission.READ_MEDIA_VIDEO';
-  const selected = 'android.permission.READ_MEDIA_VISUAL_USER_SELECTED';
-  const legacyAttributes = {
-    'android:name': legacy,
-    'android:maxSdkVersion': '32',
-    'tools:replace': 'android:maxSdkVersion',
-  };
-  manifest['uses-permission'] = [
-    ...(manifest['uses-permission'] ?? []).filter(
-      ({ $ }) => ![legacy, audio, video, selected].includes($['android:name']),
-    ),
-    { $: legacyAttributes },
-    ...[audio, video, selected].map((name) => ({
-      $: { 'android:name': name },
-    })),
-  ];
-  return mod;
-});
+export default withAndroidManifest(
+  withReleaseSigning(withShortCMakeObjectPaths(config)),
+  (mod) => {
+    const manifest = mod.modResults.manifest;
+    const legacy = 'android.permission.READ_EXTERNAL_STORAGE';
+    const audio = 'android.permission.READ_MEDIA_AUDIO';
+    const video = 'android.permission.READ_MEDIA_VIDEO';
+    const selected = 'android.permission.READ_MEDIA_VISUAL_USER_SELECTED';
+    const legacyAttributes = {
+      'android:name': legacy,
+      'android:maxSdkVersion': '32',
+      'tools:replace': 'android:maxSdkVersion',
+    };
+    manifest['uses-permission'] = [
+      ...(manifest['uses-permission'] ?? []).filter(
+        ({ $ }) =>
+          ![legacy, audio, video, selected].includes($['android:name']),
+      ),
+      { $: legacyAttributes },
+      ...[audio, video, selected].map((name) => ({
+        $: { 'android:name': name },
+      })),
+    ];
+    return mod;
+  },
+);
