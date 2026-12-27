@@ -4,6 +4,7 @@ import { Alert } from 'react-native';
 import { player } from '@/player/use-player';
 
 import { beginEdit, finishEdit, pendingEdit, type Journal } from './songs';
+import { currentTracks } from './tag-form';
 import { nativeMusic } from './use-phone-music';
 
 import type { PhoneSong } from './phone-music';
@@ -54,7 +55,8 @@ export async function editTags(
   request?: {
     tracks: PhoneSong[];
     edit: FileTagEdit;
-    progress: (index: number) => void;
+    progress: (index: number, total: number) => void;
+    onDone?: (() => void) | undefined;
     signal: AbortSignal;
   },
 ) {
@@ -84,7 +86,9 @@ export async function editTags(
       return await complete(phone, row, current.uri, current.state);
     }
     if (!request) return;
-    const { tracks, edit, progress, signal } = request;
+    const { edit, progress, signal } = request;
+    const tracks = currentTracks(request.tracks, phone.scanned);
+    if (!tracks.length) return '曲が見つかりませんでした。';
     if (tracks.length > 2000) return '一度に編集できるのは 2,000 曲までです。';
     if (!(await files.allowEdit(tracks.map((track) => track.uri))))
       return denied;
@@ -98,7 +102,7 @@ export async function editTags(
         reasons.add('中止しました。');
         break;
       }
-      progress(index + 1);
+      progress(index + 1, tracks.length);
       const reason = await editOne(phone, track, edit);
       if (reason === pending) {
         reasons.add(pending);
@@ -111,6 +115,7 @@ export async function editTags(
       } else written++;
       if (index + 1 < tracks.length) await files.cleanupEdit();
     }
+    if (written) request.onDone?.();
     return [
       written && written + ' 曲のタグを書き換えました。',
       unchanged && unchanged + ' 曲は元のままです。',

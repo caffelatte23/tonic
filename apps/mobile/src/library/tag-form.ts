@@ -25,6 +25,11 @@ const fields = [
   ['genre', 'ジャンル'],
 ] as const;
 
+export function currentTracks(chosen: PhoneSong[], scanned: PhoneSong[]) {
+  const byUri = new Map(scanned.map((track) => [track.uri, track]));
+  return chosen.flatMap((track) => byUri.get(track.uri) ?? []);
+}
+
 export function tagFields(tracks: PhoneSong[]) {
   const tags = tracks.map((track) =>
     track.fileTags ? { ...track, ...track.fileTags } : track,

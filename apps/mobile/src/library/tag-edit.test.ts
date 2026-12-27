@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 
 import { editTags } from './tag-edit';
-import { tagFields, tagChanges, readCover } from './tag-form';
+import { currentTracks, tagFields, tagChanges, readCover } from './tag-form';
 
 import type { PhoneSong } from './phone-music';
 
@@ -92,26 +92,54 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-function run(tracks: PhoneSong[], controller = new AbortController()) {
+const onDone = vi.fn<() => void>();
+function run(
+  tracks: PhoneSong[],
+  controller = new AbortController(),
+  scanned = tracks,
+) {
   return editTags(
     {
-      phone: { rescan: async () => ({ songs: [song], selected: [] }) },
+      phone: { scanned, rescan: async () => ({ songs: [song], selected: [] }) },
       sync: { busy: { current: false }, invalidate: () => {} },
     } as unknown as Parameters<typeof editTags>[0],
     {
       tracks,
       edit: { album: 'B' },
       progress: () => {},
+      onDone,
       signal: controller.signal,
     },
   );
 }
+test('reopens with current tags and writes only surviving URIs with the latest file metadata', async () => {
+  const selected = [song, { ...other, genre: 'Old' }];
+  const opened = currentTracks(selected, [
+    { ...other, genre: 'Rock' },
+    { ...song, genre: 'Rock' },
+  ]);
+  expect(
+    tagFields(opened).find((field) => field.key === 'genre')?.initial,
+  ).toBe('Rock');
+  const latest = { ...song, genre: 'Rock', size: 45, dateModified: 123 };
+  await run(opened, undefined, [latest]);
+  expect(files.allowEdit).toHaveBeenCalledExactlyOnceWith(['first']);
+  expect(files.prepareEdit).toHaveBeenCalledExactlyOnceWith(
+    JSON.stringify(latest),
+  );
+});
+test('an empty selection after a rescan never asks for permission', async () => {
+  await run([song], undefined, []);
+  expect(files.allowEdit).not.toHaveBeenCalled();
+  expect(onDone).not.toHaveBeenCalled();
+});
 test('one permission request, cancellation during commit finishes the current song', async () => {
   const controller = new AbortController();
   files.commitEdit.mockImplementationOnce(async () => controller.abort());
   expect(await run([song, other], controller)).toBe(
     '1 曲のタグを書き換えました。1 曲は元のままです。中止しました。',
   );
+  expect(onDone).toHaveBeenCalledOnce();
   expect(files.allowEdit).toHaveBeenCalledExactlyOnceWith(['first', 'second']);
   expect(files.prepareEdit).toHaveBeenCalledTimes(1);
 });
@@ -120,6 +148,7 @@ test('refusal leaves all files alone', async () => {
   expect(await run([song, other])).toBe(
     '許可されなかったため、書き換えませんでした。',
   );
+  expect(onDone).not.toHaveBeenCalled();
   expect(files.prepareEdit).not.toHaveBeenCalled();
 });
 test('counts successes and groups failures by reason', async () => {
@@ -127,8 +156,8 @@ test('counts successes and groups failures by reason', async () => {
   expect(
     await run([
       other,
-      { ...song, format: 'wav' },
-      { ...song, fileName: null },
+      { ...song, uri: 'third', format: 'wav' },
+      { ...song, uri: 'fourth', fileName: null },
       song,
     ]),
   ).toBe(

@@ -54,7 +54,11 @@ export function SelectionBar({
         <DraftButton selection={selection} onDone={onCancel} />
       )}
       {editing && (
-        <TagSheet tracks={editing} onClose={() => setEditing(undefined)} />
+        <TagSheet
+          tracks={editing}
+          onDone={onCancel}
+          onClose={() => setEditing(undefined)}
+        />
       )}
       {phone.length > 0 && synced === 0 && (
         <TagButton compact onPress={() => setEditing(phone)} />
