@@ -1,6 +1,7 @@
 /// <reference types="node" />
 // runs in Node at build time, not in the app
 import { createRequire } from 'node:module';
+import { relative } from 'node:path';
 
 import { nativeFontFamily, themes } from '@tonic/tokens';
 import {
@@ -27,8 +28,10 @@ const fonts = [
     keyof typeof fontPackages,
     string,
   ];
-  return resolve(
-    `@expo-google-fonts/${fontPackages[family]}/${weight}/${name}.ttf`,
+  // relative, so the build machine's folders are not embedded in the app's config
+  return relative(
+    import.meta.dirname,
+    resolve(`@expo-google-fonts/${fontPackages[family]}/${weight}/${name}.ttf`),
   );
 });
 
@@ -36,6 +39,8 @@ const fonts = [
 // toolchain CMake never shortens object paths (its limit defaults to 1000), so native builds
 // of the codegen sources fail in a checkout this deep. Capping it makes CMake hash long object dirs.
 const cmakeObjectPathMax = '-DCMAKE_OBJECT_PATH_MAX=259';
+// __FILE__ in the C++ code would otherwise embed the build machine's home folder in the published .so files
+const cmakeHidePaths = `"-DCMAKE_CXX_FLAGS=-ffile-prefix-map=\${System.getProperty('user.home').replace('\\\\', '/')}=~".toString()`;
 // the React Native root plugin evaluates :app right away, so the hook has to be registered before it
 const rootPlugin = 'apply plugin: "com.facebook.react.rootproject"';
 const withShortCMakeObjectPaths: ConfigPlugin = (expoConfig) =>
@@ -49,7 +54,7 @@ const withShortCMakeObjectPaths: ConfigPlugin = (expoConfig) =>
       rootPlugin,
       `subprojects {
   afterEvaluate { project ->
-    project.extensions.findByName('android')?.defaultConfig?.externalNativeBuild?.cmake?.arguments?.add('${cmakeObjectPathMax}')
+    project.extensions.findByName('android')?.defaultConfig?.externalNativeBuild?.cmake?.arguments?.addAll(['${cmakeObjectPathMax}', ${cmakeHidePaths}])
   }
 }
 
