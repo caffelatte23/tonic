@@ -52,6 +52,7 @@ import {
   savePhonePlay,
   recentAlbumKeys,
   migrateLibrary,
+  readLibrary,
   removePlays,
   restoreDeletedSongs,
   savePlay,
@@ -2368,6 +2369,43 @@ test('draft edits survive an old PC, failed upload and missing snapshot until th
     expect.stringContaining('PC にない 1 曲'),
   );
   expect(sendPlaylist).toHaveBeenCalledTimes(3);
+});
+
+test('a library read during a playlist save never shows a draft beside its PC playlist', async () => {
+  const id = crypto.randomUUID();
+  const playlists = [1, 2].map((n) => ({
+    id: n as PlaylistId,
+    name: `P${n}`,
+    trackIds: [],
+  }));
+  const names = (read: Awaited<ReturnType<typeof readLibrary>>) => ({
+    playlists: read.playlists.map(({ name }) => name),
+    drafts: read.drafts.map(({ name }) => name),
+  });
+  await savePlaylists([], pcId);
+  await createDraft({ id, name: 'P2 draft', songs: [] });
+  try {
+    await editDraft(
+      (await allDrafts()).find((d) => d.id === id)!,
+      {
+        sentTo: pcId,
+        playlistId: playlists[1]!.id,
+        dropped: 0,
+      },
+    );
+    const [during] = await Promise.all([
+      readLibrary(),
+      savePlaylists(playlists.toReversed(), pcId),
+    ]);
+    expect(names(during)).toEqual({ playlists: [], drafts: ['P2 draft'] });
+    expect(names(await readLibrary())).toEqual({
+      playlists: ['P1', 'P2'],
+      drafts: [],
+    });
+  } finally {
+    await savePlaylists(playlists, pcId);
+    await savePlaylists([], pcId);
+  }
 });
 
 test('migration 0010 adds drafts without changing phone plays or PC playlists', async () => {

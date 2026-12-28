@@ -10,7 +10,7 @@ import { Alert, Platform } from 'react-native';
 
 import { finder, type BrowseView } from '@/library/browse';
 import { mergeSongs, type PhoneSong } from '@/library/phone-music';
-import { allDrafts, allPlaylists, allSongs } from '@/library/songs';
+import { readLibrary } from '@/library/songs';
 import { LibraryContext, type Songs } from '@/library/use-library';
 import { usePhoneMusic } from '@/library/use-phone-music';
 import { player } from '@/player/use-player';
@@ -24,11 +24,7 @@ const logSince = (started: number, what: string) =>
     `[library] ${what} ${Math.round(performance.now() - started)} ms`,
   );
 
-type Synced = {
-  drafts: Awaited<ReturnType<typeof allDrafts>>;
-  tracks: Awaited<ReturnType<typeof allSongs>>;
-  playlists: Awaited<ReturnType<typeof allPlaylists>>;
-};
+type Synced = Awaited<ReturnType<typeof readLibrary>>;
 function librarySongs(
   synced: Synced | 'loading' | 'failed',
   phone: PhoneSong[],
@@ -69,10 +65,10 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   );
   const read = useCallback(() => {
     const started = performance.now();
-    Promise.all([allSongs(), allPlaylists(), allDrafts()]).then(
-      ([tracks, playlists, drafts]) => {
-        logSince(started, `${tracks.length} songs read`);
-        setSynced({ tracks, playlists, drafts });
+    readLibrary().then(
+      (library) => {
+        logSince(started, `${library.tracks.length} songs read`);
+        setSynced(library);
       },
       (error: unknown) => {
         console.warn('[library] not read', error);

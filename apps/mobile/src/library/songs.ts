@@ -133,7 +133,8 @@ export async function allSongs(): Promise<StoredSong[]> {
   return (await library())
     .select()
     .from(songs)
-    .orderBy(asc(songs.id), asc(songs.pcId));
+    .orderBy(asc(songs.id), asc(songs.pcId))
+    .all();
 }
 
 function selectedStorage(db: LibraryDb): StorageSelection {
@@ -373,12 +374,22 @@ export async function allPlaylists(): Promise<StoredPlaylist[]> {
   return (await library())
     .select()
     .from(playlists)
-    .orderBy(asc(playlists.id), asc(playlists.pcId));
+    .orderBy(asc(playlists.id), asc(playlists.pcId))
+    .all();
 }
 
 export type Draft = typeof drafts.$inferSelect;
 export async function allDrafts() {
   return (await library()).select().from(drafts).all();
+}
+/** The songs, playlists and drafts of one moment: each read ends in .all(), as a query awaited later lets a save in between. */
+export async function readLibrary() {
+  const [tracks, playlists, drafts] = await Promise.all([
+    allSongs(),
+    allPlaylists(),
+    allDrafts(),
+  ]);
+  return { tracks, playlists, drafts };
 }
 export async function createDraft(draft: PhonePlaylist) {
   (await library()).insert(drafts).values(draft).run();
