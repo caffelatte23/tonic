@@ -91,6 +91,8 @@ cd apps/mobile
 pnpm android
 ```
 
+`pnpm android` は開発用のビルドです。配布用の release ビルドは、署名の鍵の場所とパスワードを環境変数 `TONIC_KEYSTORE`・`TONIC_KEYSTORE_PASSWORD` で渡したときだけ作れます。
+
 スマホのアプリを開き、「同期」タブから PC の画面の QR コードを読み取るとペアリングできます。
 
 ## 構成
@@ -105,6 +107,8 @@ pnpm android
 PC とスマホは LAN の中で HTTP で通信し、ペアリングのときに PC が発行したトークンで相手を確かめます。
 
 `pnpm test`・`pnpm typecheck`・`pnpm lint` で、単体テスト・型チェック・静的解析を実行できます。PC のアプリを実際に動かす E2E テストは、`apps/desktop` で `pnpm e2e` です。
+
+`pnpm run audit` で、アプリに入る依存パッケージ（開発用のツールを除く）の既知の脆弱性を調べます。High 以上が見つかると失敗します。新しく公開された脆弱性は、GitHub の Dependabot alerts で知らせます。
 
 ## ライセンス
 
