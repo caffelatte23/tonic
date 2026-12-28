@@ -1,6 +1,7 @@
+import { matchingSongs } from '@tonic/core/sync';
 import { getStateFromPath } from 'expo-router/build/fork/getStateFromPath';
 import { resolveHref } from 'expo-router/build/link/href';
-import { expect, test } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import {
   albumSongs,
@@ -20,10 +21,12 @@ import {
   type GroupView,
   type Line,
 } from '@/library/browse';
-import { isSynced } from '@/library/phone-music';
+import { isSynced, type PhoneSong } from '@/library/phone-music';
 
-import type { StoredSong } from '@/library/songs';
+import type { Draft, StoredSong } from '@/library/songs';
 import type { ContentHash, PcId, PlaylistId, TrackId } from '@tonic/core/sync';
+
+vi.mock('@tonic/core/sync', { spy: true });
 
 let nextId = 1;
 const song = (tags: Partial<StoredSong>): StoredSong => ({
@@ -441,4 +444,97 @@ test("an artist's most played songs add the PC's count to this phone's plays, an
     'Echo',
     'Slow',
   ]);
+});
+
+describe('the songs of a draft', () => {
+  const tagged = (title: string, more: Partial<StoredSong> = {}) =>
+    song({ title, artist: 'Mio', album: 'Tide', trackNo: 1, ...more });
+  const one = tagged('One');
+  const two = tagged('Two');
+  const three = tagged('Three');
+  const pcSong = tagged('One', { pcId: 'away-pc' as PcId, durationMs: 9000 });
+  /** What a draft stores of a song that had no id: its tags. */
+  const tags = (
+    from: StoredSong | PhoneSong,
+    durationMs = from.durationMs,
+  ) => ({
+    title: from.title,
+    artist: from.artist,
+    albumArtist: from.albumArtist,
+    album: from.album,
+    trackNo: from.trackNo,
+    discNo: from.discNo,
+    durationMs,
+  });
+  const phone: PhoneSong = {
+    ...tags(tagged('Phone')),
+    year: null,
+    genre: null,
+    id: 'p1',
+    volume: 'external',
+    coverKey: 'p1',
+    uri: 'content://p1',
+    relativePath: null,
+    format: 'flac',
+    size: 1,
+  };
+  const draft = (id: string, ...songs: Draft['songs']): Draft => ({
+    id,
+    name: id,
+    songs,
+    sentTo: null,
+    playlistId: null,
+    dropped: null,
+  });
+  const tracks = (...drafts: Draft[]) =>
+    finder(
+      [one, two, three, pcSong, phone],
+      [],
+      drafts,
+    )('playlists', '').map((group) => group.tracks);
+
+  beforeEach(() => {
+    vi.mocked(matchingSongs).mockClear();
+  });
+
+  test('are found by id, exact tags or a near length, in the order of each draft', () => {
+    const near = tags(two, two.durationMs + 2000);
+    expect(
+      tracks(
+        draft(
+          'mixed',
+          near,
+          { id: pcSong.id, pcId: pcSong.pcId },
+          tags(tagged('Gone')),
+          tags(phone),
+          { id: 9999 as TrackId, pcId: null },
+          tags(one),
+          near,
+          tags(two),
+        ),
+        draft('empty'),
+        // only synced songs match a near length, up to two seconds
+        draft(
+          'other',
+          tags(three, three.durationMs - 1000),
+          tags(phone, phone.durationMs + 1000),
+          tags(three, three.durationMs + 2001),
+          tags(two, two.durationMs + 1),
+        ),
+      ),
+    ).toEqual([[two, pcSong, phone, one, two, two], [], [three, two]]);
+  });
+
+  test('are matched by length at most once for all drafts', () => {
+    tracks(
+      draft('a', tags(one, one.durationMs + 1), tags(two, 1)),
+      draft('b', tags(three, three.durationMs + 1)),
+    );
+    expect(matchingSongs).toHaveBeenCalledTimes(1);
+  });
+
+  test('are not matched by length when ids and exact tags find them all', () => {
+    tracks(draft('a', tags(one), { id: two.id, pcId: null }, tags(phone)));
+    expect(matchingSongs).not.toHaveBeenCalled();
+  });
 });

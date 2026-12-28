@@ -37,6 +37,18 @@ export function finder(
   }));
   if (drafts.length) {
     const tags = new Map(songs.map((song) => [phoneSongKey(song), song]));
+    const tagged = drafts.flatMap((draft) =>
+      draft.songs.flatMap((song) => ('id' in song ? [] : [song])),
+    );
+    const found = new Map(
+      tagged.map((song) => [song, tags.get(phoneSongKey(song)) ?? null]),
+    );
+    // each call indexes every synced song, so all drafts share one
+    const unmatched = tagged.filter((song) => !found.get(song));
+    if (unmatched.length)
+      matchingSongs(songs.filter(isSynced), unmatched).forEach((match, i) =>
+        found.set(unmatched[i]!, match),
+      );
     groups.unshift(
       ...drafts.map((draft) => ({
         key: draft.id,
@@ -44,10 +56,7 @@ export function finder(
         sub: draft.sentTo ? 'PC から受信待ち' : 'PC に送る前',
         tracks: draft.songs.flatMap(
           (song) =>
-            ('id' in song
-              ? byId.get(songKey(song))
-              : (tags.get(phoneSongKey(song)) ??
-                matchingSongs(songs.filter(isSynced), [song])[0])) ?? [],
+            ('id' in song ? byId.get(songKey(song)) : found.get(song)) ?? [],
         ),
       })),
     );
