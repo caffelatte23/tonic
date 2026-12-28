@@ -67,7 +67,7 @@ ${rootPlugin}`,
 // Run them through `fnox exec --`, which provides TONIC_KEYSTORE and TONIC_KEYSTORE_PASSWORD.
 const releaseSigning = `release {
             def keystore = System.getenv('TONIC_KEYSTORE')
-            if (keystore) {
+            if (keystore && System.getenv('TONIC_KEYSTORE_PASSWORD')) {
                 storeFile file(keystore)
                 storePassword System.getenv('TONIC_KEYSTORE_PASSWORD')
                 keyAlias 'tonic'
@@ -75,7 +75,7 @@ const releaseSigning = `release {
             } else {
                 gradle.taskGraph.whenReady { graph ->
                     if (graph.allTasks.any { it.name.contains('Release') }) {
-                        throw new GradleException('TONIC_KEYSTORE is not set: run the release build with fnox exec --')
+                        throw new GradleException('TONIC_KEYSTORE or TONIC_KEYSTORE_PASSWORD is not set: run the release build with fnox exec -- (and unlock 1Password)')
                     }
                 }
             }
