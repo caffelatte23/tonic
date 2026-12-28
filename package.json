@@ -10,7 +10,8 @@
     "fmt:check": "oxfmt --check",
     "typecheck": "tsc -p tsconfig.json && pnpm -r typecheck",
     "test": "vitest run",
-    "tokens:check": "pnpm --filter @tonic/tokens test && pnpm --filter @tonic/desktop panda:codegen"
+    "tokens:check": "pnpm --filter @tonic/tokens test && pnpm --filter @tonic/desktop panda:codegen",
+    "audit": "pnpm audit --prod --audit-level high"
   },
   "devDependencies": {
     "@caffelatte23/oxc-config": "^0.1.0",
