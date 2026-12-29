@@ -105,13 +105,15 @@ const withReleaseSigning: ConfigPlugin = (expoConfig) =>
 const config: ExpoConfig = {
   name: 'Tonic',
   slug: 'tonic',
-  version: '1.4.0',
+  version: '1.4.1',
   orientation: 'portrait',
   icon: './assets/images/icon.png',
   scheme: 'tonic',
   userInterfaceStyle: 'automatic',
   android: {
     package: 'com.caffelatte23.tonic',
+    // Android installs an update only when this is not lower; 1.4.1 → 10401
+    versionCode: 10401,
     adaptiveIcon: {
       foregroundImage: './assets/images/android-icon-foreground.png',
       backgroundImage: './assets/images/android-icon-background.png',
