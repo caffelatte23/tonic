@@ -78,10 +78,13 @@ async function launch(): Promise<Page> {
 }
 
 const bar = (page: Page) => page.getByRole('contentinfo', { name: '再生' });
-const mpvVolume = (pid: number) =>
+const mpvProperty = (pid: number, name: string) =>
   new Promise<unknown>((resolve, reject) => {
     const socket = connect(`\\\\.\\pipe\\tonic-mpv-${pid}-1`, () => {
-      socket.write('{"command":["get_property","volume"],"request_id":1}\n');
+      socket.write(
+        JSON.stringify({ command: ['get_property', name], request_id: 1 }) +
+          '\n',
+      );
     });
     let pending = '';
     socket.on('data', (chunk: Buffer) => {
@@ -99,7 +102,7 @@ const mpvVolume = (pid: number) =>
     });
     socket.once('error', reject);
     socket.setTimeout(1000, () =>
-      socket.destroy(new Error('mpv volume query timed out')),
+      socket.destroy(new Error('mpv property query timed out')),
     );
   });
 
@@ -110,18 +113,18 @@ test('the volume slider updates mpv and survives a restart', async () => {
   await volume.press('PageDown');
   await expect.poll(() => volume.inputValue()).toBe('90');
   const pid = await app!.evaluate(() => process.pid);
-  await expect.poll(() => mpvVolume(pid)).toBe(90);
+  await expect.poll(() => mpvProperty(pid, 'volume')).toBe(90);
   const control = bar(page).locator('[data-slot=slider-control]').last();
   await control.click();
   await expect.poll(() => volume.inputValue()).toBe('50');
-  await expect.poll(() => mpvVolume(pid)).toBe(50);
+  await expect.poll(() => mpvProperty(pid, 'volume')).toBe(50);
 
   await app!.close();
   page = await launch();
   volume = bar(page).getByRole('slider', { name: '音量' });
   await expect.poll(() => volume.inputValue()).toBe('50');
   const restartedPid = await app!.evaluate(() => process.pid);
-  await expect.poll(() => mpvVolume(restartedPid)).toBe(50);
+  await expect.poll(() => mpvProperty(restartedPid, 'volume')).toBe(50);
 });
 
 const elapsedMs = async (page: Page) => {
@@ -264,6 +267,17 @@ test('double-click to playback start (perf)', async () => {
     `[perf] dblclick to playback-restart (ao=${process.env.TONIC_MPV_AO ?? 'null'}): ${runs.map((ms) => ms.toFixed(1)).join(', ')} ms; median ${median.toFixed(1)} ms`,
   );
   expect(median).toBeLessThan(300);
+});
+
+test('startup opens audio without playing a song and releases it after the delay', async () => {
+  process.env.TONIC_CLOSE_DELAY_MS = '5000';
+  await launch().finally(() => delete process.env.TONIC_CLOSE_DELAY_MS);
+  const pid = await app!.evaluate(() => process.pid);
+  await expect.poll(() => mpvProperty(pid, 'eof-reached')).toBe(true);
+  expect(started).toEqual([]);
+  await expect
+    .poll(() => mpvProperty(pid, 'idle-active'), { timeout: 7000 })
+    .toBe(true);
 });
 
 test('the last song stops at its end, and plays again after the close delay let mpv go of it', async () => {
