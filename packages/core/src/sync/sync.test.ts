@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 
 import {
   matchingSongs,
+  mergePlaylistEdit,
   phoneSongKey,
   pairingUrl,
   parseHello,
@@ -270,5 +271,72 @@ describe('syncProgress', () => {
     { failed: undefined },
   ])('rejects %j', (change) => {
     expect(v.is(syncProgress, { ...progress, ...change })).toBe(false);
+  });
+});
+
+describe('merging a phone edit into a PC playlist', () => {
+  /** Each letter is a song. */
+  const songs = (letters: string) =>
+    [...letters].map((letter) => letter.charCodeAt(0) as TrackId);
+  const merge = (current: string, before: string, after: string) =>
+    String.fromCharCode(
+      ...mergePlaylistEdit(songs(current), {
+        before: songs(before),
+        after: songs(after),
+      }),
+    );
+
+  test.each([
+    ['only the phone changed', 'abc', 'abc', 'cxa', 'cxa'],
+    ['only the PC changed', 'cya', 'abc', 'abc', 'cya'],
+    ['both added at the end: the PC first', 'aby', 'ab', 'abx', 'abyx'],
+    ['both added at the start', 'yab', 'ab', 'xab', 'yxab'],
+    ['both added to an empty list', 'y', '', 'x', 'yx'],
+    ['both added the same song', 'xab', 'ab', 'abx', 'xab'],
+    ['both added the same song, the phone moved', 'xab', 'ab', 'bax', 'xba'],
+    ['the PC removed what the phone moved', 'ac', 'abc', 'bca', 'ca'],
+    ['the phone removed what the PC moved', 'cab', 'abc', 'ab', 'ab'],
+    ['each removed another song', 'ac', 'abc', 'ab', 'a'],
+    ['both removed the same song', 'ac', 'abc', 'ac', 'ac'],
+    ['the phone emptied it, the PC added', 'aby', 'ab', '', 'y'],
+    ['only the phone moved', 'abcy', 'abc', 'cab', 'caby'],
+    ['the phone moved, both added at the end', 'abcy', 'abc', 'cabx', 'cabyx'],
+    ['both moved: the PC wins', 'bacy', 'abc', 'cabx', 'bacyx'],
+    ['a move of a song now gone is no conflict', 'cab', 'abc', 'ba', 'ba'],
+  ])('%s', (_, current, before, after, merged) => {
+    expect(merge(current, before, after)).toBe(merged);
+  });
+
+  test('every small case keeps each song by the rules, once, and merging again changes nothing', () => {
+    const lists = (letters: string): string[] => [
+      '',
+      ...[...letters].flatMap((letter) =>
+        lists(letters.replace(letter, '')).map((rest) => letter + rest),
+      ),
+    ];
+    for (const before of ['', 'a', 'ab', 'abc'])
+      for (const current of lists('abcx'))
+        for (const after of lists('abcx')) {
+          const merged = merge(current, before, after);
+          const expected = [...'abcx'].filter((song) =>
+            before.includes(song)
+              ? current.includes(song) && after.includes(song)
+              : current.includes(song) || after.includes(song),
+          );
+          const again = merge(merged, before, after);
+          expect({
+            current,
+            before,
+            after,
+            songs: [...merged].toSorted(),
+            again,
+          }).toEqual({
+            current,
+            before,
+            after,
+            songs: expected,
+            again: merged,
+          });
+        }
   });
 });
