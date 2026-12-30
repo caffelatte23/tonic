@@ -23,6 +23,7 @@ const host: SyncHost = {
   library: {
     view: () => ({ lastCheckedAt: null, roots: [], tracks: [], playlists: [] }),
     importPhonePlaylist: vi.fn<SyncHost['library']['importPhonePlaylist']>(),
+    applyPlaylistEdit: () => ({ applied: false, dropped: 0 }),
     byHash: () => [],
     importUpload: async () => undefined,
     syncTracks: () => [],

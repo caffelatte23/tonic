@@ -8,6 +8,7 @@ import {
   parseSmartQuery,
   planScan,
   playEvents,
+  phonePlaylistEdits,
   phonePlaylistLinks,
   playlists,
   playlistTracks,
@@ -27,6 +28,7 @@ import {
   type SmartQuery,
   type TrackId,
 } from '@tonic/core';
+import { mergePlaylistEdit } from '@tonic/core/sync';
 import Database from 'better-sqlite3';
 import { and, asc, eq, isNotNull, isNull, sql, type Column } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/better-sqlite3';
@@ -46,7 +48,7 @@ import { isUnder, walk } from './scan.ts';
 import { watchRoot } from './watch.ts';
 import { writeTags, type FileTagEdit } from './write.ts';
 
-import type { SyncTrack } from '@tonic/core/sync';
+import type { EditReceipt, PlaylistEdit, SyncTrack } from '@tonic/core/sync';
 
 type Root = { id: number; path: string };
 
@@ -189,6 +191,17 @@ export function openLibrary(
       .set({ ...also, seq: nextSeq() })
       .where(eq(playlists.id, id))
       .run();
+  }
+  /** Writes nothing for the list the playlist has already. Call inside a transaction. */
+  function changeEntries(id: PlaylistId, next: readonly TrackId[]) {
+    const current = entriesOf(id);
+    if (
+      next.length === current.length &&
+      next.every((trackId, i) => trackId === current[i])
+    )
+      return false;
+    writeEntries(id, next);
+    return true;
   }
   function insertManual(name: string, ids: TrackId[]) {
     const { id } = db
@@ -619,6 +632,28 @@ export function openLibrary(
       onChange();
       return link;
     },
+
+    /** Merges a phone's edit into the playlist, once per edit id. */
+    applyPlaylistEdit({ id, playlistId, ...edit }: PlaylistEdit): EditReceipt {
+      const { changed, ...receipt } = db.transaction(() => {
+        const previous = db
+          .select({ dropped: phonePlaylistEdits.dropped })
+          .from(phonePlaylistEdits)
+          .where(eq(phonePlaylistEdits.id, id))
+          .get();
+        if (previous) return { changed: false, applied: true, ...previous };
+        if (kindOf(playlistId) !== 'manual')
+          return { changed: false, applied: false, dropped: 0 };
+        const merged = mergePlaylistEdit(entriesOf(playlistId), edit);
+        const live = liveOnly(merged);
+        const dropped = merged.length - live.length;
+        db.insert(phonePlaylistEdits).values({ id, dropped }).run();
+        const changed = changeEntries(playlistId, live);
+        return { changed, applied: true, dropped };
+      });
+      if (changed) onChange();
+      return receipt;
+    },
     /** A new playlist holding the live songs among `trackIds`, in that order. */
     createPlaylist(name: string, trackIds: TrackId[] = []): PlaylistId {
       const id = db.transaction(() => insertManual(name, liveOnly(trackIds)));
@@ -686,15 +721,7 @@ export function openLibrary(
     setPlaylistTracks(id: PlaylistId, trackIds: TrackId[]) {
       const changed = db.transaction(() => {
         if (kindOf(id) !== 'manual') return false;
-        const next = liveOnly(trackIds);
-        const current = entriesOf(id);
-        if (
-          next.length === current.length &&
-          next.every((trackId, i) => trackId === current[i])
-        )
-          return false;
-        writeEntries(id, next);
-        return true;
+        return changeEntries(id, liveOnly(trackIds));
       });
       if (changed) onChange();
     },
