@@ -76,6 +76,7 @@ function setup(change: Partial<SyncHost['library']> = {}) {
   const app = syncApp(pairing, 'DESK', {
     library: {
       importPhonePlaylist: library.importPhonePlaylist,
+      applyPlaylistEdit: library.applyPlaylistEdit,
       byHash: library.byHash,
       importUpload: library.importUpload,
       view: library.view,
@@ -614,4 +615,72 @@ test('a phone playlist survives a retry and joins the selection in order', async
   expect((await snapshot()).playlists).toMatchObject([
     { name: '朝', trackIds: [two!.id, one!.id] },
   ]);
+});
+
+test('a phone edit merges with what changed on the PC, and a retry changes nothing', async () => {
+  const { post, snapshot } = setup();
+  const [a, b, c, d, e] = library.view().tracks.map(({ id }) => id) as [
+    TrackId,
+    TrackId,
+    TrackId,
+    TrackId,
+    TrackId,
+  ];
+  const playlistId = library.createPlaylist('朝', [a, b, c]);
+  selection = { ...emptySelection, playlists: [playlistId] };
+  const songs = async () => (await snapshot()).playlists?.[0]?.trackIds;
+  const send = (edit: object) =>
+    post('/v1/playlist-edit', JSON.stringify({ playlistId, ...edit }));
+  const gone = 999_999;
+  const edit = {
+    id: crypto.randomUUID(),
+    before: [a, b, c],
+    after: [a, c, d, gone],
+  };
+  library.setPlaylistTracks(playlistId, [c, a, b, e]);
+  const receipt = { applied: true, dropped: 1 };
+  expect(await (await send(edit)).json()).toEqual(receipt);
+  expect(await songs()).toEqual([c, a, e, d]);
+
+  // the answer was lost, and the PC changed what the edit did before the phone sent it again
+  library.setPlaylistTracks(playlistId, [b, a]);
+  expect(await (await send(edit)).json()).toEqual(receipt);
+  expect(await songs()).toEqual([b, a]);
+
+  const next = { id: crypto.randomUUID(), before: [a, c, d], after: [a, d, e] };
+  expect(await (await send(next)).json()).toEqual({
+    applied: true,
+    dropped: 0,
+  });
+  expect(await songs()).toEqual([b, a, e]);
+});
+
+test('a phone edit leaves smart and deleted playlists alone, and waits for a PC without folders', async () => {
+  const [one] = library.view().tracks;
+  const smart = library.createSmartPlaylist('自動', newSmartQuery);
+  const deleted = library.createPlaylist('古い', [one!.id]);
+  library.deletePlaylist(deleted);
+  const before = library.view().playlists;
+  const { post } = setup();
+  const edit = (playlistId: number) =>
+    JSON.stringify({
+      id: crypto.randomUUID(),
+      playlistId,
+      before: [],
+      after: [one!.id],
+    });
+  for (const id of [smart, deleted])
+    expect(await (await post('/v1/playlist-edit', edit(id))).json()).toEqual({
+      applied: false,
+      dropped: 0,
+    });
+  expect(library.view().playlists).toEqual(before);
+
+  const applyPlaylistEdit = vi.fn<SyncHost['library']['applyPlaylistEdit']>();
+  const empty = setup({
+    view: () => ({ ...library.view(), roots: [] }),
+    applyPlaylistEdit,
+  });
+  expect((await empty.post('/v1/playlist-edit', edit(smart))).status).toBe(409);
+  expect(applyPlaylistEdit).not.toHaveBeenCalled();
 });

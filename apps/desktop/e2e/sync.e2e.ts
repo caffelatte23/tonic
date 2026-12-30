@@ -837,3 +837,37 @@ test('a phone playlist joins a fresh selection on the first sync', async () => {
   ]);
   await page.getByText(draft.name).first().waitFor({ timeout: 5000 });
 });
+
+test('a phone edit joins the PC playlist once and shows on the PC', async () => {
+  const page = await launch(join(work, 'playlist-edits'));
+  await addMusic(page);
+  const phone = await pairPhone(page);
+  const { playlistId, before, added } = await page.evaluate(async () => {
+    const [a, b, c] = (await window.tonic.library()).tracks;
+    const before = [a!.id, b!.id];
+    const playlistId = await window.tonic.createPlaylist('夜の散歩', before);
+    return { playlistId, before, added: c! };
+  });
+  const edit = {
+    id: randomUUID(),
+    playlistId,
+    before,
+    after: [before[1], added.id],
+  };
+  const send = async () => (await phone.send('playlist-edit', edit)).json();
+  const songs = () =>
+    page.evaluate(
+      async (id) =>
+        (await window.tonic.library()).playlists.find((p) => p.id === id)
+          ?.trackIds,
+      playlistId,
+    );
+  expect(await send()).toEqual({ applied: true, dropped: 0 });
+  expect(await songs()).toEqual([before[1], added.id]);
+  await page.evaluate(
+    ([id, song]) => window.tonic.setPlaylistTracks(id!, [song!]),
+    [playlistId, before[1]] as never[],
+  );
+  expect(await send()).toEqual({ applied: true, dropped: 0 });
+  expect(await songs()).toEqual([before[1]]);
+});

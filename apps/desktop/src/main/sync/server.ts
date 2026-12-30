@@ -20,6 +20,7 @@ import {
   helloQuery,
   matchingSongs,
   phonePlaylist,
+  playlistEdit,
   phoneTracks,
   parseUploadInfo,
   formatOf,
@@ -58,6 +59,7 @@ export type SyncHost = {
   library: Pick<
     Library,
     | 'importPhonePlaylist'
+    | 'applyPlaylistEdit'
     | 'byHash'
     | 'importUpload'
     | 'view'
@@ -249,6 +251,16 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
           playlists: [...selection.playlists, playlistId],
         });
       return c.json({ playlistId, dropped });
+    },
+  );
+  app.post(
+    '/v1/playlist-edit',
+    limitSyncBody,
+    sValidator('json', playlistEdit),
+    (c) => {
+      // without a folder every song is gone for now, and the phone keeps its edit
+      if (!host.library.view().roots.length) return c.body(null, 409);
+      return c.json(host.library.applyPlaylistEdit(c.req.valid('json')));
     },
   );
   for (const path of ['/v1/phone-tracks', '/v1/phone-track-ids'])
