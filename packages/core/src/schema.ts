@@ -130,3 +130,9 @@ export const phonePlaylistLinks = sqliteTable('phone_playlist_links', {
   playlistId: integer().$type<PlaylistId>().notNull(),
   dropped: integer().notNull(),
 });
+
+/** The phone's playlist edits applied here. A retried one finds its receipt instead of applying again. */
+export const phonePlaylistEdits = sqliteTable('phone_playlist_edits', {
+  id: text().primaryKey(),
+  dropped: integer().notNull(),
+});

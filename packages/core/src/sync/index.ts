@@ -5,6 +5,7 @@
 //   GET  /v1/files/:id  the song's file; its sha256 is the listed `hash`
 //   GET  /v1/covers/:id  the resized JPEG; Content-Length verifies the download
 //   POST /v1/progress   takes SyncProgress
+//   POST /v1/playlist-edit  takes PlaylistEdit; an edit that comes again changes nothing and gets the same receipt
 //   POST /v1/plays      takes PlayReport; 204 once every event is stored, and an event that comes again counts once
 // The phone imports this as @tonic/core/sync, so it must not import the DB schema.
 import * as v from 'valibot';
@@ -396,3 +397,64 @@ export const parsePlaylistReceipt = (value: unknown) =>
     v.object({ playlistId: rowId<PlaylistId>(), dropped: count }),
     value,
   );
+
+/**
+ * One save of a PC playlist on the phone: its songs before and after. An edit never changes once saved, so the PC
+ * applies each `id` once, and a later save is another edit whose `before` is this one's `after`.
+ */
+export const playlistEdit = v.object({
+  id: uuid,
+  playlistId: rowId<PlaylistId>(),
+  before: v.array(trackId),
+  after: v.array(trackId),
+});
+export type PlaylistEdit = v.InferOutput<typeof playlistEdit>;
+
+/** `applied` is false when the PC no longer has the playlist; `dropped` counts added songs the PC does not have. */
+export const editReceipt = v.object({ applied: v.boolean(), dropped: count });
+export type EditReceipt = v.InferOutput<typeof editReceipt>;
+export const parseEditReceipt = (value: unknown) =>
+  parseOrNull(editReceipt, value);
+
+/**
+ * The PC's songs with the phone's edit merged in. A song removed on either side stays out, and one added on both
+ * comes once. The phone's order counts only where the PC kept the order from before the edit. Merging the same edit
+ * again changes nothing.
+ */
+export function mergePlaylistEdit(
+  current: readonly TrackId[],
+  { before, after }: Pick<PlaylistEdit, 'before' | 'after'>,
+): TrackId[] {
+  const was = new Set(before);
+  const now = new Set(after);
+  const here = new Set(current);
+  const shared = (list: readonly TrackId[]) =>
+    list.filter((id) => was.has(id) && now.has(id) && here.has(id));
+  const [old, onPc, onPhone] = [before, current, after].map(shared);
+  const reordered = (list: TrackId[]) => list.some((id, i) => id !== old![i]);
+  const phoneOrder = reordered(onPhone!) && !reordered(onPc!);
+
+  const kept = current.filter((id) => !was.has(id) || now.has(id));
+  const [merged, additions] = phoneOrder
+    ? // a song added on both sides takes its place on the PC
+      [after.filter((id) => was.has(id) === here.has(id)), kept]
+    : [kept, after];
+  const placed = new Set(merged);
+  // what a side added after all the old songs goes after all of them here too, whatever order they are in
+  const lastOld = additions.findLast((id) => was.has(id) && placed.has(id));
+  const end = merged.findLast((id) => was.has(id));
+  let previous: TrackId | undefined;
+  for (const id of additions) {
+    if (!placed.has(id)) {
+      if (was.has(id)) continue;
+      // each new song follows the one before it on its own side
+      let at = previous === undefined ? 0 : merged.indexOf(previous) + 1;
+      // both sides added here: the PC's songs come first
+      while (at < merged.length && !now.has(merged[at]!)) at++;
+      merged.splice(at, 0, id);
+      placed.add(id);
+    }
+    previous = id === lastOld ? end : id;
+  }
+  return merged;
+}
