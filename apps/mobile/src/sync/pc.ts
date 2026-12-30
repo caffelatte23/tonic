@@ -1,5 +1,7 @@
 import {
+  parseEditReceipt,
   parsePlaylistReceipt,
+  type PlaylistEdit,
   type PhonePlaylist,
   parseHashIds,
   parseUploaded,
@@ -454,5 +456,18 @@ export async function sendPlaylist(
     ? parsePlaylistReceipt(await response.json())
     : null;
   if (!receipt) throw new Error('Invalid playlist receipt');
+  return receipt;
+}
+
+/** Null from a PC that does not know this route yet. */
+export async function sendPlaylistEdit(
+  pc: Pairing,
+  { id, playlistId, before, after }: PlaylistEdit,
+) {
+  const edit: PlaylistEdit = { id, playlistId, before, after };
+  const response = await post(pc, 'playlist-edit', edit);
+  if (response.status === 404) return null;
+  const receipt = response.ok ? parseEditReceipt(await response.json()) : null;
+  if (!receipt) throw new Error(`playlist edit refused: ${response.status}`);
   return receipt;
 }

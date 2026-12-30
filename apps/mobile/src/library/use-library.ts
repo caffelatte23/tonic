@@ -12,6 +12,7 @@ export type Songs =
 export type Library = {
   read: () => void;
   drafts: import('@/library/songs').Draft[];
+  playlists: import('@/library/songs').StoredPlaylist[];
   phone: ReturnType<typeof usePhoneMusic>;
   songs: Songs;
   sync: ReturnType<typeof useSync>;

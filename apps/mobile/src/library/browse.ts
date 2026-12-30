@@ -20,6 +20,12 @@ export type GroupView = Exclude<BrowseView, 'songs'>;
 export type SongGroup = Group<Song>;
 export type Find = (view: BrowseView, query: string) => SongGroup[];
 
+/** The group key of a playlist from a PC. */
+export const playlistKey = ({
+  id,
+  pcId,
+}: Pick<StoredPlaylist, 'id' | 'pcId'>) => `${pcId ?? ''}:${id}`;
+
 /**
  * The shared views over the phone's songs, and its playlists as groups, in their own order.
  */
@@ -31,7 +37,7 @@ export function finder(
   const find = browser(views, songs);
   const byId = new Map(songs.map((track) => [songKey(track), track]));
   const groups = playlists.map(({ id, name, pcId, trackIds }): SongGroup => ({
-    key: `${pcId ?? ''}:${id}`,
+    key: playlistKey({ id, pcId }),
     label: name,
     tracks: trackIds.flatMap((id) => byId.get(songKey({ id, pcId })) ?? []),
   }));

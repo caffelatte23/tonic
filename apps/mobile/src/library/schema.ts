@@ -137,6 +137,20 @@ export const drafts = sqliteTable('drafts', {
   dropped: integer(),
 });
 
+/** Edits of PC playlists that their PC has not confirmed, oldest first. Each is one PlaylistEdit. */
+export const playlistEdits = sqliteTable('playlist_edits', {
+  seq: integer().primaryKey({ autoIncrement: true }),
+  id: text().notNull().unique(),
+  pcId: text().$type<PcId>().notNull(),
+  playlistId: integer().$type<PlaylistId>().notNull(),
+  /** The playlist's, for the messages about this edit. */
+  name: text().notNull(),
+  before: text({ mode: 'json' }).$type<TrackId[]>().notNull(),
+  after: text({ mode: 'json' }).$type<TrackId[]>().notNull(),
+  /** A sync took it, so the PC may have applied it: it must not change any more. */
+  taken: integer({ mode: 'boolean' }).notNull().default(false),
+});
+
 export const tagEdits = sqliteTable('tag_edits', {
   uri: text().primaryKey(),
   volume: text().notNull(),

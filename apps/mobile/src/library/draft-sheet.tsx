@@ -5,16 +5,34 @@ import { Alert, Text, TextInput, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { Sheet } from '@/components/sheet';
-import { entry, unique, entryKey } from '@/library/draft-entry';
+import { playlistKey } from '@/library/browse';
+import {
+  canEdit,
+  entry,
+  entryKey,
+  onPcOf,
+  unique,
+} from '@/library/draft-entry';
 import { songKey } from '@/library/song-id';
-import { createDraft, editDraft, type Draft } from '@/library/songs';
+import {
+  createDraft,
+  editDraft,
+  editPlaylist,
+  type Draft,
+  type StoredPlaylist,
+} from '@/library/songs';
 import { useLibrary } from '@/library/use-library';
 import { useAppTheme } from '@/theme/app-theme';
 
 import type { PhoneSong } from '@/library/phone-music';
 import type { Selection } from '@/library/selection';
 import type { SongId } from '@/library/song-id';
-type Options = { draft?: Draft; onDeleted?: () => void; onDone?: () => void };
+type Options = {
+  draft?: Draft;
+  playlist?: StoredPlaylist;
+  onDeleted?: () => void;
+  onDone?: () => void;
+};
 export function DraftButton({
   selection,
   ...options
@@ -28,7 +46,7 @@ export function DraftButton({
         label={
           selection
             ? 'プレイリストに追加'
-            : options.draft
+            : options.draft || options.playlist
               ? 'プレイリストを編集'
               : '新規プレイリスト'
         }
@@ -47,6 +65,7 @@ export function DraftButton({
 
 export function DraftSheet({
   draft,
+  playlist: shown,
   selected,
   onDone,
   onDeleted,
@@ -54,18 +73,24 @@ export function DraftSheet({
 }: Options & { selected: (SongId | PhoneSong)[]; onClose: () => void }) {
   const { theme } = useAppTheme();
   const { drafts, read, songs: library, sync } = useLibrary();
+  // as it was opened, so a sync under the open sheet makes the save fail instead of removing what it brought
+  const [playlist] = useState(shown);
+  const editing = draft ?? playlist;
   const titles = useMemo(
     () =>
       new Map(
-        draft && library.status === 'ready'
+        editing && library.status === 'ready'
           ? library.playable.map((track) => [songKey(track), track.title])
           : [],
       ),
-    [draft, library],
+    [editing, library],
   );
   const [name, setName] = useState(draft?.name ?? '');
   const [songs, setSongs] = useState(
-    () => draft?.songs ?? unique(selected.map(entry)),
+    () =>
+      draft?.songs ??
+      playlist?.trackIds.map((id) => entry({ id, pcId: playlist.pcId })) ??
+      unique(selected.map(entry)),
   );
   const [saving, setSaving] = useState(false);
   const blocked =
@@ -94,13 +119,17 @@ export function DraftSheet({
   return (
     <Sheet
       title={
-        draft
+        editing
           ? 'プレイリストを編集'
           : selected.length
             ? 'プレイリストに追加'
             : '新規プレイリスト'
       }
-      text='次の同期で PC へ送ります。送ったあとは PC で編集できます。'
+      text={
+        playlist
+          ? '変更は次の同期で PC のプレイリストに反映します。'
+          : '次の同期で PC へ送ります。'
+      }
       onClose={onClose}
     >
       {selected.length > 0 &&
@@ -119,34 +148,47 @@ export function DraftSheet({
               }
             />
           ))}
-      <TextInput
-        accessibilityLabel='プレイリスト名'
-        placeholder='プレイリスト名'
-        placeholderTextColor={theme.colors.textSub}
-        style={[
-          ...text,
-          {
-            padding: theme.space[3],
-            borderColor: theme.colors.line,
-            borderWidth: 1,
-          },
-        ]}
-        value={name}
-        maxLength={maxPlaylistName}
-        onChangeText={setName}
-      />
-      <Button
-        label={draft ? '保存' : '作成'}
-        disabled={blocked || !update.name}
-        onPress={() =>
+      <PcPlaylists
+        selected={selected}
+        disabled={blocked}
+        onAdd={(item, ids) =>
           void save(() =>
-            draft
-              ? editDraft(draft, update)
-              : createDraft({ id: randomUUID(), ...update }),
+            editPlaylist(randomUUID(), item, [...item.trackIds, ...ids]),
           )
         }
       />
-      {draft &&
+      {!playlist && (
+        <TextInput
+          accessibilityLabel='プレイリスト名'
+          placeholder='プレイリスト名'
+          placeholderTextColor={theme.colors.textSub}
+          style={[
+            ...text,
+            {
+              padding: theme.space[3],
+              borderColor: theme.colors.line,
+              borderWidth: 1,
+            },
+          ]}
+          value={name}
+          maxLength={maxPlaylistName}
+          onChangeText={setName}
+        />
+      )}
+      <Button
+        label={editing ? '保存' : '作成'}
+        disabled={blocked || (!playlist && !update.name)}
+        onPress={() =>
+          void save(() =>
+            playlist
+              ? editPlaylist(randomUUID(), playlist, onPcOf(playlist, songs))
+              : draft
+                ? editDraft(draft, update)
+                : createDraft({ id: randomUUID(), ...update }),
+          )
+        }
+      />
+      {editing &&
         songs.map((song, i) => {
           const title = 'id' in song ? titles.get(songKey(song)) : song.title;
           return (
@@ -201,5 +243,46 @@ export function DraftSheet({
       )}
       <Button label='キャンセル' kind='secondary' onPress={onClose} />
     </Sheet>
+  );
+}
+
+/** The PC's playlists to add the selected songs to, each with how many of them it can take. */
+function PcPlaylists({
+  selected,
+  disabled,
+  onAdd,
+}: {
+  selected: (SongId | PhoneSong)[];
+  disabled: boolean;
+  onAdd: (playlist: StoredPlaylist, ids: SongId['id'][]) => void;
+}) {
+  const { theme } = useAppTheme();
+  const { playlists } = useLibrary();
+  if (!selected.length) return null;
+  const choices = playlists
+    .filter(canEdit)
+    .map((playlist) => ({ playlist, ids: onPcOf(playlist, selected) }));
+  return (
+    <>
+      {choices.map(({ playlist, ids }) => (
+        <Button
+          key={playlistKey(playlist)}
+          label={
+            ids.length === selected.length
+              ? playlist.name
+              : `${playlist.name}（${selected.length} 曲のうち ${ids.length} 曲）`
+          }
+          kind='secondary'
+          disabled={disabled || !ids.length}
+          onPress={() => onAdd(playlist, ids)}
+        />
+      ))}
+      {choices.some(({ ids }) => ids.length < selected.length) && (
+        <Text style={[theme.text.caption, { color: theme.colors.textSub }]}>
+          PC にない曲は、PC のプレイリストに入れられません。先に「PC
+          へ送る」で送ってください。
+        </Text>
+      )}
+    </>
   );
 }

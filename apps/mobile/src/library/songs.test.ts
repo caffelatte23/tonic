@@ -13,7 +13,7 @@ import {
 import { basename, join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 
-import { phoneSongKey, isCoverId } from '@tonic/core/sync';
+import { phoneSongKey, isCoverId, mergePlaylistEdit } from '@tonic/core/sync';
 import { drizzle } from 'drizzle-orm/expo-sqlite';
 import { migrate } from 'drizzle-orm/expo-sqlite/migrator';
 import { Paths } from 'expo-file-system';
@@ -40,6 +40,9 @@ import {
   pendingEdit,
   createDraft,
   editDraft,
+  editPlaylist,
+  takePlaylistEdits,
+  removePlaylistEdit,
   allDeletedSongs,
   allPlaylists,
   allPlays,
@@ -2489,4 +2492,152 @@ test('only the last copy moves history, merges drafts and keeps the sent identit
     )('playlists', '')[0]?.tracks,
   ).toHaveLength(1);
   await editDraft(draft, null);
+});
+
+describe('edits of a PC playlist', () => {
+  const id = 7 as PlaylistId;
+  const ids = (...list: number[]) => list as TrackId[];
+  const shown = async () =>
+    (await allPlaylists()).find((p) => p.id === id && p.pcId === pcId)!;
+  const edit = async (...list: number[]) =>
+    editPlaylist(crypto.randomUUID(), await shown(), ids(...list));
+
+  /** The PC's side: it merges each edit once and answers a retry from its receipts. */
+  function pcWith(...list: number[]) {
+    const receipts = new Set<string>();
+    const pc = {
+      songs: ids(...list),
+      answer: 'ok' as 'ok' | 'lost' | 'offline' | 'old' | 'deleted',
+      notify: vi.fn<(message: string) => void>(),
+      snapshot: () =>
+        savePlaylists(
+          [{ id, name: '朝', trackIds: pc.songs, smart: false }],
+          pcId,
+        ),
+      sync: () =>
+        syncWith(
+          {
+            tracks: [],
+            playlists: [{ id, name: '朝', trackIds: pc.songs, smart: false }],
+          },
+          {
+            syncSnapshot: async () => ({
+              tracks: [],
+              playlists: [{ id, name: '朝', trackIds: pc.songs, smart: false }],
+            }),
+            playlistEdits: {
+              takePlaylistEdits,
+              removePlaylistEdit,
+              notify: pc.notify,
+              sendPlaylistEdit: async (_, sent) => {
+                if (pc.answer === 'offline') throw new Error('offline');
+                if (pc.answer === 'old') return null;
+                if (pc.answer === 'deleted')
+                  return { applied: false, dropped: 0 };
+                if (!receipts.has(sent.id))
+                  pc.songs = mergePlaylistEdit(pc.songs, sent);
+                receipts.add(sent.id);
+                if (pc.answer === 'lost') throw new Error('lost');
+                return { applied: true, dropped: 0 };
+              },
+            },
+          },
+        ),
+    };
+    return pc;
+  }
+  beforeEach(async () => {
+    testDatabase('library.db').exec('delete from playlist_edits');
+    await savePlaylists([], pcId);
+  });
+
+  test('show at once, survive a PC that cannot take them, and merge when it can', async () => {
+    const pc = pcWith(1, 2, 3);
+    await pc.snapshot();
+    await edit(3, 1, 4);
+    expect((await shown()).trackIds).toEqual([3, 1, 4]);
+
+    pc.songs = ids(1, 2, 3, 5);
+    pc.answer = 'offline';
+    await pc.sync();
+    expect((await shown()).trackIds).toEqual([3, 1, 5, 4]);
+    pc.answer = 'old';
+    await pc.sync();
+    expect(pc.notify).toHaveBeenCalledOnce();
+    expect(pc.songs).toEqual([1, 2, 3, 5]);
+
+    // a second edit builds on the list with the first one in it
+    await edit(3, 1, 5, 4, 6);
+    pc.answer = 'ok';
+    await pc.sync();
+    expect(pc.songs).toEqual([3, 1, 5, 4, 6]);
+    expect((await shown()).trackIds).toEqual(pc.songs);
+    expect(await takePlaylistEdits(pcId)).toEqual([]);
+  });
+
+  test('a lost answer neither brings back what changed since nor loses a later edit', async () => {
+    const pc = pcWith(1, 2);
+    await pc.snapshot();
+    await edit(1, 3);
+    pc.answer = 'lost';
+    await pc.sync();
+    expect(pc.songs).toEqual([1, 3]);
+    expect((await shown()).trackIds).toEqual([1, 3]);
+
+    // the phone takes 3 out again while its first edit still waits; the PC puts 2 back
+    await edit(1);
+    pc.songs = ids(1, 3, 2);
+    pc.answer = 'ok';
+    await pc.sync();
+    expect(pc.songs).toEqual([1, 2]);
+    expect((await shown()).trackIds).toEqual([1, 2]);
+    expect(await takePlaylistEdits(pcId)).toEqual([]);
+  });
+
+  test('made one after another count as one: the PC keeps its removal and its order', async () => {
+    const pc = pcWith(1, 2, 3);
+    await pc.snapshot();
+    await edit(1, 3);
+    await edit(1, 3, 2);
+    pc.songs = ids(1, 3);
+    await pc.sync();
+    expect(pc.songs).toEqual([1, 3]);
+
+    pc.songs = ids(1, 2, 3);
+    await pc.snapshot();
+    await edit(3, 1, 2);
+    await edit(1, 2, 3);
+    pc.songs = ids(3, 1, 2);
+    await pc.sync();
+    expect(pc.songs).toEqual([3, 1, 2]);
+    expect((await shown()).trackIds).toEqual([3, 1, 2]);
+  });
+
+  test('of a playlist the PC deleted are dropped with a message', async () => {
+    const pc = pcWith(1);
+    await pc.snapshot();
+    await edit(1, 2);
+    pc.answer = 'deleted';
+    await pc.sync();
+    expect(await takePlaylistEdits(pcId)).toEqual([]);
+    expect(pc.notify).toHaveBeenCalledWith(expect.stringContaining('朝'));
+  });
+
+  test('are refused for a smart playlist and one that changed under the sheet, and an unchanged list queues nothing', async () => {
+    const pc = pcWith(1, 2);
+    await pc.snapshot();
+    const opened = await shown();
+    await edit(1, 2);
+    pc.songs = ids(1, 2, 3);
+    await pc.snapshot();
+    await expect(
+      editPlaylist(crypto.randomUUID(), opened, ids(1)),
+    ).rejects.toThrow('Playlist changed');
+    await savePlaylists(
+      [{ id, name: '自動', trackIds: ids(1), smart: true }],
+      pcId,
+    );
+    await expect(edit(1, 2)).rejects.toThrow('Playlist changed');
+    expect(await takePlaylistEdits(pcId)).toEqual([]);
+  });
 });

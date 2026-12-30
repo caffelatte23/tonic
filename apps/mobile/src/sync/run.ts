@@ -67,6 +67,13 @@ export type SyncPorts = {
     notify: (message: string) => void;
   };
 
+  playlistEdits?: {
+    takePlaylistEdits: typeof import('@/library/songs').takePlaylistEdits;
+    removePlaylistEdit: typeof import('@/library/songs').removePlaylistEdit;
+    sendPlaylistEdit: typeof import('@/sync/pc').sendPlaylistEdit;
+    notify: (message: string) => void;
+  };
+
   /** Oldest first. */
   phonePlays?: {
     pendingPhonePlays(): Promise<PhonePlay[]>;
@@ -196,6 +203,10 @@ export async function runSync(
       ports.drafts && (!confirmed || confirmed.pcId === pc.pcId)
         ? await sendDrafts(ports.drafts, pc, checkCancelled)
         : 0;
+    const sentEdits =
+      ports.playlistEdits && (!confirmed || confirmed.pcId === pc.pcId)
+        ? await sendPlaylistEdits(ports.playlistEdits, pc, checkCancelled)
+        : 0;
     const stored = await ports.allSongs();
     checkCancelled();
     const snapshotStarted = performance.now();
@@ -204,11 +215,11 @@ export async function runSync(
     checkCancelled();
     const { tracks: wanted, metadataOnly = [], playlists } = snapshot;
     const plan = planSync(pc, stored, snapshot, ports.hasFile);
-    // a playlist sent just now adds its songs to the plan, as the user asked
+    // a playlist or an edit sent just now changes the plan, as the user asked
     if (
       confirmed &&
       (confirmed.pcId !== pc.pcId ||
-        (!sentDrafts && !samePreview(confirmed.plan, plan)))
+        (!sentDrafts && !sentEdits && !samePreview(confirmed.plan, plan)))
     )
       return { status: 'changed', pcId: pc.pcId, plan, playsSent };
 
@@ -592,5 +603,46 @@ async function sendDrafts(
       break;
     }
   }
+  return sent;
+}
+
+/**
+ * Sends the edits of PC playlists in the order they were made. The phone forgets one only after the PC confirmed it,
+ * and the PC applies one that comes again once. A failure leaves the rest for the next sync.
+ */
+async function sendPlaylistEdits(
+  ports: NonNullable<SyncPorts['playlistEdits']>,
+  pc: Pairing,
+  checkCancelled: () => void,
+) {
+  let sent = 0;
+  const notices: string[] = [];
+  for (const edit of await ports.takePlaylistEdits(pc.pcId)) {
+    checkCancelled();
+    try {
+      // oxlint-disable-next-line react-doctor/async-await-in-loop -- a later edit builds on the one before
+      const receipt = await ports.sendPlaylistEdit(pc, edit);
+      if (!receipt) {
+        notices.push(
+          'PC の Tonic を更新すると、プレイリストの変更を送れます。',
+        );
+        break;
+      }
+      await ports.removePlaylistEdit(edit.id);
+      if (receipt.applied) sent++;
+      if (!receipt.applied)
+        notices.push(
+          `プレイリスト「${edit.name}」は PC にないため、変更を反映できませんでした。`,
+        );
+      else if (receipt.dropped)
+        notices.push(
+          `プレイリスト「${edit.name}」に足した曲のうち、PC にない ${receipt.dropped} 曲は外れました。`,
+        );
+    } catch (error) {
+      console.warn('[sync] playlist edit not sent', error);
+      break;
+    }
+  }
+  if (notices.length) ports.notify([...new Set(notices)].join('\n'));
   return sent;
 }

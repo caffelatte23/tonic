@@ -12,11 +12,13 @@ import {
   groupLines,
   mostPlayed,
   openedGroup,
+  playlistKey,
   pcOnlyCount,
   queueFrom,
   type Line,
 } from '@/library/browse';
 import { Tile } from '@/library/cover-grid';
+import { canEdit } from '@/library/draft-entry';
 import { DraftButton } from '@/library/draft-sheet';
 import { LineList } from '@/library/line-list';
 import { type Song } from '@/library/phone-music';
@@ -90,7 +92,7 @@ export default function GroupScreen() {
       >
         {group.label}
       </Text>
-      <EditDraft id={group.key} view={opened.view} />
+      <EditPlaylist id={group.key} view={opened.view} />
       {groupFacts(opened.view, group).map((fact) => (
         <Text key={fact} style={[theme.text.body, { color: colors.textSub }]}>
           {fact}
@@ -193,8 +195,12 @@ export default function GroupScreen() {
   );
 }
 
-function EditDraft({ id, view }: { id: string; view: string }) {
-  const draft = useLibrary().drafts.find((item) => item.id === id);
-  if (view !== 'playlists' || !draft || draft.sentTo) return null;
+function EditPlaylist({ id, view }: { id: string; view: string }) {
+  const { drafts, playlists } = useLibrary();
+  if (view !== 'playlists') return null;
+  const playlist = playlists.find((item) => playlistKey(item) === id);
+  if (playlist && canEdit(playlist)) return <DraftButton playlist={playlist} />;
+  const draft = drafts.find((item) => item.id === id);
+  if (!draft || draft.sentTo) return null;
   return <DraftButton draft={draft} onDeleted={() => router.back()} />;
 }
