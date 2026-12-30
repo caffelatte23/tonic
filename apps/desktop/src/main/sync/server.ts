@@ -50,6 +50,8 @@ import type { Library } from '../library/library.ts';
 import type { AddressInfo } from 'node:net';
 
 const limitSyncBody = bodyLimit({ maxSize: 4 * 1024 * 1024 });
+/** Pairing answers anyone on the network, so it reads no more than a code and a device name need. */
+const limitPairBody = bodyLimit({ maxSize: 4 * 1024 });
 
 /** What the phone's side needs from the rest of the PC. */
 export type SyncHost = {
@@ -88,6 +90,7 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
 
   app.post(
     '/v1/pair',
+    limitPairBody,
     notJson(refusePair),
     sValidator('json', pairRequest, (result, c) =>
       result.success ? undefined : refusePair(c),
@@ -125,6 +128,7 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
 
   app.post(
     '/v1/storage',
+    limitSyncBody,
     notJson(refuseStorage),
     sValidator('json', phoneStorage, (result, c) =>
       result.success ? undefined : refuseStorage(c),
@@ -329,6 +333,7 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
 
   app.post(
     '/v1/progress',
+    limitSyncBody,
     notJson(refuseProgress),
     sValidator('json', syncProgress, (result, c) =>
       result.success ? undefined : refuseProgress(c),
