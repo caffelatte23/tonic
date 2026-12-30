@@ -124,6 +124,8 @@ const titles = (tracks: SyncTrack[]) => tracks.map(({ title }) => title);
 test.each([
   ['/v1/tracks', '{"heldTrackIds":[]}'],
   ['/v1/plays', '{"events":[]}'],
+  ['/v1/storage', '{"freeBytes":1,"totalBytes":2}'],
+  ['/v1/progress', '{}'],
 ])(
   '%s rejects a body over 4 MiB with or without Content-Length',
   async (path, json) => {
@@ -139,6 +141,25 @@ test.each([
     }
   },
 );
+
+test('/v1/pair, open to anyone on the network, rejects a body over 4 KiB', async () => {
+  const { app } = setup();
+  const pair = (size: number, declared: boolean) => {
+    const body = '{"code":"","deviceName":"XQ-FS44"}'.padEnd(size);
+    return app.request('/v1/pair', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        ...(declared && { 'content-length': String(size) }),
+      },
+      body,
+    });
+  };
+  for (const declared of [true, false]) {
+    expect((await pair(4 * 1024, declared)).status).toBe(401);
+    expect((await pair(4 * 1024 + 1, declared)).status).toBe(413);
+  }
+});
 
 test('none of the song routes answers without a token', async () => {
   const { app, onProgress } = setup();
