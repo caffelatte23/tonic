@@ -291,9 +291,15 @@ export function createPlayer({
   };
 
   let playAt: number | undefined;
+  let warming: Mpv | null = null;
 
   function onMessage(from: Mpv, message: MpvMessage) {
     if (from !== mpv) return;
+    // The silent clip is outside the queue. Replacing it ends it before the first song starts.
+    if (from === warming && message.name !== 'audio-device-list') {
+      if (message.event === 'end-file') warming = null;
+      return;
+    }
     const entryId = message.playlist_entry_id as EntryId;
     switch (message.event) {
       case 'start-file':
@@ -350,6 +356,8 @@ export function createPlayer({
 
   function gone(which: Mpv) {
     if (mpv !== which) return;
+    clearTimeout(closeTimer);
+    warming = null;
     mpv = null;
     audioOutput = audioOutputFor(audioDevice, []);
     which.proc.kill();
@@ -362,6 +370,7 @@ export function createPlayer({
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
   /** Paused, or stopped at the end (which mpv shows as paused): let mpv close the sound device after the delay. */
   function armClose() {
+    if (warming && state.kind === 'idle') return;
     clearTimeout(closeTimer);
     if (view.paused && (state.kind === 'playing' || state.kind === 'ended'))
       closeTimer = setTimeout(
@@ -502,7 +511,23 @@ export function createPlayer({
     return enqueue((m) => step(m, event));
   }
 
-  void runningMpv();
+  void enqueue(async (m) => {
+    // The gap check records PCM output, including any silence.
+    if (args.includes('--ao=pcm')) return;
+    warming = m;
+    try {
+      await m.command('loadfile', 'av://lavfi:anullsrc=d=0.05');
+    } catch (error) {
+      warming = null;
+      throw error;
+    }
+    closeTimer = setTimeout(() => {
+      void enqueue(async (current) => {
+        if (current === warming && state.kind === 'idle')
+          await current.command('stop');
+      });
+    }, closeDelayMs());
+  });
 
   return {
     play(ids: readonly TrackId[], index: number) {
