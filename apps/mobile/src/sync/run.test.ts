@@ -82,6 +82,7 @@ function phone(
       controller,
       plays = [],
       drafts,
+      playlistEdits,
     }: {
       stopAt?: number;
       how?: 'die' | 'cut' | 'cancel';
@@ -92,6 +93,7 @@ function phone(
       controller?: AbortController;
       plays?: Awaited<ReturnType<SyncPorts['allPlays']>>;
       drafts?: SyncPorts['drafts'];
+      playlistEdits?: SyncPorts['playlistEdits'];
     } = {},
   ) {
     let moment = 0;
@@ -206,6 +208,7 @@ function phone(
       sendPlays: async () => {},
       removePlays: async () => {},
       drafts,
+      playlistEdits,
     };
 
     const result: SyncResult | 'died' | 'failed' = await Promise.race([
@@ -300,6 +303,31 @@ test('sync goes on when a playlist it sent adds songs to the plan', async () => 
   expect(result).toMatchObject({ status: 'done' });
   expect(xperia.rows.get(added.id)).toEqual(added);
 });
+
+test.each([
+  [true, 'done'],
+  [false, 'changed'],
+])(
+  'after an edit the PC applied (%s) a new plan ends in %s',
+  async (applied, status) => {
+    const xperia = phone([before[0]!]);
+    const plan = xperia.preview({ tracks: [before[0]!] });
+    const added = song(2, 'from the edit');
+    const removed: string[] = [];
+    const { result } = await xperia.sync([before[0]!, added], {
+      confirmed: { pcId: pairing.pcId, plan },
+      playlistEdits: {
+        takePlaylistEdits: async () => [{ id: 'edit' }] as never,
+        sendPlaylistEdit: async () => ({ applied, dropped: 0 }),
+        removePlaylistEdit: async (id) => void removed.push(id),
+        notify: () => {},
+      },
+    });
+    expect(removed).toEqual(['edit']);
+    expect(result).toMatchObject({ status });
+    expect(xperia.rows.has(added.id)).toBe(applied);
+  },
+);
 
 test.each([
   ['transfer', song(1, 'first remaster'), song(1, 'second remaster')],

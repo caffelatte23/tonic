@@ -88,6 +88,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     phone,
     read,
     drafts: typeof synced === 'string' ? [] : synced.drafts,
+    playlists: typeof synced === 'string' ? [] : synced.playlists,
   };
   const recover = useEffectEvent(() => editTags({ phone, sync }));
   useEffect(() => {

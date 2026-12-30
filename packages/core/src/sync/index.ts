@@ -399,8 +399,8 @@ export const parsePlaylistReceipt = (value: unknown) =>
   );
 
 /**
- * One save of a PC playlist on the phone: its songs before and after. An edit never changes once saved, so the PC
- * applies each `id` once, and a later save is another edit whose `before` is this one's `after`.
+ * What the phone changed in a PC playlist between two syncs: its songs before and after. An edit never changes once a
+ * sync took it, so the PC applies each `id` once, and a later save is another edit.
  */
 export const playlistEdit = v.object({
   id: uuid,

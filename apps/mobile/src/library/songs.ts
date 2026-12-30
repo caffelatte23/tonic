@@ -1,6 +1,7 @@
 import {
   isPcId,
   matchingSongs as matchTags,
+  mergePlaylistEdit,
   phoneSongKey,
   type SongTags,
 } from '@tonic/core/sync';
@@ -37,6 +38,7 @@ import {
   lastPlayed,
   tagEdits,
   phonePlays,
+  playlistEdits,
   playlists,
   plays,
   songs,
@@ -60,6 +62,7 @@ import type {
   PlayReport,
   SyncPlaylist,
   SyncTrack,
+  TrackId,
 } from '@tonic/core/sync';
 
 export type StoredSong = SyncTrack & SongId & { location?: StorageLocation };
@@ -419,7 +422,71 @@ export async function editDraft(
   if (!result.length) throw new Error('Playlist changed');
 }
 
-/** Replaces the playlists from this PC. */
+/**
+ * Saves a PC playlist's new songs here and queues the edit for its PC. Throws when the playlist is not the one shown
+ * any more, or a smart one.
+ */
+export async function editPlaylist(
+  id: string,
+  { id: playlistId, pcId, name, trackIds: before }: StoredPlaylist,
+  trackIds: readonly TrackId[],
+) {
+  if (pcId === null) throw new Error('Playlist without a PC');
+  const after = [...new Set(trackIds)];
+  if (after.join() === before.join()) return;
+  (await library()).transaction((tx) => {
+    const saved = tx
+      .update(playlists)
+      .set({ trackIds: after })
+      .where(
+        and(
+          eq(playlists.id, playlistId),
+          eq(playlists.pcId, pcId),
+          eq(playlists.smart, false),
+          eq(playlists.trackIds, before),
+        ),
+      )
+      .returning({ id: playlists.id })
+      .all();
+    if (!saved.length) throw new Error('Playlist changed');
+    // saves between two syncs are one edit, or the PC would take a song put back as a new one
+    const last = editsFor(tx, pcId).findLast(
+      (edit) => edit.playlistId === playlistId,
+    );
+    if (!last || last.taken || last.after.join() !== before.join()) {
+      tx.insert(playlistEdits)
+        .values({ id, pcId, playlistId, name, before, after })
+        .run();
+      return;
+    }
+    const same = eq(playlistEdits.id, last.id);
+    if (last.before.join() === after.join())
+      tx.delete(playlistEdits).where(same).run();
+    else tx.update(playlistEdits).set({ after }).where(same).run();
+  });
+}
+const editsFor = (db: Pick<LibraryDb, 'select'>, pcId: PcId) =>
+  db
+    .select()
+    .from(playlistEdits)
+    .where(eq(playlistEdits.pcId, pcId))
+    .orderBy(asc(playlistEdits.seq))
+    .all();
+/** The edits to send now. A later save becomes an edit of its own. */
+export async function takePlaylistEdits(pcId: PcId) {
+  return (await library()).transaction((tx) => {
+    tx.update(playlistEdits)
+      .set({ taken: true })
+      .where(eq(playlistEdits.pcId, pcId))
+      .run();
+    return editsFor(tx, pcId);
+  });
+}
+export async function removePlaylistEdit(id: string) {
+  (await library()).delete(playlistEdits).where(eq(playlistEdits.id, id)).run();
+}
+
+/** Replaces the playlists from this PC. Edits it has not confirmed stay visible on top of what it sent. */
 export async function savePlaylists(all: readonly SyncPlaylist[], pcId: PcId) {
   return (await library()).transaction((tx) => {
     const replaced = or(
@@ -442,11 +509,15 @@ export async function savePlaylists(all: readonly SyncPlaylist[], pcId: PcId) {
         .map(({ id, smart }) => [id, smart]),
     );
     tx.delete(playlists).where(replaced).run();
+    const edits = editsFor(tx, pcId);
     for (const playlist of all)
       tx.insert(playlists)
         .values({
           ...playlist,
           pcId,
+          trackIds: edits
+            .filter((edit) => edit.playlistId === playlist.id)
+            .reduce(mergePlaylistEdit, playlist.trackIds),
           smart:
             playlist.smart === undefined
               ? previous.get(playlist.id)
