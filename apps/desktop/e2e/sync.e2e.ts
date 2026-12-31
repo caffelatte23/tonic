@@ -813,7 +813,9 @@ test('phone upload enters the watched library and stops being offered', async ()
       headers: { ...headers, 'x-tonic-song': meta },
       body,
     });
-  expect((await upload()).status).toBe(204);
+  const sent = await upload();
+  expect(sent.status).toBe(200);
+  expect(await sent.json()).toEqual({ id: expect.any(Number) });
   await expect.poll(missing, { timeout: 15000 }).toEqual([false]);
   expect(
     readFileSync(
