@@ -616,22 +616,24 @@ export function openLibrary(
         .from(phonePlaylistLinks)
         .where(eq(phonePlaylistLinks.id, id))
         .get();
-      if (previous && kindOf(previous.playlistId) !== 'manual') return previous;
+      // a receipt from before the draft was kept has nothing to merge against, so it stays as it was rather than overwrite PC edits
+      if (
+        previous &&
+        (!previous.draft || kindOf(previous.playlistId) !== 'manual')
+      )
+        return previous;
       const link = db.transaction(() => {
         const live = liveOnly(trackIds);
         const duplicates = trackIds.length - new Set(trackIds).size;
         const playlistId = previous?.playlistId ?? insertManual(name, live);
         const draft = { name, trackIds: live };
-        if (previous) {
-          // Receipts from before the migration have no baseline for a merge.
-          const before = previous.draft;
-          const next = before
-            ? mergePlaylistEdit(entriesOf(playlistId), {
-                before: before.trackIds,
-                after: live,
-              })
-            : live;
-          if (before?.name !== name) writeEntries(playlistId, next, { name });
+        const before = previous?.draft;
+        if (before) {
+          const next = mergePlaylistEdit(entriesOf(playlistId), {
+            before: before.trackIds,
+            after: live,
+          });
+          if (before.name !== name) writeEntries(playlistId, next, { name });
           else changeEntries(playlistId, next);
         }
         const receipt = {

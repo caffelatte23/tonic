@@ -753,3 +753,23 @@ test('adding a folder again while its removal is still queued brings it back', a
       .toSorted(),
   ).toEqual(ids.toSorted());
 }, 60_000);
+
+test('a phone playlist received before drafts were kept stays as the PC has it when sent again', async () => {
+  const lib = await open();
+  const [a, b] = lib.view().tracks.map(({ id }) => id);
+  const id = crypto.randomUUID();
+  const first = lib.importPhonePlaylist(id, '朝', [a!], 1);
+  const db = new Database(dbFile);
+  db.prepare('update phone_playlist_links set draft = null where id = ?').run(
+    id,
+  );
+  db.close();
+  lib.setPlaylistTracks(first.playlistId, [b!]);
+  expect(lib.importPhonePlaylist(id, '夜', [a!, b!], 2)).toMatchObject({
+    playlistId: first.playlistId,
+    dropped: 0,
+  });
+  expect(
+    lib.view().playlists.find((p) => p.id === first.playlistId),
+  ).toMatchObject({ name: '朝', trackIds: [b] });
+});
