@@ -633,8 +633,16 @@ export function openLibrary(
       return link;
     },
 
-    /** Merges a phone's edit into the playlist, once per edit id. */
-    applyPlaylistEdit({ id, playlistId, ...edit }: PlaylistEdit): EditReceipt {
+    /** Merges a phone's edit into the playlist, once per edit id. `lacking` counts added songs without an id here. */
+    applyPlaylistEdit(
+      {
+        id,
+        playlistId,
+        ...edit
+      }: Omit<PlaylistEdit, 'before' | 'after'> &
+        Record<'before' | 'after', TrackId[]>,
+      lacking: number,
+    ): EditReceipt {
       const { changed, ...receipt } = db.transaction(() => {
         const previous = db
           .select({ dropped: phonePlaylistEdits.dropped })
@@ -646,7 +654,7 @@ export function openLibrary(
           return { changed: false, applied: false, dropped: 0 };
         const merged = mergePlaylistEdit(entriesOf(playlistId), edit);
         const live = liveOnly(merged);
-        const dropped = merged.length - live.length;
+        const dropped = lacking + merged.length - live.length;
         db.insert(phonePlaylistEdits).values({ id, dropped }).run();
         const changed = changeEntries(playlistId, live);
         return { changed, applied: true, dropped };

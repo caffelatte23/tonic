@@ -86,12 +86,15 @@ import {
 } from '@/theme/preference';
 
 import migrations from '../../drizzle/migrations';
-import { entry } from './draft-entry';
+import { entry, playlistEntries, playlistSongs } from './draft-entry';
 
+import type { PhoneSong } from './phone-music';
+import type { PlaylistSong } from './schema';
 import type {
   ContentHash,
   CoverId,
   DeviceToken,
+  EditReceipt,
   Pairing,
   PcId,
   PlaylistId,
@@ -2504,8 +2507,12 @@ describe('edits of a PC playlist', () => {
 
   /** The PC's side: it merges each edit once and answers a retry from its receipts. */
   function pcWith(...list: number[]) {
-    const receipts = new Set<string>();
+    const receipts = new Map<string, EditReceipt>();
+    const byTags = new Map<string, TrackId>();
+    const resolve = (songs: PlaylistSong[]) =>
+      songs.flatMap((s) => (typeof s === 'string' ? (byTags.get(s) ?? []) : s));
     const pc = {
+      byTags,
       songs: ids(...list),
       answer: 'ok' as 'ok' | 'lost' | 'offline' | 'old' | 'deleted',
       notify: vi.fn<(message: string) => void>(),
@@ -2534,11 +2541,19 @@ describe('edits of a PC playlist', () => {
                 if (pc.answer === 'old') return null;
                 if (pc.answer === 'deleted')
                   return { applied: false, dropped: 0 };
-                if (!receipts.has(sent.id))
-                  pc.songs = mergePlaylistEdit(pc.songs, sent);
-                receipts.add(sent.id);
+                if (!receipts.has(sent.id)) {
+                  const after = resolve(sent.after);
+                  pc.songs = mergePlaylistEdit(pc.songs, {
+                    before: resolve(sent.before),
+                    after,
+                  });
+                  receipts.set(sent.id, {
+                    applied: true,
+                    dropped: sent.after.length - after.length,
+                  });
+                }
                 if (pc.answer === 'lost') throw new Error('lost');
-                return { applied: true, dropped: 0 };
+                return receipts.get(sent.id)!;
               },
             },
           },
@@ -2611,6 +2626,87 @@ describe('edits of a PC playlist', () => {
     await pc.sync();
     expect(pc.songs).toEqual([3, 1, 2]);
     expect((await shown()).trackIds).toEqual([3, 1, 2]);
+  });
+
+  test('with a song that came with the phone show it until the PC takes it, and tell of one the PC lacks', async () => {
+    const pc = pcWith(1);
+    await pc.snapshot();
+    const { hash: _hash, ...tags } = song(9801, 'a', 1);
+    const local = (title: string): PhoneSong => ({
+      ...tags,
+      title,
+      id: title,
+      volume: 'external',
+      coverKey: title,
+      uri: 'content://' + title,
+      relativePath: null,
+    });
+    const [held, absent] = [local('Held'), local('Absent')];
+    pc.byTags.set(phoneSongKey(held), 4 as TrackId);
+    const add = async (...songs: PhoneSong[]) => {
+      const playlist = await shown();
+      await editPlaylist(crypto.randomUUID(), playlist, [
+        ...playlist.trackIds,
+        ...playlistSongs(playlist, songs),
+      ]);
+    };
+    const titles = async () =>
+      finder([held, absent], [await shown()])('playlists', '')[0]?.tracks.map(
+        ({ title }) => title,
+      );
+    await add(held, absent);
+    await add(held);
+    expect(await titles()).toEqual(['Held', 'Absent']);
+
+    // the sheet gives back the songs it was opened with
+    const opened = await shown();
+    expect(playlistSongs(opened, playlistEntries(opened))).toEqual(
+      opened.trackIds,
+    );
+
+    pc.answer = 'offline';
+    await pc.sync();
+    expect(await titles()).toEqual(['Held', 'Absent']);
+    pc.answer = 'lost';
+    await pc.sync();
+    expect(pc.songs).toEqual([1, 4]);
+    expect(pc.notify).not.toHaveBeenCalled();
+    pc.answer = 'ok';
+    await pc.sync();
+    expect(pc.songs).toEqual([1, 4]);
+    expect((await shown()).trackIds).toEqual([1, 4]);
+    expect(pc.notify).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('PC にない 1 曲は外れました'),
+    );
+    expect(await takePlaylistEdits(pcId)).toEqual([]);
+  });
+
+  test('follow a song that came with the phone when its tags change', async () => {
+    const pc = pcWith(1);
+    await pc.snapshot();
+    const [before, after] = [song(9811, 'a', 1), song(9812, 'b', 1)];
+    const key = phoneSongKey(after);
+    await editPlaylist(crypto.randomUUID(), await shown(), [
+      1 as TrackId,
+      phoneSongKey(before),
+    ]);
+    const row = {
+      uri: 'content://playlist-song',
+      volume: 'sd',
+      relativePath: 'Music/',
+      fileName: 'one.flac',
+      oldKey: phoneSongKey(before),
+      oldHash: 'a',
+      newHash: 'b',
+      oldSize: 1,
+      newSize: 2,
+    };
+    await beginEdit(row);
+    await finishEdit(row, after, [after]);
+    expect((await shown()).trackIds).toEqual([1, key]);
+    expect(await takePlaylistEdits(pcId)).toMatchObject([
+      { before: [1], after: [1, key] },
+    ]);
   });
 
   test('of a playlist the PC deleted are dropped with a message', async () => {

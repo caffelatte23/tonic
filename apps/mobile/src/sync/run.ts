@@ -636,7 +636,7 @@ async function sendPlaylistEdits(
         );
       else if (receipt.dropped)
         notices.push(
-          `プレイリスト「${edit.name}」に足した曲のうち、PC にない ${receipt.dropped} 曲は外れました。`,
+          `プレイリスト「${edit.name}」に足した曲のうち、PC にない ${receipt.dropped} 曲は外れました。入れたいときは、先に「PC へ送る」で送ってください。`,
         );
     } catch (error) {
       console.warn('[sync] playlist edit not sent', error);

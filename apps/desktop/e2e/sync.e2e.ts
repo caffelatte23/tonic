@@ -842,17 +842,24 @@ test('a phone edit joins the PC playlist once and shows on the PC', async () => 
   const page = await launch(join(work, 'playlist-edits'));
   await addMusic(page);
   const phone = await pairPhone(page);
-  const { playlistId, before, added } = await page.evaluate(async () => {
-    const [a, b, c] = (await window.tonic.library()).tracks;
-    const before = [a!.id, b!.id];
-    const playlistId = await window.tonic.createPlaylist('夜の散歩', before);
-    return { playlistId, before, added: c! };
-  });
+  const { playlistId, before, added, native } = await page.evaluate(
+    async () => {
+      const [a, b, c, d] = (await window.tonic.library()).tracks;
+      const before = [a!.id, b!.id];
+      const playlistId = await window.tonic.createPlaylist('夜の散歩', before);
+      return { playlistId, before, added: c!.id, native: d! };
+    },
+  );
   const edit = {
     id: randomUUID(),
     playlistId,
     before,
-    after: [before[1], added.id],
+    after: [
+      before[1],
+      added,
+      { ...native, id: undefined },
+      { ...native, id: undefined, title: 'PC にない曲' },
+    ],
   };
   const send = async () => (await phone.send('playlist-edit', edit)).json();
   const songs = () =>
@@ -862,12 +869,12 @@ test('a phone edit joins the PC playlist once and shows on the PC', async () => 
           ?.trackIds,
       playlistId,
     );
-  expect(await send()).toEqual({ applied: true, dropped: 0 });
-  expect(await songs()).toEqual([before[1], added.id]);
+  expect(await send()).toEqual({ applied: true, dropped: 1 });
+  expect(await songs()).toEqual([before[1], added, native.id]);
   await page.evaluate(
     ([id, song]) => window.tonic.setPlaylistTracks(id!, [song!]),
     [playlistId, before[1]] as never[],
   );
-  expect(await send()).toEqual({ applied: true, dropped: 0 });
+  expect(await send()).toEqual({ applied: true, dropped: 1 });
   expect(await songs()).toEqual([before[1]]);
 });

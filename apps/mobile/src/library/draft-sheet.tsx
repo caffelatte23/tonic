@@ -10,10 +10,10 @@ import {
   canEdit,
   entry,
   entryKey,
-  onPcOf,
+  playlistEntries,
+  playlistSongs,
   unique,
 } from '@/library/draft-entry';
-import { songKey } from '@/library/song-id';
 import {
   createDraft,
   editDraft,
@@ -25,6 +25,7 @@ import { useLibrary } from '@/library/use-library';
 import { useAppTheme } from '@/theme/app-theme';
 
 import type { PhoneSong } from '@/library/phone-music';
+import type { PlaylistSong } from '@/library/schema';
 import type { Selection } from '@/library/selection';
 import type { SongId } from '@/library/song-id';
 type Options = {
@@ -80,7 +81,10 @@ export function DraftSheet({
     () =>
       new Map(
         editing && library.status === 'ready'
-          ? library.playable.map((track) => [songKey(track), track.title])
+          ? library.playable.map((track) => [
+              entryKey(entry(track)),
+              track.title,
+            ])
           : [],
       ),
     [editing, library],
@@ -89,7 +93,7 @@ export function DraftSheet({
   const [songs, setSongs] = useState(
     () =>
       draft?.songs ??
-      playlist?.trackIds.map((id) => entry({ id, pcId: playlist.pcId })) ??
+      (playlist && playlistEntries(playlist)) ??
       unique(selected.map(entry)),
   );
   const [saving, setSaving] = useState(false);
@@ -151,9 +155,9 @@ export function DraftSheet({
       <PcPlaylists
         selected={selected}
         disabled={blocked}
-        onAdd={(item, ids) =>
+        onAdd={(item, added) =>
           void save(() =>
-            editPlaylist(randomUUID(), item, [...item.trackIds, ...ids]),
+            editPlaylist(randomUUID(), item, [...item.trackIds, ...added]),
           )
         }
       />
@@ -181,7 +185,11 @@ export function DraftSheet({
         onPress={() =>
           void save(() =>
             playlist
-              ? editPlaylist(randomUUID(), playlist, onPcOf(playlist, songs))
+              ? editPlaylist(
+                  randomUUID(),
+                  playlist,
+                  playlistSongs(playlist, songs),
+                )
               : draft
                 ? editDraft(draft, update)
                 : createDraft({ id: randomUUID(), ...update }),
@@ -190,11 +198,13 @@ export function DraftSheet({
       />
       {editing &&
         songs.map((song, i) => {
-          const title = 'id' in song ? titles.get(songKey(song)) : song.title;
+          const title =
+            titles.get(entryKey(song)) ??
+            ('id' in song ? 'スマホにない曲' : song.title);
           return (
             <View key={entryKey(song)} style={{ gap: theme.space[1] }}>
               <Text style={text}>
-                {i + 1}. {title ?? 'スマホにない曲'}
+                {i + 1}. {title}
               </Text>
               <View style={{ flexDirection: 'row', gap: theme.space[2] }}>
                 <Button
@@ -254,14 +264,14 @@ function PcPlaylists({
 }: {
   selected: (SongId | PhoneSong)[];
   disabled: boolean;
-  onAdd: (playlist: StoredPlaylist, ids: SongId['id'][]) => void;
+  onAdd: (playlist: StoredPlaylist, songs: PlaylistSong[]) => void;
 }) {
   const { theme } = useAppTheme();
   const { playlists } = useLibrary();
   if (!selected.length) return null;
   const choices = playlists
     .filter(canEdit)
-    .map((playlist) => ({ playlist, ids: onPcOf(playlist, selected) }));
+    .map((playlist) => ({ playlist, ids: playlistSongs(playlist, selected) }));
   return (
     <>
       {choices.map(({ playlist, ids }) => (
@@ -277,10 +287,16 @@ function PcPlaylists({
           onPress={() => onAdd(playlist, ids)}
         />
       ))}
+      {choices.length > 0 && selected.some((song) => !('pcId' in song)) && (
+        <Text style={[theme.text.caption, { color: theme.colors.textSub }]}>
+          スマホにもともとある曲は、PC に同じ曲があれば次の同期で入ります。PC
+          にない曲は外れます。入れたいときは、先に「PC
+          へ送る」で送ってください。
+        </Text>
+      )}
       {choices.some(({ ids }) => ids.length < selected.length) && (
         <Text style={[theme.text.caption, { color: theme.colors.textSub }]}>
-          PC にない曲は、PC のプレイリストに入れられません。先に「PC
-          へ送る」で送ってください。
+          別の PC から同期した曲は、この PC のプレイリストに入れられません。
         </Text>
       )}
     </>

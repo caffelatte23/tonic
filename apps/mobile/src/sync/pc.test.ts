@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { pairingUrl, parseTrackList } from '@tonic/core/sync';
+import { pairingUrl, parseTrackList, phoneSongKey } from '@tonic/core/sync';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { saveCover } from '@/library/files';
@@ -13,6 +13,7 @@ import {
   rememberPcAddresses,
   reportStorage,
   phoneTrackIds,
+  sendPlaylistEdit,
   sendPlays,
   syncSnapshot,
 } from '@/sync/pc';
@@ -30,7 +31,9 @@ import type {
   Pairing,
   PairingOffer,
   PcId,
+  PlaylistId,
   PlayReport,
+  TrackId,
 } from '@tonic/core/sync';
 
 // the native modules pc.ts reaches for
@@ -410,6 +413,34 @@ test('phone tag lookup tolerates an older PC and checks the result length', asyn
   await expect(phoneTrackIds(pairing, keys)).rejects.toThrow(
     'Invalid phone track response',
   );
+});
+
+test('a playlist edit sends a song that came with the phone by its tags', async () => {
+  const receipt = { applied: true, dropped: 1 };
+  const post = vi.fn<typeof fetch>(async () => Response.json(receipt));
+  vi.stubGlobal('fetch', post);
+  const tags = {
+    title: 'anfang',
+    artist: null,
+    album: null,
+    albumArtist: null,
+    trackNo: 1,
+    discNo: null,
+    durationMs: 1000,
+  };
+  const edit = { id: 'edit', playlistId: 7 as PlaylistId };
+  expect(
+    await sendPlaylistEdit(pairing, {
+      ...edit,
+      before: [1 as TrackId],
+      after: [1 as TrackId, phoneSongKey(tags)],
+    }),
+  ).toEqual(receipt);
+  expect(JSON.parse(String(post.mock.calls[0]?.[1]?.body))).toEqual({
+    ...edit,
+    before: [1],
+    after: [1, tags],
+  });
 });
 
 test('plays count as sent only when the PC says so', async () => {

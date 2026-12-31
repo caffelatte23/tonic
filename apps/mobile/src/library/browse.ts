@@ -7,7 +7,7 @@ import {
   views,
   type Group,
 } from '@tonic/core/browse';
-import { matchingSongs, phoneSongKey } from '@tonic/core/sync';
+import { matchingSongs, phoneSongKey, type SongTags } from '@tonic/core/sync';
 
 import { isSynced, type Song } from '@/library/phone-music';
 import { songKey } from '@/library/song-id';
@@ -36,37 +36,55 @@ export function finder(
 ): Find {
   const find = browser(views, songs);
   const byId = new Map(songs.map((track) => [songKey(track), track]));
-  const groups = playlists.map(({ id, name, pcId, trackIds }): SongGroup => ({
-    key: playlistKey({ id, pcId }),
-    label: name,
-    tracks: trackIds.flatMap((id) => byId.get(songKey({ id, pcId })) ?? []),
-  }));
-  if (drafts.length) {
+  const tagged = [
+    ...drafts.flatMap((draft) =>
+      draft.songs.flatMap((song) => ('id' in song ? [] : phoneSongKey(song))),
+    ),
+    ...playlists.flatMap(({ trackIds }) =>
+      trackIds.filter((song) => typeof song === 'string'),
+    ),
+  ];
+  const found = new Map<string, Song | null>();
+  if (tagged.length) {
     const tags = new Map(songs.map((song) => [phoneSongKey(song), song]));
-    const tagged = drafts.flatMap((draft) =>
-      draft.songs.flatMap((song) => ('id' in song ? [] : [song])),
-    );
-    const found = new Map(
-      tagged.map((song) => [song, tags.get(phoneSongKey(song)) ?? null]),
-    );
-    // each call indexes every synced song, so all drafts share one
-    const unmatched = tagged.filter((song) => !found.get(song));
+    for (const key of tagged) found.set(key, tags.get(key) ?? null);
+    // each call indexes every synced song, so all playlists share one
+    const unmatched = [...found.keys()].filter((key) => !found.get(key));
     if (unmatched.length)
-      matchingSongs(songs.filter(isSynced), unmatched).forEach((match, i) =>
-        found.set(unmatched[i]!, match),
-      );
-    groups.unshift(
-      ...drafts.map((draft) => ({
-        key: draft.id,
-        label: draft.name,
-        sub: draft.sentTo ? 'PC から受信待ち' : 'PC に送る前',
-        tracks: draft.songs.flatMap(
-          (song) =>
-            ('id' in song ? byId.get(songKey(song)) : found.get(song)) ?? [],
-        ),
-      })),
-    );
+      matchingSongs(
+        songs.filter(isSynced),
+        unmatched.map((key) => JSON.parse(key) as SongTags),
+      ).forEach((match, i) => found.set(unmatched[i]!, match));
   }
+  const groups = [
+    ...drafts.map((draft): SongGroup => ({
+      key: draft.id,
+      label: draft.name,
+      sub: draft.sentTo ? 'PC から受信待ち' : 'PC に送る前',
+      tracks: draft.songs.flatMap(
+        (song) =>
+          ('id' in song
+            ? byId.get(songKey(song))
+            : found.get(phoneSongKey(song))) ?? [],
+      ),
+    })),
+    ...playlists.map(({ id, name, pcId, trackIds }): SongGroup => ({
+      key: playlistKey({ id, pcId }),
+      label: name,
+      tracks: trackIds.flatMap((song) => {
+        if (typeof song === 'number')
+          return byId.get(songKey({ id: song, pcId })) ?? [];
+        const track = found.get(song);
+        // the PC may have taken it already, before the phone heard so
+        const listed =
+          track &&
+          isSynced(track) &&
+          track.pcId === pcId &&
+          trackIds.includes(track.id);
+        return track && !listed ? track : [];
+      }),
+    })),
+  ];
   return (view, query) => (view === 'playlists' ? groups : find(view, query));
 }
 
