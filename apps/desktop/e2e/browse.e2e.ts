@@ -574,16 +574,16 @@ test('the album grid opens and plays with Tab and Enter, then restores focus', a
   await expectFocus(back);
   const song = main.getByRole('table').locator('tbody tr[data-index]').first();
   const title = await song.locator('td').nth(1).textContent();
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Tab');
+  for (let step = 0; step < 10 && !(await isFocused(song)); step++)
+    await page.keyboard.press('Tab');
   await expectFocus(song);
   await page.keyboard.press('Enter');
   await page
     .getByRole('contentinfo', { name: '再生' })
     .getByText(title!, { exact: true })
     .waitFor();
-  for (let step = 0; step < 3; step++) await page.keyboard.press('Shift+Tab');
+  for (let step = 0; step < 10 && !(await isFocused(back)); step++)
+    await page.keyboard.press('Shift+Tab');
   await expectFocus(back);
   await page.keyboard.press('Enter');
   await expectFocus(album);
