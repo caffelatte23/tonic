@@ -617,6 +617,26 @@ test('a phone playlist survives a retry and joins the selection in order', async
   ]);
 });
 
+test('a draft edited after a lost reply updates the same PC playlist', async () => {
+  const { pcId, post, snapshot } = setup();
+  const [a, b, c] = library.view().tracks;
+  const id = crypto.randomUUID();
+  const send = async (name: string, ids: TrackId[]) => {
+    const songs = ids.map((trackId) => ({ id: trackId, pcId }));
+    return (
+      await post('/v1/phone-playlist', JSON.stringify({ id, name, songs }))
+    ).json();
+  };
+  const before = library.view().playlists.length;
+  const first = await send('Morning', [a!.id, b!.id]);
+  const retry = await send('Evening', [c!.id, b!.id, 999999 as TrackId]);
+  expect((await snapshot()).playlists).toMatchObject([
+    { name: 'Evening', trackIds: [c!.id, b!.id] },
+  ]);
+  expect(retry).toEqual({ ...first, dropped: 1 });
+  expect(library.view().playlists).toHaveLength(before + 1);
+});
+
 test('a phone edit merges with what changed on the PC, and a retry changes nothing', async () => {
   const { post, snapshot } = setup();
   const [a, b, c, d, e] = library.view().tracks.map(({ id }) => id) as [
