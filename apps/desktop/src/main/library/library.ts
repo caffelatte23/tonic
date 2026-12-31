@@ -182,7 +182,7 @@ export function openLibrary(
   function writeEntries(
     id: PlaylistId,
     trackIds: readonly TrackId[],
-    also: { removedAt?: number } = {},
+    also: { removedAt?: number; name?: string } = {},
   ) {
     db.delete(playlistTracks).where(eq(playlistTracks.playlistId, id)).run();
     for (const [position, trackId] of trackIds.entries())
@@ -616,17 +616,36 @@ export function openLibrary(
         .from(phonePlaylistLinks)
         .where(eq(phonePlaylistLinks.id, id))
         .get();
-      if (previous) return previous;
+      if (previous && kindOf(previous.playlistId) !== 'manual') return previous;
       const link = db.transaction(() => {
         const live = liveOnly(trackIds);
         const duplicates = trackIds.length - new Set(trackIds).size;
-        const playlistId = insertManual(name, live);
+        const playlistId = previous?.playlistId ?? insertManual(name, live);
+        const draft = { name, trackIds: live };
+        if (previous) {
+          // Receipts from before the migration have no baseline for a merge.
+          const before = previous.draft;
+          const next = before
+            ? mergePlaylistEdit(entriesOf(playlistId), {
+                before: before.trackIds,
+                after: live,
+              })
+            : live;
+          if (before?.name !== name) writeEntries(playlistId, next, { name });
+          else changeEntries(playlistId, next);
+        }
         const receipt = {
           id,
           playlistId,
           dropped: total - duplicates - live.length,
         };
-        db.insert(phonePlaylistLinks).values(receipt).run();
+        db.insert(phonePlaylistLinks)
+          .values({ ...receipt, draft })
+          .onConflictDoUpdate({
+            target: phonePlaylistLinks.id,
+            set: { draft, dropped: receipt.dropped },
+          })
+          .run();
         return receipt;
       });
       onChange();

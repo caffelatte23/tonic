@@ -1,0 +1,1 @@
+ALTER TABLE `phone_playlist_links` ADD `draft` text;
