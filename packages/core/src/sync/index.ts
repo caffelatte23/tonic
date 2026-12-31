@@ -398,15 +398,17 @@ export const parsePlaylistReceipt = (value: unknown) =>
     value,
   );
 
+const editSongs = v.array(v.union([trackId, songTags]));
 /**
- * What the phone changed in a PC playlist between two syncs: its songs before and after. An edit never changes once a
- * sync took it, so the PC applies each `id` once, and a later save is another edit.
+ * What the phone changed in a PC playlist between two syncs: its songs before and after, a song that came with the
+ * phone by its tags. An edit never changes once a sync took it, so the PC applies each `id` once, and a later save is
+ * another edit.
  */
 export const playlistEdit = v.object({
   id: uuid,
   playlistId: rowId<PlaylistId>(),
-  before: v.array(trackId),
-  after: v.array(trackId),
+  before: editSongs,
+  after: editSongs,
 });
 export type PlaylistEdit = v.InferOutput<typeof playlistEdit>;
 
@@ -421,17 +423,17 @@ export const parseEditReceipt = (value: unknown) =>
  * comes once. The phone's order counts only where the PC kept the order from before the edit. Merging the same edit
  * again changes nothing.
  */
-export function mergePlaylistEdit(
-  current: readonly TrackId[],
-  { before, after }: Pick<PlaylistEdit, 'before' | 'after'>,
-): TrackId[] {
+export function mergePlaylistEdit<T extends TrackId | string>(
+  current: readonly T[],
+  { before, after }: { before: readonly T[]; after: readonly T[] },
+): T[] {
   const was = new Set(before);
   const now = new Set(after);
   const here = new Set(current);
-  const shared = (list: readonly TrackId[]) =>
+  const shared = (list: readonly T[]) =>
     list.filter((id) => was.has(id) && now.has(id) && here.has(id));
   const [old, onPc, onPhone] = [before, current, after].map(shared);
-  const reordered = (list: TrackId[]) => list.some((id, i) => id !== old![i]);
+  const reordered = (list: T[]) => list.some((id, i) => id !== old![i]);
   const phoneOrder = reordered(onPhone!) && !reordered(onPc!);
 
   const kept = current.filter((id) => !was.has(id) || now.has(id));
@@ -443,7 +445,7 @@ export function mergePlaylistEdit(
   // what a side added after all the old songs goes after all of them here too, whatever order they are in
   const lastOld = additions.findLast((id) => was.has(id) && placed.has(id));
   const end = merged.findLast((id) => was.has(id));
-  let previous: TrackId | undefined;
+  let previous: T | undefined;
   for (const id of additions) {
     if (!placed.has(id)) {
       if (was.has(id)) continue;

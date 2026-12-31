@@ -655,6 +655,45 @@ test('a phone edit merges with what changed on the PC, and a retry changes nothi
   expect(await songs()).toEqual([b, a, e]);
 });
 
+test('a phone edit adds the songs the PC has by tags once, and counts the ones it lacks', async () => {
+  const { post, snapshot } = setup();
+  const [a, b, c] = library.view().tracks;
+  const playlistId = library.createPlaylist('朝', [a!.id]);
+  selection = { ...emptySelection, playlists: [playlistId] };
+  const songs = async () => (await snapshot()).playlists?.[0]?.trackIds;
+  const send = async (edit: object) => {
+    const body = JSON.stringify({ playlistId, ...edit });
+    return (await post('/v1/playlist-edit', body)).json();
+  };
+  const tags = (track: typeof a, title = track!.title) => ({
+    ...track,
+    id: undefined,
+    title,
+  });
+  const edit = {
+    id: crypto.randomUUID(),
+    before: [a!.id],
+    after: [a!.id, tags(b), tags(b, 'absent'), c!.id],
+  };
+  const receipt = { applied: true, dropped: 1 };
+  expect(await send(edit)).toEqual(receipt);
+  expect(await songs()).toEqual([a!.id, b!.id, c!.id]);
+
+  // the answer was lost, and the PC took songs out before the phone sent the edit again
+  library.setPlaylistTracks(playlistId, [a!.id]);
+  expect(await send(edit)).toEqual(receipt);
+  expect(await songs()).toEqual([a!.id]);
+
+  // a later edit neither brings them back nor counts the absent song again
+  const next = {
+    id: crypto.randomUUID(),
+    before: edit.after,
+    after: [...edit.after, tags(a), tags(c, 'also absent')],
+  };
+  expect(await send(next)).toEqual(receipt);
+  expect(await songs()).toEqual([a!.id]);
+});
+
 test('a phone edit leaves smart and deleted playlists alone, and waits for a PC without folders', async () => {
   const [one] = library.view().tracks;
   const smart = library.createSmartPlaylist('自動', newSmartQuery);

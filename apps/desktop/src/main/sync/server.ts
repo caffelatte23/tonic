@@ -20,6 +20,7 @@ import {
   helloQuery,
   matchingSongs,
   phonePlaylist,
+  phoneSongKey,
   playlistEdit,
   phoneTracks,
   parseUploadInfo,
@@ -34,6 +35,7 @@ import {
   trackListRequest,
   type Hello,
   type PairResponse,
+  type SongTags,
   type SyncProgress,
   type SyncTrack,
   type TrackList,
@@ -53,6 +55,19 @@ import type { AddressInfo } from 'node:net';
 const limitSyncBody = bodyLimit({ maxSize: 4 * 1024 * 1024 });
 /** Pairing answers anyone on the network, so it reads no more than a code and a device name need. */
 const limitPairBody = bodyLimit({ maxSize: 4 * 1024 });
+
+/** The PC's song with the same tags for each phone song, or null. */
+const matchPhoneSongs = (
+  tracks: ReturnType<Library['view']>['tracks'],
+  songs: readonly SongTags[],
+) =>
+  matchingSongs(
+    tracks.map((track) => ({
+      ...track,
+      discNo: track.discNo ?? track.derivedDiscNo ?? null,
+    })),
+    songs,
+  );
 
 /** What the phone's side needs from the rest of the PC. */
 export type SyncHost = {
@@ -224,11 +239,8 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
       const { roots, tracks } = host.library.view();
       if (!selection || !roots.length) return c.body(null, 409);
       const { id, name, songs } = c.req.valid('json');
-      const matches = matchingSongs(
-        tracks.map((track) => ({
-          ...track,
-          discNo: track.discNo ?? track.derivedDiscNo ?? null,
-        })),
+      const matches = matchPhoneSongs(
+        tracks,
         songs.filter((song) => 'title' in song),
       );
       let index = 0;
@@ -258,22 +270,39 @@ export function syncApp(pairing: Pairing, pcName: string, host: SyncHost) {
     limitSyncBody,
     sValidator('json', playlistEdit),
     (c) => {
+      const { roots, tracks } = host.library.view();
       // without a folder every song is gone for now, and the phone keeps its edit
-      if (!host.library.view().roots.length) return c.body(null, 409);
-      return c.json(host.library.applyPlaylistEdit(c.req.valid('json')));
+      if (!roots.length) return c.body(null, 409);
+      const { before, after, ...edit } = c.req.valid('json');
+      const phoneSongs = [...before, ...after].filter(
+        (song) => typeof song !== 'number',
+      );
+      const matches = matchPhoneSongs(tracks, phoneSongs);
+      const ids = new Map(phoneSongs.map((song, i) => [song, matches[i]?.id]));
+      const resolve = (songs: typeof after) => {
+        const found = new Set<TrackId>();
+        const lacking = new Set<string>();
+        for (const song of songs) {
+          const id = typeof song === 'number' ? song : ids.get(song);
+          if (id !== undefined) found.add(id);
+          else if (typeof song !== 'number') lacking.add(phoneSongKey(song));
+        }
+        return { found: [...found], lacking };
+      };
+      const [was, now] = [resolve(before), resolve(after)];
+      return c.json(
+        host.library.applyPlaylistEdit(
+          { ...edit, before: was.found, after: now.found },
+          [...now.lacking].filter((key) => !was.lacking.has(key)).length,
+        ),
+      );
     },
   );
   for (const path of ['/v1/phone-tracks', '/v1/phone-track-ids'])
     app.post(path, limitSyncBody, sValidator('json', phoneTracks), (c) => {
       const { roots, tracks } = host.library.view();
       if (!roots.length) return c.body(null, 409);
-      const matches = matchingSongs(
-        tracks.map((track) => ({
-          ...track,
-          discNo: track.discNo ?? track.derivedDiscNo ?? null,
-        })),
-        c.req.valid('json'),
-      );
+      const matches = matchPhoneSongs(tracks, c.req.valid('json'));
       return c.json(
         path === '/v1/phone-track-ids'
           ? matches.map((track) => track?.id ?? null)

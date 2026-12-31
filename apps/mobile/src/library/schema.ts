@@ -57,6 +57,9 @@ export const songStorage = sqliteTable('song_storage', {
   source: text().$type<StorageLocation>(),
 });
 
+/** A song in a PC playlist: the PC's id, or the `phoneSongKey` of a song that came with the phone, until a sync. */
+export type PlaylistSong = TrackId | string;
+
 /** The PC's chosen playlists as of the last sync; `id` is the PC's. */
 export const playlists = sqliteTable(
   'playlists',
@@ -65,7 +68,7 @@ export const playlists = sqliteTable(
     pcId: text().$type<PcId>(),
     name: text().notNull(),
     /** In order, with songs that are not on the phone (yet). */
-    trackIds: text({ mode: 'json' }).$type<TrackId[]>().notNull(),
+    trackIds: text({ mode: 'json' }).$type<PlaylistSong[]>().notNull(),
     smart: integer({ mode: 'boolean' }),
   },
   ({ id, pcId }) => [
@@ -145,8 +148,8 @@ export const playlistEdits = sqliteTable('playlist_edits', {
   playlistId: integer().$type<PlaylistId>().notNull(),
   /** The playlist's, for the messages about this edit. */
   name: text().notNull(),
-  before: text({ mode: 'json' }).$type<TrackId[]>().notNull(),
-  after: text({ mode: 'json' }).$type<TrackId[]>().notNull(),
+  before: text({ mode: 'json' }).$type<PlaylistSong[]>().notNull(),
+  after: text({ mode: 'json' }).$type<PlaylistSong[]>().notNull(),
   /** A sync took it, so the PC may have applied it: it must not change any more. */
   taken: integer({ mode: 'boolean' }).notNull().default(false),
 });

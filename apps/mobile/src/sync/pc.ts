@@ -19,6 +19,7 @@ import {
   type PairRequest,
   type PhoneStorage,
   type PlayReport,
+  type SongTags,
   type SyncProgress,
   type TrackId,
   type TrackList,
@@ -33,7 +34,13 @@ import { songTotals } from '@/library/songs';
 import { pairingKey, readSavedPairing } from '@/sync/saved-pairing';
 
 import type { PhoneSong } from '@/library/phone-music';
+import type { PlaylistSong, playlistEdits } from '@/library/schema';
 import type { StorageLocation, StorageVolume } from '@/library/storage-volume';
+
+type StoredEdit = Pick<
+  typeof playlistEdits.$inferSelect,
+  'id' | 'playlistId' | 'before' | 'after'
+>;
 
 const maxLanAddresses = 8;
 
@@ -462,9 +469,18 @@ export async function sendPlaylist(
 /** Null from a PC that does not know this route yet. */
 export async function sendPlaylistEdit(
   pc: Pairing,
-  { id, playlistId, before, after }: PlaylistEdit,
+  { id, playlistId, before, after }: StoredEdit,
 ) {
-  const edit: PlaylistEdit = { id, playlistId, before, after };
+  const songs = (list: PlaylistSong[]) =>
+    list.map((song) =>
+      typeof song === 'string' ? (JSON.parse(song) as SongTags) : song,
+    );
+  const edit: PlaylistEdit = {
+    id,
+    playlistId,
+    before: songs(before),
+    after: songs(after),
+  };
   const response = await post(pc, 'playlist-edit', edit);
   if (response.status === 404) return null;
   const receipt = response.ok ? parseEditReceipt(await response.json()) : null;

@@ -43,6 +43,7 @@ import {
   plays,
   songs,
   songStorage,
+  type PlaylistSong,
 } from '@/library/schema';
 import { songKey } from '@/library/song-id';
 import {
@@ -62,7 +63,6 @@ import type {
   PlayReport,
   SyncPlaylist,
   SyncTrack,
-  TrackId,
 } from '@tonic/core/sync';
 
 export type StoredSong = SyncTrack & SongId & { location?: StorageLocation };
@@ -429,7 +429,7 @@ export async function editDraft(
 export async function editPlaylist(
   id: string,
   { id: playlistId, pcId, name, trackIds: before }: StoredPlaylist,
-  trackIds: readonly TrackId[],
+  trackIds: readonly PlaylistSong[],
 ) {
   if (pcId === null) throw new Error('Playlist without a PC');
   const after = [...new Set(trackIds)];
@@ -517,7 +517,7 @@ export async function savePlaylists(all: readonly SyncPlaylist[], pcId: PcId) {
           pcId,
           trackIds: edits
             .filter((edit) => edit.playlistId === playlist.id)
-            .reduce(mergePlaylistEdit, playlist.trackIds),
+            .reduce<PlaylistSong[]>(mergePlaylistEdit, playlist.trackIds),
           smart:
             playlist.smart === undefined
               ? previous.get(playlist.id)
@@ -577,6 +577,25 @@ export async function finishEdit(
           .where(eq(drafts.id, draft.id))
           .run();
       }
+      const renamed = (list: PlaylistSong[]) => [
+        ...new Set(list.map((song) => (song === old ? key : song))),
+      ];
+      for (const { id, pcId, trackIds } of tx.select().from(playlists).all())
+        if (trackIds.includes(old))
+          tx.update(playlists)
+            .set({ trackIds: renamed(trackIds) })
+            .where(and(eq(playlists.id, id), sql`${playlists.pcId} is ${pcId}`))
+            .run();
+      for (const { id, before, after: list } of tx
+        .select()
+        .from(playlistEdits)
+        .where(eq(playlistEdits.taken, false))
+        .all())
+        if (before.includes(old) || list.includes(old))
+          tx.update(playlistEdits)
+            .set({ before: renamed(before), after: renamed(list) })
+            .where(eq(playlistEdits.id, id))
+            .run();
     }
     tx.delete(tagEdits).where(eq(tagEdits.uri, row.uri)).run();
   });
