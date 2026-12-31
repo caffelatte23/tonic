@@ -127,6 +127,7 @@ export const syncState = sqliteTable(
 
 export const phonePlaylistLinks = sqliteTable('phone_playlist_links', {
   id: text().primaryKey(),
+  draft: text({ mode: 'json' }).$type<{ name: string; trackIds: TrackId[] }>(),
   playlistId: integer().$type<PlaylistId>().notNull(),
   dropped: integer().notNull(),
 });
