@@ -1,58 +1,64 @@
-<img src="apps/desktop/resources/icon/icon.png" width="72" alt="">
+<p align="center">
+  <img src="apps/desktop/resources/icon/icon.png" width="84" alt="Tonic icon">
+</p>
 
-# Tonic
+<h1 align="center">Tonic</h1>
 
-曲は PC に、聴くのはどこでも。
+<p align="center">
+  <strong>Keep your music library on your PC, listen anywhere.</strong><br>
+  A local-first desktop and mobile music player with direct LAN sync — no cloud, no account required.
+</p>
 
-Tonic は、Windows の PC を母艦にして、Android のスマホへ家の LAN の中で曲を同期する音楽プレイヤーです。スマホはオフラインで再生し、聴いた回数は次の同期で PC に戻ります。アカウントやクラウドは使いません。
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Android-lightgrey.svg" alt="Platform: Windows | Android">
+  <img src="https://img.shields.io/badge/TypeScript-Monorepo-3178C6.svg" alt="TypeScript Monorepo">
+</p>
 
-個人で使うために作っているアプリで、ストアでは配布していません。使うには、自分でビルドします。
+---
 
-## できること
+Tonic uses your Windows PC as the master music library and syncs selected albums and playlists to your Android phone over your home LAN. Your phone plays everything offline, and play/skip counts sync back to the PC on the next connection.
 
-**集める（PC）**
+> [!NOTE]
+> Tonic is a personal project and is not distributed on app stores. You can use the Windows installer from [Releases](https://github.com/caffelatte23/tonic/releases) (v1.4.0+) or build both apps from source.
 
-- 指定したフォルダを見張り、曲を取り込む（FLAC・MP3・M4A・Opus）
-- 曲・アルバム・アーティストでの一覧と検索
-- タグの編集。1 曲ずつでも、まとめてでも。ジャケットはドロップで差し替え、トラック番号は選んだ順に振り直せる
-- MusicBrainz でアルバムを探し、曲名・年・ジャンル・ジャケットなどを、項目ごとに選んで反映する
+## Features
 
-**聴く**
+### Library & Tagging (Desktop)
 
-- PC：ギャップレス再生、キュー、シャッフル、リピート、音の出力先の切り替え
-- スマホ：バックグラウンド再生。通知・ロック画面・Bluetooth からも操作できる
-- スマホのホームに、最近再生したアルバムとプレイリスト
-- スマホにもともとある曲も、同期した曲と同じ一覧で聴ける。端末の音楽すべてか、選んだフォルダだけかを選ぶ
-- スマホにもともとある曲のタグとジャケットを、スマホで書き換えられる。PC へ送ったり、Tonic の保存場所へ移したりもできる
-- 同期した曲で、スマホに要らないものは、1 曲ずつ・まとめて・アルバムごとに削除。PC の曲は残り、次の同期でも戻らない
-- プレイリストと、再生回数・最後に聴いた日・追加した日・ジャンルなどで絞り込むスマートプレイリスト
+- **Folder watching & import** — Automatically imports FLAC, MP3, M4A, and Opus files from watched directories.
+- **Browse & search** — Filter and search across tracks, albums, and artists.
+- **Tag & artwork editor** — Edit metadata individually or in bulk, drag-and-drop cover art, and renumber tracks in selection order.
+- **MusicBrainz lookup** — Search albums on MusicBrainz and selectively apply track titles, release year, genre, and cover art.
 
-**同期する**
+### Playback
 
-- 最初に一度だけ、PC の画面の QR コードをスマホで読み取ってペアリング
-- スマホへ送るプレイリストとアルバムを PC で選び、スマホの空き容量に対する使用量を確かめられる
-- 同期は PC からスマホへのコピー。PC で選択から外したり消したりした曲も、スマホに残る
-- 始める前に、受け取る曲を表示。途中で中止しても、次の同期で続きから受け取る
-- スマホの曲は、内部ストレージか SD カードに置ける
-- 再生とスキップはスマホに記録として残し、同期のときに PC へ送る。回数は PC が数えるので食い違わない
-- スマホで作ったプレイリストは、次の同期で PC に送る。PC のプレイリストもスマホで編集でき、次の同期で両方の変更を合わせる
-- PC が Wi-Fi から有線 LAN に変わっても、スマホは前に聞いたアドレスから PC を見つける
+- **Desktop (Windows)** — Gapless playback via `mpv`, queue management, shuffle, repeat, and audio output device switching.
+- **Mobile (Android)** — Background playback with notification, lock screen, and Bluetooth controls, plus a home screen with recently played albums and playlists.
+- **Local mobile tracks** — Play existing on-device audio alongside synced tracks (all device audio or selected folders), edit tags/artwork on mobile, and transfer tracks to PC or Tonic storage.
+- **Playlists & Smart Playlists** — Manual playlists plus dynamic smart playlists filtered by play count, last played date, date added, genre, and more.
+- **Themes** — System default, Dark, and Monochrome.
 
-テーマは、端末の設定に合わせる・ダーク・白黒から選べます。
+### Local LAN Sync
 
-これまでの変更は [CHANGELOG.md](CHANGELOG.md) にあります。
+- **One-time QR pairing** — Pair your phone with the desktop app by scanning a QR code; LAN HTTP traffic is authenticated with a pairing token.
+- **Selective copy sync** — Pick playlists and albums on desktop with a live storage usage preview against your phone's free space. Supports internal storage and SD cards.
+- **Non-destructive & resumable** — Sync copies tracks to mobile without deleting unselected tracks; interrupted transfers resume from where they left off. Removing synced tracks on mobile keeps the PC originals intact and prevents re-syncing.
+- **Two-way playlists & play stats** — Play and skip events recorded offline on mobile merge back to the PC, and playlists edited on either device merge cleanly on sync.
+- **Automatic reconnection** — Remembers known PC addresses so syncing keeps working even when switching between Wi-Fi and wired Ethernet.
 
-## 自分の環境で動かす
+See [CHANGELOG.md](CHANGELOG.md) for release history.
 
-### 必要なもの
+## Getting Started
 
-- Windows の PC
-- Android の端末と Android SDK、JDK 21（スマホのアプリを作る場合）
-- Node.js 26 と pnpm 12
+### Prerequisites
 
-PC とスマホは、同じルーターにつないでください。
+- **Windows PC** (for the desktop app)
+- **Node.js 26** and **pnpm 12**
+- **Android device**, **Android SDK**, and **JDK 21** (if building the mobile app)
+- Both devices connected to the same local network (router)
 
-### 1. 依存パッケージを入れる
+### 1. Install dependencies
 
 ```sh
 git clone https://github.com/caffelatte23/tonic.git
@@ -60,9 +66,9 @@ cd tonic
 pnpm install
 ```
 
-### 2. PC のアプリを動かす
+### 2. Run or package the desktop app
 
-再生に使う [mpv](https://mpv.io/) の Windows 版を取ってきてから起動します。`fetch-mpv` は、取ってきたファイルのハッシュを確かめて `apps/desktop/resources/mpv/` に置きます。
+Tonic uses [mpv](https://mpv.io/) on Windows for audio playback. First fetch and hash-verify the Windows mpv binary into `apps/desktop/resources/mpv/`:
 
 ```sh
 cd apps/desktop
@@ -70,50 +76,61 @@ pnpm fetch-mpv
 pnpm dev
 ```
 
-Windows（x64）のインストーラーは、v1.4.0 から [Releases](https://github.com/caffelatte23/tonic/releases) に置きます。自分で作る場合は、`pnpm fetch-mpv` のあと、リポジトリのルートで次を実行します。
+To build a Windows (x64) installer (`apps/desktop/release/Tonic Setup <version>.exe`), run from the repository root after `pnpm fetch-mpv`:
 
 ```sh
 pnpm --filter @tonic/desktop package
 ```
 
-`apps/desktop/release/` にできた `Tonic Setup <バージョン>.exe`（Releases から取った場合はそのファイル）を開き、インストール先を選びます。署名がないため、Windows SmartScreen の警告が出ることがあります。
+> [!TIP]
+> - Prebuilt Windows installers are available on [Releases](https://github.com/caffelatte23/tonic/releases) starting from v1.4.0. Because the installer is unsigned, Windows SmartScreen may show a warning.
+> - When Windows Firewall prompts on first launch, allow **Private networks** so mobile LAN sync can connect.
+> - Both dev and installed builds share the library and settings at `%APPDATA%\@tonic\desktop` (preserved on uninstall).
 
-初回起動時に Windows ファイアウォールが通信の許可を求めたら、スマホと同期できるように「プライベート ネットワーク」を許可してください。開発版で許可済みでも、インストール先が変わると再度確認されます。
+### 3. Build and install the mobile app
 
-開発版とインストール版は `%APPDATA%\@tonic\desktop` のライブラリと設定を共有します。アンインストールしてもこのデータは残ります。
-
-### 3. スマホのアプリを入れる
-
-端末をつないで、ビルドしてインストールします。
+Connect your Android device via USB debugging and run:
 
 ```sh
 cd apps/mobile
 pnpm android
 ```
 
-`pnpm android` は開発用のビルドです。配布用の release ビルドは、署名の鍵の場所とパスワードを環境変数 `TONIC_KEYSTORE`・`TONIC_KEYSTORE_PASSWORD` で渡したときだけ作れます。
+Open Tonic on your phone, go to the **Sync** tab, and scan the QR code displayed on the desktop app to pair.
 
-スマホのアプリを開き、「同期」タブから PC の画面の QR コードを読み取るとペアリングできます。
+> Release APK builds require setting `TONIC_KEYSTORE` and `TONIC_KEYSTORE_PASSWORD` environment variables.
 
-## 構成
+## Project Structure
 
-| ディレクトリ       | 内容                                                              |
-| ------------------ | ----------------------------------------------------------------- |
-| `apps/desktop/`    | PC のアプリ（Electron・React・PandaCSS・SQLite。再生は mpv）      |
-| `apps/mobile/`     | スマホのアプリ（Expo・expo-audio・SQLite）                        |
-| `packages/core/`   | PC とスマホで共有する型、同期のプロトコル、再生回数の数え方       |
-| `packages/tokens/` | 色・余白・文字などのデザインの値。PC とスマホの両方がここから読む |
+| Directory | Description |
+| --- | --- |
+| `apps/desktop/` | Windows desktop app (Electron, React, Panda CSS, SQLite, mpv) |
+| `apps/mobile/` | Android mobile app (Expo, `expo-audio`, SQLite) |
+| `packages/core/` | Shared types, LAN sync protocol, and play count calculation |
+| `packages/tokens/` | Shared design tokens (colors, spacing, typography) used by desktop and mobile |
 
-PC とスマホは LAN の中で HTTP で通信し、ペアリングのときに PC が発行したトークンで相手を確かめます。
+## Development
 
-`pnpm test`・`pnpm typecheck`・`pnpm lint` で、単体テスト・型チェック・静的解析を実行できます。PC のアプリを実際に動かす E2E テストは、`apps/desktop` で `pnpm e2e` です。
+```sh
+pnpm test        # Run unit tests (Vitest)
+pnpm typecheck   # Type-check all workspaces
+pnpm lint        # Run Oxlint (--deny-warnings)
+pnpm fmt:check   # Check formatting with Oxfmt
+pnpm run audit   # Audit production dependencies (fails on High+ vulnerabilities)
+```
 
-`pnpm run audit` で、アプリに入る依存パッケージ（開発用のツールを除く）の既知の脆弱性を調べます。High 以上が見つかると失敗します。新しく公開された脆弱性は、GitHub の Dependabot alerts で知らせます。
+For desktop end-to-end tests:
 
-## ライセンス
+```sh
+pnpm --filter @tonic/desktop e2e
+```
+
+## License
 
 [MIT License](LICENSE)
 
-PC のアプリのパッケージには mpv の Windows 版が入ります。mpv は [GPL-2.0-or-later](https://github.com/mpv-player/mpv/blob/master/Copyright) で、このリポジトリには mpv 本体を含めていません。パッケージには mpv をそのまま入れ、そのライセンス文と、元になった版（v0.42.0）のソースの場所を `resources/mpv/` に同梱しています。
+### Third-Party Notices
 
-アプリに入る IBM Plex のフォントは [SIL Open Font License 1.1](https://openfontlicense.org/)、スマホのアプリのアイコンに使う Material Symbols は [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) です。
+- **mpv** (bundled in Windows release packages, not committed to this repository) is licensed under [GPL-2.0-or-later](https://github.com/mpv-player/mpv/blob/master/Copyright). Its license text and source reference (v0.42.0) are included in `resources/mpv/`.
+- **IBM Plex** fonts are licensed under the [SIL Open Font License 1.1](https://openfontlicense.org/).
+- **Material Symbols** icons used in the mobile app are licensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
