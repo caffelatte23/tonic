@@ -756,6 +756,7 @@ test('adding a folder again while its removal is still queued brings it back', a
 
 test('a phone playlist received before drafts were kept stays as the PC has it when sent again', async () => {
   const lib = await open();
+  await rescan();
   const [a, b] = lib.view().tracks.map(({ id }) => id);
   const id = crypto.randomUUID();
   const first = lib.importPhonePlaylist(id, '朝', [a!], 1);
